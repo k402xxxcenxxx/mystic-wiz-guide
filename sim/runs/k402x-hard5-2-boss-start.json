@@ -1,0 +1,16 @@
+{
+  "battle": 4,
+  "note": "2026-11-29 進 5-2 Boss 時從手機讀到的狀態",
+  "state": {
+    "fullStats": 24000,
+    "allies": {
+      "幫手莉菲爾": { "hp": 21634, "charge": 8, "inL": true },
+      "純粹夢魔": { "hp": 22293, "charge": 5, "inL": true },
+      "伊萊恩": { "hp": 22196, "charge": 0, "inL": false },
+      "拉吉特": { "hp": 21651, "charge": 10, "inL": true },
+      "美幌": { "hp": 21968, "charge": 5, "k": 5, "inL": true }
+    },
+    "team": { "adversity": 15, "limitBreak": 3, "reserve": 2 },
+    "chain": 30, "answers": 20, "maxColors": 3
+  }
+}

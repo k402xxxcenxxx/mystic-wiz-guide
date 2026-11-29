@@ -1,0 +1,60 @@
+# 黑貓維茲 戰鬥模擬器（台版）
+
+用來在給攻略前，把「每回合做了什麼 → 敵我 HP、充能、傳奇型態、怒」先算一遍。
+- 規則和每條規則的實測依據：`../tools/MECHANICS.md`
+- 回歸測試：重現 2026-11-29 HARD 5-1／5-2 實戰量到的數字。
+
+## 怎麼用
+- **網頁**：在 repo 根目錄跑 `python -m http.server 8765`，打開 `http://localhost:8765/sim/web/`。
+  - 選卡（每張卡旁邊有維基連結）、選潛能數和結晶 → 選關卡 → 貼手順 → 按「模擬」。
+  - 巴哈的攻略原文可以整篇貼上，按「從原文的隊伍組成匯入隊伍」。資料庫沒有的卡和結晶會列出來，並附上維基搜尋連結。
+  - 「複製分享連結」會把整份設定放進網址，其他玩家打開就能看到同一份模擬。
+- **指令列**：
+  ```
+  node sim/cli.js <隊伍.json> <關卡id> <任務> <手順.txt> [--log] [--rand=0.95] [--start=狀態.json]
+  node sim/cli.js sim/runs/k402x-thunder.json rethread-hard5 HARD5-2 sim/runs/k402x-hard5-2-boss.txt --start=sim/runs/k402x-hard5-2-boss-start.json --log
+  ```
+  - `--rand=0.95` 用最差亂數重跑，看會不會失敗。
+  - `--start` 從實戰中途開始，狀態用 adb 讀畫面取得。
+- **測試**：`npm test`。
+
+## 手順記法（notation.js）
+- 巴哈式：`1.3PSS、4PSS→答SP+7題`
+  - `nPSS` 預設放好了的那一招（SS2 優先）；`nPSS1`／`nPSS2` 指定哪一招。
+  - `答SP+7題`：答 3 色以上的特殊盤面；`答SP+3題`：答 2 色以下的特殊盤面。
+  - `答水題`、`答ALL題` 指定題目顏色，`自傷50` 是盤面自傷，`集火中央`／`鎖定左下` 指定 AS 目標。
+  - 段落標題：`R1`、`第2戰`、`5-1王關`、`王2`。
+- ふて猫式：`1.①→②→解答`。
+- 沒寫答題的回合：敵人還活著就照常答（雷色）。
+
+## 資料
+| 檔案 | 內容 |
+|---|---|
+| `data/cards.json` | 卡片：基礎 HP／ATK、屬性、L 條件、AS1/AS2、SS1/SS2、潛能 1～10、L 潛能，全部寫成效果（fx） |
+| `data/crystals.json` | 潛在結晶效果 |
+| `data/stages/<id>.json` | 關卡：每戰敵人（位置、屬性、HP、先制、行動週期、怒條件、死亡時行動）＋任務組合 |
+| `runs/*.json`、`runs/*.txt` | 玩家隊伍、手順、中途狀態 |
+
+### 新增一張卡（從中文維基）
+1. 讀 `卡片資料/<編號>` 和 `卡片資料/<編號>/L` 兩頁（擷取方法見 wiz-guide skill 3a）。
+2. 照 `cards.json` 現有卡片的格式寫：
+   - `base`：維基上的 HP／ATK（不含瑪那）。
+   - `lCondition`：維基的「傳奇型態條件」。
+   - 潛能照覺醒順序，每一條寫成 fx。
+3. 用得到的 fx 種類（引擎裡 `switch` 的 case）：
+   - 潛能：`teamStat` `selfStat` `dmgMult` `dmgTakenMult` `quickSkill` `chainStart` `immune`
+   - L 潛能：`lSelfStat` `lTeamStat` `onLEnter`(`fixedDamage`)
+   - SS：`limitBreak` `statUp` `adversity` `reservePanels` `panelSpecial` `damage` `multiAttrDamage` `crystalBomb` `attrWeaken` `dispel`
+   - AS：`asDamage` `asHeal` `asSelfCharge` `asPartyReduce` `asAllyBlock` `asChain`
+4. 引擎沒有的技能類型，要在 `engine.js` 的 `ssEffect`／`asEffect` 加一個 case，並在 MECHANICS.md 記下依據。沒實作的效果在模擬結果裡會列成「未模擬：…」，不會悄悄略過。
+
+### 新增一個關卡（從 GameWith／中文維基／巴哈）
+- GameWith 的「ボス戦攻略」表格最完整：先制、行動週期、怒條件、死亡時行動都有。
+- 中文維基的「活動任務/<活動>/關卡資訊」、巴哈玩家的整理文是台版限定關卡的來源。
+- 對照 `stages/rethread-hard5.json` 寫：每隻敵人 `pos` `attr` `hp` `preemptive` `cycle`（每回合一組行動）`repeatFrom` `anger{cond, clear, preemptive, cycle}` `onDeath`。
+  - 怒條件：`hpBelowPct` `deadCount` `oneDied` `ssUsed` `chainAtLeast`。
+  - 行動：`attackAll` `pierceAttackAll` `steal` `ratioAttack` `healAll` `healSelf` `reviveAll` `barrier`(layers/amount) `ironwall` `damageBlock` `reflect` `hpUp` `ssTaken` `chargeAllies` `skillDischarge` `curse` `allyPoison` `note`。
+- 屬性沒寫的標 `"?"`，打到時點一下敵人確認後再補。
+
+## 還沒驗證的機制（網頁上可以切換）
+見 `engine.js` 的 `DEFAULT_RULES`。每次實戰對照模擬結果，有對不上的就修正規則，並把那次實戰加進 `test/regression.test.js`。

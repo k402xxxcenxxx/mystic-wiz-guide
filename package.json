@@ -1,0 +1,9 @@
+{
+  "name": "mystic-wiz-guide",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test sim/test/*.test.js",
+    "sim": "node sim/cli.js"
+  }
+}

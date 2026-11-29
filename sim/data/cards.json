@@ -1,0 +1,179 @@
+{
+  "15359": {
+    "id": 15359, "name": "黃昏繫魔 桑榭特‧莉菲爾", "short": "幫手莉菲爾", "attr": ["雷", "光"], "race": "術士", "cost": 83,
+    "base": { "hp": 4025, "atk": 6066 },
+    "wiki": "https://nekowiz.fandom.com/zh/wiki/卡片資料/15359",
+    "lCondition": { "type": "answers", "n": 1 },
+    "as1": { "text": "依連鎖數提升單體傷害（100／20ch 1500／40ch 3000），依屬性數回復雷屬全體 HP（7／13／21）", "fx": [
+      { "type": "asHeal", "pct": { "byAttrs": [[1, 7], [3, 13], [5, 21]] }, "filter": { "attr": "雷" } },
+      { "type": "asDamage", "eff": { "byChain": [[0, 100], [20, 1500], [40, 3000]] } } ] },
+    "as2": { "text": "L：單體 200／1600／3100，回復同 AS1；EX-AS 全體化・連續化（未模擬）", "fx": [
+      { "type": "asHeal", "pct": { "byAttrs": [[1, 7], [3, 13], [5, 21]] }, "filter": { "attr": "雷" } },
+      { "type": "asDamage", "eff": { "byChain": [[0, 200], [20, 1600], [40, 3100]] } } ] },
+    "ss1": { "name": "融合突破極限", "cd": 4, "text": "雷屬全體能力上限 10 回合 ×2，能力 ≥20000 時攻擊 SS ×2；未處於突破極限時自己充能 8", "fx": [
+      { "type": "limitBreak", "turns": 10, "selfChargeIfNot": 8 } ] },
+    "ss2": { "name": "融合強化", "cd": 8, "text": "雷屬全體能力 +12000（5 屬性）；未處於突破極限時自己充能 3", "fx": [
+      { "type": "statUp", "value": 12000, "cap": 12000, "filter": { "attr": "雷" }, "selfChargeIfNotLB": 3 } ] },
+    "potentials": [
+      { "text": "問題類型屬性提昇Ⅲ‧雷", "fx": [] },
+      { "text": "雷屬性攻擊力上升Ⅵ +600", "fx": [{ "type": "teamStat", "stat": "atk", "value": 600, "filter": { "attr": "雷" } }] },
+      { "text": "雷屬性HP上升Ⅵ +600", "fx": [{ "type": "teamStat", "stat": "hp", "value": 600, "filter": { "attr": "雷" } }] },
+      { "text": "問題類型屬性提昇Ⅲ‧雷", "fx": [] },
+      { "text": "快速技能Ⅲ", "fx": [{ "type": "quickSkill", "value": 3 }] },
+      { "text": "雷屬性攻擊力上升Ⅵ‧5屬性再+600", "fx": [{ "type": "teamStat", "stat": "atk", "value": 600, "bonusAt5": 600, "filter": { "attr": "雷" } }] },
+      { "text": "雷屬性HP上升Ⅵ‧5屬性再+600", "fx": [{ "type": "teamStat", "stat": "hp", "value": 600, "bonusAt5": 600, "filter": { "attr": "雷" } }] },
+      { "text": "特殊技能封印無效", "fx": [{ "type": "immune", "what": ["ssSeal"] }] },
+      { "text": "傷害 ×1.1、HP −500", "fx": [{ "type": "dmgMult", "value": 1.1, "hp": -500 }] },
+      { "text": "快速技能Ⅴ", "fx": [{ "type": "quickSkill", "value": 5 }] }
+    ],
+    "lPotentials": [
+      { "text": "神雷：進入傳奇型態時敵全體雷屬固定 100 萬，貫穿鐵壁", "fx": [{ "type": "onLEnter", "fx": [{ "type": "fixedDamage", "value": 1000000, "attr": "雷", "pierceIronwall": true }] }] },
+      { "text": "消除技能充填無效", "fx": [] },
+      { "text": "攻擊力上升ⅩⅩⅤ +2500", "fx": [{ "type": "lSelfStat", "stat": "atk", "value": 2500 }] }
+    ]
+  },
+  "15375": {
+    "id": 15375, "name": "夢的想影 莉菲爾＆【純粹夢魘】", "short": "純粹夢魔", "attr": ["雷", "火"], "race": "術士", "cost": 67,
+    "base": { "hp": 4805, "atk": 5600 },
+    "wiki": "https://nekowiz.fandom.com/zh/wiki/卡片資料/15375",
+    "lCondition": { "type": "answers", "n": 1 },
+    "as1": { "text": "依屬性數對單體連擊（5 屬性 5 連擊 1150），全體全屬性減傷 3（上限 5 階段）", "fx": [
+      { "type": "asDamage", "eff": { "byAttrs": [[1, 100], [3, 550], [5, 1150]] }, "hits": { "byAttrs": [[1, 2], [3, 3], [5, 5]] } },
+      { "type": "asPartyReduce", "value": 3, "stages": 5, "cap": 15 } ] },
+    "as2": { "text": "L：5 連擊 1250（＋L 潛能 500），減傷同上；EX-AS 阻隔傷害 2000（2 回合）、盤面化火雷（部分模擬）", "fx": [
+      { "type": "asDamage", "eff": { "byAttrs": [[1, 700], [3, 1150], [5, 1750]] }, "hits": { "byAttrs": [[1, 2], [3, 3], [5, 5]] } },
+      { "type": "asPartyReduce", "value": 3, "stages": 5, "cap": 15 },
+      { "type": "asAllyBlock", "value": { "byAttrs": [[1, 1000], [5, 2000]] }, "turns": 2 } ] },
+    "ss1": { "name": "保留問題類型", "cd": 2, "text": "上面 2 格化為全屬性 4 回合，5 屬性時再充能 3", "fx": [
+      { "type": "reservePanels", "turns": 4, "selfCharge": 3, "needAttrs": 5 } ] },
+    "ss2": { "name": "特殊變換問題類型", "cd": 5, "text": "5 屬性：答 3 色題減傷 25＋充能 7；2 色以下減傷 15＋充能 3", "fx": [
+      { "type": "panelSpecial", "c3": { "reduce": 25, "charge": 7 }, "c2": { "reduce": 15, "charge": 3 } } ] },
+    "potentials": [
+      { "text": "問題類型屬性提昇Ⅲ‧雷", "fx": [] },
+      { "text": "雷屬性攻擊力上升Ⅵ +600", "fx": [{ "type": "teamStat", "stat": "atk", "value": 600, "filter": { "attr": "雷" } }] },
+      { "text": "雷屬性HP上升Ⅵ +600", "fx": [{ "type": "teamStat", "stat": "hp", "value": 600, "filter": { "attr": "雷" } }] },
+      { "text": "問題類型屬性提昇Ⅲ‧雷", "fx": [] },
+      { "text": "快速技能Ⅰ", "fx": [{ "type": "quickSkill", "value": 1 }] },
+      { "text": "雷屬性攻擊力上升Ⅵ +600", "fx": [{ "type": "teamStat", "stat": "atk", "value": 600, "filter": { "attr": "雷" } }] },
+      { "text": "雷屬性HP上升Ⅵ +600", "fx": [{ "type": "teamStat", "stat": "hp", "value": 600, "filter": { "attr": "雷" } }] },
+      { "text": "消除技能充填無效", "fx": [{ "type": "immune", "what": ["skillDischarge"] }] },
+      { "text": "快速技能Ⅱ", "fx": [{ "type": "quickSkill", "value": 2 }] },
+      { "text": "傷害 ×1.1、HP −500", "fx": [{ "type": "dmgMult", "value": 1.1, "hp": -500 }] }
+    ],
+    "lPotentials": [
+      { "text": "神雷", "fx": [{ "type": "onLEnter", "fx": [{ "type": "fixedDamage", "value": 1000000, "attr": "雷", "pierceIronwall": true }] }] },
+      { "text": "連擊傷害 +500（已併入 AS2）", "fx": [] },
+      { "text": "雷屬性攻擊力上升Ⅳ +400（隊友）", "fx": [{ "type": "lTeamStat", "stat": "atk", "value": 400, "filter": { "attr": "雷" } }] }
+    ]
+  },
+  "13395": {
+    "id": 13395, "name": "仲夏夜之夢 織機美幌", "short": "美幌", "attr": ["雷", "水"], "race": "戰士", "cost": 75,
+    "base": { "hp": 2235, "atk": 6421 },
+    "wiki": "https://nekowiz.fandom.com/zh/wiki/卡片資料/13395",
+    "lCondition": { "type": "chain", "n": 20 },
+    "as1": { "text": "單體 100，20／40／60 連鎖再加", "fx": [{ "type": "asDamage", "eff": { "byChain": [[0, 100], [20, 1500], [40, 3000], [60, 4500]] } }] },
+    "as2": { "text": "L：單體 200 起；EX-AS 全體化、貫穿、+2000", "fx": [{ "type": "asDamage", "target": "all", "pierceBarrier": true, "eff": { "byChain": [[0, 2200], [20, 3600], [40, 5100], [60, 6600]] } }] },
+    "ss1": { "name": "天穹大魔術", "cd": 1, "cdGrows": true, "cdMax": 5, "text": "火水雷光闇無各打一次，每屬性 所需答對數×450；每用一次所需答對數 +1（上限 5）", "fx": [
+      { "type": "multiAttrDamage", "attrs": ["火", "水", "雷", "光", "闇", "無"], "pctPerK": 450 } ] },
+    "ss2": { "name": "天穹大魔術", "cd": 1, "cdGrows": true, "cdMax": 5, "text": "同 SS1", "fx": [
+      { "type": "multiAttrDamage", "attrs": ["火", "水", "雷", "光", "闇", "無"], "pctPerK": 450 } ] },
+    "potentials": [
+      { "text": "全屬性攻擊力上升Ⅴ +500", "fx": [{ "type": "teamStat", "stat": "atk", "value": 500 }] },
+      { "text": "全屬性HP上升Ⅴ +500", "fx": [{ "type": "teamStat", "stat": "hp", "value": 500 }] },
+      { "text": "毒、屬性弱化、死亡秒針、封印無效", "fx": [{ "type": "immune", "what": ["poison", "attrWeaken", "seal"] }] },
+      { "text": "特殊技能封印無效", "fx": [{ "type": "immune", "what": ["ssSeal"] }] },
+      { "text": "全屬性攻擊力上升Ⅴ +500", "fx": [{ "type": "teamStat", "stat": "atk", "value": 500 }] },
+      { "text": "全屬性HP上升Ⅴ +500", "fx": [{ "type": "teamStat", "stat": "hp", "value": 500 }] },
+      { "text": "消除技能充填無效", "fx": [{ "type": "immune", "what": ["skillDischarge"] }] },
+      { "text": "心眼", "fx": [] },
+      { "text": "傷害 ×1.1、HP −500", "fx": [{ "type": "dmgMult", "value": 1.1, "hp": -500 }] },
+      { "text": "問題類型屬性提昇Ⅳ‧雷", "fx": [] }
+    ],
+    "lPotentials": [
+      { "text": "攻擊力上升ⅩⅩ +2000", "fx": [{ "type": "lSelfStat", "stat": "atk", "value": 2000 }] }
+    ]
+  },
+  "14208": {
+    "id": 14208, "name": "惡魔女的地下番長 伊萊恩‧英尼斯", "short": "伊萊恩", "attr": ["雷", "闇"], "race": "魔族", "cost": 77,
+    "base": { "hp": 2745, "atk": 6303 },
+    "wiki": "https://nekowiz.fandom.com/zh/wiki/卡片資料/14208",
+    "lCondition": { "type": "chain", "n": 3 },
+    "as1": { "text": "全體，非天使精靈越多越強（60×5）＋對魔族特效 200；HP ≤50% 再 +500", "fx": [{ "type": "asDamage", "target": "all", "eff": 500, "lowHpBonus": 500 }] },
+    "as2": { "text": "L：全體 80×5＋200；EX-AS 逆襲（未模擬）", "fx": [{ "type": "asDamage", "target": "all", "eff": 600, "lowHpBonus": 500 }] },
+    "ss1": { "name": "逆境強化", "cd": 1, "text": "20 回合，依敵方總 HP：≥1000 萬 受傷×0.75 傷害×1.2 回復×1.6；100～1000 萬 0.8／1.1／1.4；<100 萬 0.9／—／1.2（雷・闇隊友）", "fx": [
+      { "type": "adversity", "turns": 20 } ] },
+    "ss2": { "name": "死中活擊斬", "cd": 5, "text": "闇屬全體，效果值＝最大 HP−目前 HP（上限 15000）；敵方總 HP 未滿 1000 萬時敵人必定留 1", "fx": [
+      { "type": "damage", "attr": "闇", "pct": { "missingHp": 15000 }, "leaveOneUnder": 10000000 } ] },
+    "potentials": [
+      { "text": "問題類型屬性提昇Ⅳ‧雷", "fx": [] },
+      { "text": "雷屬性HP上升Ⅴ +500", "fx": [{ "type": "teamStat", "stat": "hp", "value": 500, "filter": { "attr": "雷" } }] },
+      { "text": "快速技能Ⅰ", "fx": [{ "type": "quickSkill", "value": 1 }] },
+      { "text": "複屬性HP上升Ⅴ +500", "fx": [{ "type": "teamStat", "stat": "hp", "value": 500, "filter": { "sub": true } }] },
+      { "text": "消除技能充填無效", "fx": [{ "type": "immune", "what": ["skillDischarge"] }] },
+      { "text": "雷屬性攻擊力上升Ⅴ +500", "fx": [{ "type": "teamStat", "stat": "atk", "value": 500, "filter": { "attr": "雷" } }] },
+      { "text": "複屬性攻擊力上升Ⅴ +500", "fx": [{ "type": "teamStat", "stat": "atk", "value": 500, "filter": { "sub": true } }] },
+      { "text": "提升連鎖Ⅰ", "fx": [{ "type": "chainStart", "value": 1 }] },
+      { "text": "傷害 ×1.1、HP −500", "fx": [{ "type": "dmgMult", "value": 1.1, "hp": -500 }] },
+      { "text": "快速技能Ⅲ", "fx": [{ "type": "quickSkill", "value": 3 }] }
+    ],
+    "lPotentials": [
+      { "text": "攻擊力上升ⅩⅤ +1500", "fx": [{ "type": "lSelfStat", "stat": "atk", "value": 1500 }] },
+      { "text": "答題技能封印、恐慌吶喊無效", "fx": [] }
+    ]
+  },
+  "14979": {
+    "id": 14979, "name": "無咎黃昏 戴特梅爾‧拉吉特", "short": "拉吉特", "attr": ["雷", "闇"], "race": "戰士", "cost": 80,
+    "base": { "hp": 3005, "atk": 6379 },
+    "wiki": "https://nekowiz.fandom.com/zh/wiki/卡片資料/14979",
+    "lCondition": { "any": [{ "type": "answers", "n": 2 }, { "type": "colorsAnswered", "n": 2 }] },
+    "as1": { "text": "依結晶數：單體 2300／1150／100，自己答題倍率 2／1.5／1，右邊隊友 0.1／0.5／1，自己充能 3／1／0", "fx": [
+      { "type": "asDamage", "eff": { "byCrystals": [2300, 1150, 100] }, "selfMult": { "byCrystals": [2, 1.5, 1] } },
+      { "type": "asSelfCharge", "value": { "byCrystals": [3, 1, 0] } } ] },
+    "as2": { "text": "L：單體 2400／1250／200，其餘同；EX-AS +500、連鎖 +7、雷弱化（部分模擬）", "fx": [
+      { "type": "asDamage", "eff": { "byCrystals": [2900, 1750, 700] }, "selfMult": { "byCrystals": [2, 1.5, 1] } },
+      { "type": "asSelfCharge", "value": { "byCrystals": [3, 1, 0] } },
+      { "type": "asChain", "value": { "byCrystals": [7, 5, 3] } } ] },
+    "ss1": { "name": "結晶彈", "cd": 3, "text": "闇屬全體 1000；敵方總 HP ≥1000 萬時改為解放全體隊友各 1 個結晶，效果值 11000", "fx": [
+      { "type": "crystalBomb", "attr": "闇", "base": 1000, "teamThreshold": 10000000, "teamPct": 11000 } ] },
+    "ss2": { "name": "弱化大魔術", "cd": 10, "text": "雷屬全體 2800／1900／1000，並給闇屬性弱化 290／200／110（3 回合）", "fx": [
+      { "type": "damage", "attr": "雷", "pct": { "byCrystals": [2800, 1900, 1000] } },
+      { "type": "attrWeaken", "attr": "闇", "value": { "byCrystals": [290, 200, 110] }, "turns": 3 } ] },
+    "potentials": [
+      { "text": "問題類型屬性提昇Ⅲ‧雷", "fx": [] },
+      { "text": "雷屬性攻擊力上升ⅩⅡ +1200", "fx": [{ "type": "teamStat", "stat": "atk", "value": 1200, "filter": { "attr": "雷" } }] },
+      { "text": "雷屬性HP上升ⅩⅡ +1200", "fx": [{ "type": "teamStat", "stat": "hp", "value": 1200, "filter": { "attr": "雷" } }] },
+      { "text": "問題類型屬性提昇Ⅲ‧雷", "fx": [] },
+      { "text": "減輕全屬性傷害Ⅰ 10%", "fx": [{ "type": "dmgTakenMult", "value": 0.9 }] },
+      { "text": "特殊技能封印無效", "fx": [{ "type": "immune", "what": ["ssSeal"] }] },
+      { "text": "消除技能充填無效", "fx": [{ "type": "immune", "what": ["skillDischarge"] }] },
+      { "text": "快速技能Ⅱ", "fx": [{ "type": "quickSkill", "value": 2 }] },
+      { "text": "傷害 ×1.1、HP −500", "fx": [{ "type": "dmgMult", "value": 1.1, "hp": -500 }] },
+      { "text": "天選者的庇佑（進頭目戰極低機率，不模擬）", "fx": [] }
+    ],
+    "lPotentials": [
+      { "text": "攻擊力上升ⅩⅩ +2000", "fx": [{ "type": "lSelfStat", "stat": "atk", "value": 2000 }] },
+      { "text": "雷屬性攻擊力上升Ⅱ +200（隊友）", "fx": [{ "type": "lTeamStat", "stat": "atk", "value": 200, "filter": { "attr": "雷" } }] }
+    ]
+  },
+  "803223": {
+    "id": 803223, "name": "辛香一碗客忘返 秋辛", "short": "秋辛", "attr": ["雷", "光"], "race": "戰士", "cost": 65,
+    "base": { "hp": 3031, "atk": 7082 },
+    "wiki": "https://nekowiz.fandom.com/zh/wiki/卡片資料/803223",
+    "lCondition": { "type": "answers", "n": 1 },
+    "as1": { "text": "依屬性數全體減傷 500、單體特效與依 HP 加傷（未模擬）", "fx": [{ "type": "asDamage", "eff": 1500 }] },
+    "ss1": { "name": "解除效果大魔術", "cd": 3, "text": "解除敵全體防禦、阻隔、屬性吸收＋雷 800；HP <30% 時再解除鐵壁、屬性多重結界", "fx": [
+      { "type": "dispel" }, { "type": "damage", "attr": "雷", "pct": 800 } ] },
+    "potentials": [
+      { "text": "快速技能Ⅲ", "fx": [{ "type": "quickSkill", "value": 3 }] },
+      { "text": "雷屬性攻擊力上升Ⅵ +600", "fx": [{ "type": "teamStat", "stat": "atk", "value": 600, "filter": { "attr": "雷" } }] },
+      { "text": "雷屬性HP上升Ⅵ +600", "fx": [{ "type": "teamStat", "stat": "hp", "value": 600, "filter": { "attr": "雷" } }] },
+      { "text": "雷屬性攻擊力上升Ⅵ +600", "fx": [{ "type": "teamStat", "stat": "atk", "value": 600, "filter": { "attr": "雷" } }] },
+      { "text": "雷屬性HP上升Ⅵ +600", "fx": [{ "type": "teamStat", "stat": "hp", "value": 600, "filter": { "attr": "雷" } }] },
+      { "text": "問題類型屬性提昇Ⅵ‧雷", "fx": [] },
+      { "text": "特殊技能、答題技能封印無效", "fx": [{ "type": "immune", "what": ["ssSeal"] }] },
+      { "text": "九死一生Ⅱ（機率，不模擬）", "fx": [] },
+      { "text": "傷害 ×1.2、HP −500", "fx": [{ "type": "dmgMult", "value": 1.2, "hp": -500 }] },
+      { "text": "快速技能Ⅱ", "fx": [{ "type": "quickSkill", "value": 2 }] }
+    ]
+  }
+}

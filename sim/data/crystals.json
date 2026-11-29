@@ -1,0 +1,12 @@
+{
+  "毒一無餓的蛋糕": { "text": "服用後換成候補清單中的精靈（換上幫手）", "releasable": false, "fx": [{ "type": "swapToHelper" }] },
+  "羊寶結晶": { "text": "HP −534、隊伍 Cost −34", "fx": [{ "type": "selfStat", "hp": -534 }] },
+  "鷹羽人偶": { "text": "隊伍 5 種屬性時，雷屬性全體 HP +500", "fx": [{ "type": "teamStat", "stat": "hp", "value": 500, "filter": { "attr": "雷" }, "needAttrs": 5 }] },
+  "子川分": { "text": "自身中毒 1000；被解放時給敵方單體中毒 50 萬", "fx": [{ "type": "selfPoison", "value": 1000 }, { "type": "onRelease", "fx": [{ "type": "enemyPoison", "value": 500000 }] }] },
+  "HP上升X": { "text": "HP +1000", "fx": [{ "type": "selfStat", "hp": 1000 }] },
+  "攻擊力上升X": { "text": "攻擊 +1000", "fx": [{ "type": "selfStat", "atk": 1000 }] },
+  "力的特大結晶HP": { "text": "HP +500", "fx": [{ "type": "selfStat", "hp": 500 }] },
+  "煌眼": { "text": "傳奇型態時隊友攻擊 +100（實測吻合）、回復 25%（未模擬）", "fx": [{ "type": "lTeamStat", "stat": "atk", "value": 100 }] },
+  "亞德維利塔斯": { "text": "造成傷害 ×1.2，HP −1000", "fx": [{ "type": "dmgMult", "value": 1.2, "hp": -1000 }] },
+  "天邪鬼結晶": { "text": "HP 與攻擊互換", "fx": [{ "type": "swapHpAtk" }] }
+}

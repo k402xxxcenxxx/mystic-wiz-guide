@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>黑貓維茲 戰鬥模擬器</title>
+<style>
+  :root { --bg:#f6f5f2; --card:#fff; --ink:#1f2328; --muted:#667085; --line:#e4e2dc; --accent:#6d4aff; --ok:#137333; --bad:#b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#16171a; --card:#1f2125; --ink:#e8e6e3; --muted:#9aa0a6; --line:#33363c; --accent:#9b87ff; --ok:#6dd58c; --bad:#f28b82; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.6 system-ui, "Noto Sans TC", "Microsoft JhengHei", sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:20px 24px 8px; }
+  h1 { font-size:20px; margin:0; }
+  header p { margin:4px 0 0; color:var(--muted); font-size:13px; }
+  main { display:grid; grid-template-columns: minmax(380px, 520px) 1fr; gap:16px; padding:16px 24px 40px; }
+  @media (max-width: 960px) { main { grid-template-columns: 1fr; } }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  h2 { font-size:15px; margin:0 0 12px; }
+  .slot { display:grid; grid-template-columns: 28px 1fr 64px; gap:6px 8px; align-items:center; padding:8px 0; border-top:1px solid var(--line); }
+  .slot:first-of-type { border-top:none; }
+  .slot .n { font-weight:600; color:var(--muted); }
+  .slot .cr { grid-column: 2 / 4; display:flex; gap:6px; }
+  .slot .cr select { flex:1; }
+  .slot a { font-size:12px; }
+  select, input, textarea, button { font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:6px 8px; }
+  textarea { width:100%; min-height:220px; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size:13px; }
+  button { cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:600; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0; }
+  .muted { color:var(--muted); font-size:13px; }
+  pre { white-space:pre-wrap; margin:0; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size:13px; }
+  .verdict { font-weight:700; font-size:16px; margin-bottom:8px; }
+  .verdict.ok { color:var(--ok); } .verdict.bad { color:var(--bad); }
+  table { border-collapse:collapse; width:100%; font-size:13px; margin:8px 0 16px; }
+  th, td { border-bottom:1px solid var(--line); padding:4px 6px; text-align:right; white-space:nowrap; }
+  th:first-child, td:first-child { text-align:left; }
+  .dead { color:var(--bad); }
+  .L { color:var(--accent); font-weight:600; }
+  details { margin-top:12px; }
+  .warn { color:var(--bad); font-size:13px; }
+  .rules label { display:block; font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>黑貓維茲 戰鬥模擬器（台版）</h1>
+  <p>規則與實測依據見 <code>tools/MECHANICS.md</code>。卡片資料來自中文維基；資料庫沒有的卡要先建資料（見 <code>sim/README.md</code>）。</p>
+</header>
+<main>
+  <div>
+    <section>
+      <h2>隊伍</h2>
+      <div id="slots"></div>
+      <div class="row muted">幫手（換上場的位置由「毒一無餓的蛋糕」決定）</div>
+      <div id="helper"></div>
+    </section>
+    <section style="margin-top:16px">
+      <h2>關卡</h2>
+      <div class="row"><select id="stage"></select><select id="quest"></select></div>
+      <details><summary class="muted">從實戰中途開始（進階，JSON）</summary>
+        <textarea id="start" style="min-height:120px" placeholder='{"battle":4,"state":{"fullStats":24000,"allies":{"美幌":{"hp":21968,"charge":5,"k":5,"inL":true}}}}'></textarea>
+      </details>
+      <details class="rules"><summary class="muted">還沒驗證的機制開關</summary><div id="rules"></div></details>
+    </section>
+  </div>
+  <div>
+    <section>
+      <h2>手順（可以直接貼巴哈／ふて猫的攻略原文）</h2>
+      <textarea id="hands"></textarea>
+      <div class="row">
+        <button class="primary" id="run">模擬</button>
+        <button id="import">從原文的「隊伍組成」匯入隊伍</button>
+        <button id="share">複製分享連結</button>
+        <button id="save">下載 JSON</button>
+        <label class="muted">讀取 JSON <input type="file" id="load" accept=".json"></label>
+      </div>
+      <div id="importMsg" class="warn"></div>
+    </section>
+    <section style="margin-top:16px">
+      <h2>結果</h2>
+      <div id="out" class="muted">按「模擬」開始。</div>
+    </section>
+  </div>
+</main>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

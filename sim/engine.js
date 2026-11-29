@@ -1,0 +1,592 @@
+// 黑貓維茲 戰鬥模擬器核心。規則來源與證據等級見 tools/MECHANICS.md。
+// 純 ES module，node 與瀏覽器共用；資料（卡片／結晶／關卡）由呼叫端載入後傳入。
+
+// 還沒完全驗證的機制都做成開關，預設值是目前最符合實戰的版本。
+export const DEFAULT_RULES = {
+  lMode: "ss2AndEx",            // L 型態＝SS2 充滿 且 EX-AS 條件達成（實測推得：伊萊恩 ATK、幫手神雷時機）
+  baseChargeAt: "turnEnd",      // 答對的 +1 充能在敵方行動後才加（幫手神雷晚一回合）
+  panelSpecialKeptByReserve: true, // 純粹夢魔 SS2 的盤面效果，在 SS1 保留盤面期間延續
+  amountBarrierOverflow: true,  // 數值型結界被打穿後，溢出的傷害打得進本體
+  fixedDmgHitsBarrier: true,    // 神雷等固定傷害會被結界吸收（保守）
+  selfDmgPanelBeforeAS: false,  // 自傷題的扣血在 AS 回血之後
+  asPartyReduce: true,          // 純粹夢魔 AS 的全屬性減傷在敵方回合生效
+  rand: 1.0,                    // SS 亂數：0.95 最差／1.0 平均／1.08 最好
+  crystalReleaseSlot: "first",  // 結晶彈解放每人第 1 個可解放的結晶
+  centerFirst: true,            // 全體攻擊先結算中間那隻（由偷竊 ×0.75 推得）
+};
+
+const STRONG = new Set(["火>雷", "雷>水", "水>火", "光>闇", "闇>光"]);
+const TRI = ["火", "水", "雷"];
+export function aff(a, d) {
+  if (STRONG.has(`${a}>${d}`)) return 1.5;
+  if (STRONG.has(`${d}>${a}`) && TRI.includes(a) && TRI.includes(d)) return 0.5;
+  return 1;
+}
+
+// ---------- 小工具 ----------
+const sum = (xs) => xs.reduce((a, b) => a + b, 0);
+const fmt = (n) => Math.round(n).toLocaleString("en-US");
+const pick = (v, ctx) => {
+  // 數值可以是常數，或依屬性數／結晶數／連鎖數分段
+  if (typeof v === "number") return v;
+  if (v == null) return 0;
+  if (v.byAttrs) return tier(v.byAttrs, ctx.attrCount);
+  if (v.byCrystals) return v.byCrystals[Math.min(ctx.crystals, v.byCrystals.length - 1)];
+  if (v.byChain) return tier(v.byChain, ctx.chain);
+  throw new Error("看不懂的數值 " + JSON.stringify(v));
+};
+function tier(table, x) { // table: [[門檻, 值], ...] 由小到大
+  let out = 0;
+  for (const [th, val] of table) if (x >= th) out = val;
+  return out;
+}
+
+// ---------- 建立隊伍 ----------
+function makeUnit(card, spec, db, slot) {
+  if (!card) throw new Error(`資料庫沒有這張卡：${spec.card}（請先依 sim/README 建卡片資料）`);
+  const pots = spec.pots ?? 10;
+  const crystals = (spec.crystals || []).map((n) => {
+    const c = db.crystals[n];
+    if (!c) throw new Error(`資料庫沒有這個結晶：${n}`);
+    return { name: n, fx: c.fx, releasable: c.releasable !== false, active: true };
+  });
+  const mana = spec.mana ?? 200;
+  let hp = card.base.hp + mana, atk = card.base.atk + mana;
+  const u = {
+    name: spec.label || card.short || card.name, card, slot, pots, crystals,
+    attrs: card.attr, dmgMult: 1, takenMult: 1, quick: 0, chainStart: 0, immune: new Set(),
+    statUp: { hp: 0, atk: 0 }, charge: 0, inL: false, dead: false, asMult: 1, curse: 0,
+  };
+  if (crystals.some((c) => c.fx.some((f) => f.type === "swapHpAtk"))) [hp, atk] = [atk, hp];
+  const self = (f) => {
+    switch (f.type) {
+      case "selfStat": hp += f.hp || 0; atk += f.atk || 0; break;
+      case "dmgMult": u.dmgMult *= f.value; hp += f.hp || 0; break;
+      case "dmgTakenMult": u.takenMult *= f.value; break;
+      case "quickSkill": u.quick += f.value; break;
+      case "chainStart": u.chainStart += f.value; break;
+      case "immune": f.what.forEach((w) => u.immune.add(w)); break;
+      case "selfPoison": u.poison = f.value; break;
+    }
+  };
+  card.potentials.slice(0, pots).forEach((p) => p.fx.forEach(self));
+  crystals.forEach((c) => c.fx.forEach(self));
+  u.cardHp = hp; u.cardAtk = atk;
+  return u;
+}
+
+export function buildParty(run, db, rules = DEFAULT_RULES) {
+  const roster = run.team.map((t, i) => makeUnit(db.cards[t.card], t, db, i));
+  const helper = run.helper ? makeUnit(db.cards[run.helper.card], { mana: 400, ...run.helper }, db, -1) : null;
+  const party = [...roster];
+  const benched = [];
+  // 蛋糕：開場換上幫手（換下場的精靈潛能仍有效）
+  party.forEach((u, i) => {
+    if (helper && u.crystals.some((c) => c.fx.some((f) => f.type === "swapToHelper"))) {
+      benched.push(u); helper.slot = i; party[i] = helper;
+    }
+  });
+  const st = {
+    rules: { ...DEFAULT_RULES, ...rules, ...(run.rules || {}) },
+    party, benched, all: [...party, ...benched],
+    enemies: [], battle: 0, turn: 0, chain: 0, answers: 0, log: [],
+    team: { limitBreak: 0, adversity: 0, panelSpecial: null, reserve: 0, panelReduce: 0, asReduce: 0, allyBlock: 0, allyBlockTurns: 0 },
+    warnings: [], unsupported: new Set(),
+  };
+  st.chain = sum(st.all.map((u) => u.chainStart));
+  for (const u of party) {
+    u.charge = Math.min(u.quick, maxCd(u));
+    u.hp = maxHp(st, u);
+  }
+  return st;
+}
+
+// ---------- 數值 ----------
+export function attrCount(st) { return new Set(st.party.flatMap((u) => u.attrs)).size; }
+function matches(st, filter, u) {
+  if (!filter) return true;
+  if (filter.attr && !u.attrs.includes(filter.attr)) return false;
+  if (filter.sub && u.attrs.length < 2) return false;
+  return true;
+}
+function teamStat(st, u, stat) {
+  let v = 0;
+  const ac = attrCount(st);
+  const add = (f, owner) => {
+    if (f.type !== "teamStat" || f.stat !== stat) return;
+    if (f.needAttrs && ac < f.needAttrs) return;
+    if (matches(st, f.filter, u)) v += f.value + (f.bonusAt5 && ac >= 5 ? f.bonusAt5 : 0);
+  };
+  for (const o of st.all) {
+    o.card.potentials.slice(0, o.pots).forEach((p) => p.fx.forEach((f) => add(f, o)));
+    o.crystals.filter((c) => c.active).forEach((c) => c.fx.forEach((f) => add(f, o)));
+  }
+  // 傳奇型態中才有的加成（L 潛能、煌眼）
+  for (const o of st.party) {
+    if (!o.inL || o.dead) continue;
+    for (const p of o.card.lPotentials || []) for (const f of p.fx) {
+      if (f.type === "lSelfStat" && f.stat === stat && o === u) v += f.value;
+      if (f.type === "lTeamStat" && f.stat === stat && matches(st, f.filter, u)) v += f.value;
+    }
+    for (const c of o.crystals) if (c.active) for (const f of c.fx)
+      if (f.type === "lTeamStat" && f.stat === stat && matches(st, f.filter, u)) v += f.value;
+  }
+  return v;
+}
+export function maxHp(st, u) { return u.cardHp + teamStat(st, u, "hp") + u.statUp.hp - u.curse; }
+export function atkOf(st, u) { return u.cardAtk + teamStat(st, u, "atk") + u.statUp.atk - u.curse; }
+function maxCd(u) { return Math.max(ssCd(u, u.card.ss1), ssCd(u, u.card.ss2)); }
+function ssCd(u, ss) {
+  if (!ss) return 0;
+  return ss.cdGrows ? (u.k ?? ss.cd) : ss.cd;
+}
+function enemyTotal(st) { return sum(st.enemies.filter((e) => !e.dead).map((e) => e.hp)); }
+function adversityTier(st) {
+  const t = enemyTotal(st);
+  if (t >= 1e7) return { taken: 0.75, dealt: 1.2, heal: 1.6 };
+  if (t >= 1e6) return { taken: 0.8, dealt: 1.1, heal: 1.4 };
+  return { taken: 0.9, dealt: 1, heal: 1.2 };
+}
+function advFor(st, u) {
+  if (!st.team.adversity || !(u.attrs.includes("雷") || u.attrs.includes("闇"))) return { taken: 1, dealt: 1, heal: 1 };
+  return adversityTier(st);
+}
+function ssMult(st, u) {
+  const lb = st.team.limitBreak > 0 && u.statUp.atk >= 20000 && u.statUp.hp >= 20000 && u.attrs.includes("雷");
+  return (lb ? 2 : 1) * advFor(st, u).dealt * u.dmgMult;
+}
+
+// ---------- 紀錄 ----------
+function log(st, msg) { st.log.push({ battle: st.battle, turn: st.turn, msg }); }
+function unsupported(st, what) {
+  if (!st.unsupported.has(what)) { st.unsupported.add(what); st.warnings.push(`未模擬：${what}`); }
+}
+
+// ---------- 對敵傷害 ----------
+// kind: "ss" | "as" | "fixed"
+function hitEnemy(st, e, raw, attr, kind, opts = {}) {
+  if (e.dead) return 0;
+  let d = raw;
+  if (kind !== "fixed") d *= aff(attr, e.attr);
+  else d *= aff(attr, e.attr); // 神雷打水 150 萬（實測）
+  d *= 1 + (e.weaken[attr] || 0) / 100;
+  if (kind === "ss") d *= e.ssTaken;
+  if (kind === "as") d *= e.asTaken;
+  if (e.ironwall && !opts.pierceIronwall) return 0;
+  const b = e.barrier[attr];
+  if (b && !(kind === "as" && opts.pierceBarrier) && !(kind === "fixed" && !st.rules.fixedDmgHitsBarrier)) {
+    if (b.mode === "layers") { b.value -= 1; if (b.value <= 0) delete e.barrier[attr]; return 0; }
+    const absorbed = Math.min(b.value, d);
+    b.value -= absorbed; if (b.value <= 0) delete e.barrier[attr];
+    d = st.rules.amountBarrierOverflow ? d - absorbed : 0;
+    if (d <= 0) return 0;
+  }
+  if (e.block && d < e.block) return 0;
+  let hp = e.hp - d;
+  if (opts.leaveOne && hp < 1) hp = 1;
+  const dealt = e.hp - Math.max(hp, 0);
+  e.hp = Math.max(hp, 0);
+  // 死亡時行動在這一下打完就觸發，逆境的減傷用「當下」的敵方總 HP
+  // （實測：結晶彈同時打死 5 隻時偷竊 ×0.75 → 中間是最先被結算的那隻）
+  if (e.hp <= 0 && !e.dead) {
+    e.dead = true;
+    log(st, `　${e.pos} 被打倒`);
+    for (const a of e.onDeath || []) enemyAction(st, e, a, opts.phase || "ss");
+  }
+  return dealt;
+}
+// 全體攻擊的結算順序：中間先（rules.centerFirst）
+function targetsOf(st) {
+  const alive = st.enemies.filter((e) => !e.dead);
+  return st.rules.centerFirst ? [...alive.filter((e) => e.pos === "中"), ...alive.filter((e) => e.pos !== "中")] : alive;
+}
+
+function afterDamage(st, phase) {
+  // 死亡與怒的判定
+  for (const e of st.enemies) {
+    if (!e.dead && e.hp <= 0) {
+      e.dead = true;
+      log(st, `　${e.pos} 被打倒`);
+      for (const a of e.onDeath || []) enemyAction(st, e, a, phase);
+    }
+  }
+  for (const e of st.enemies) checkAnger(st, e);
+}
+
+function checkAnger(st, e) {
+  if (e.dead || e.angry || !e.anger) return;
+  const c = e.anger.cond;
+  const others = st.enemies.filter((o) => o !== e);
+  const ok =
+    (c.type === "hpBelowPct" && e.hp < e.maxHp * c.value / 100) ||
+    (c.type === "deadCount" && others.filter((o) => o.dead).length >= c.value) ||
+    (c.type === "oneDied" && others.some((o) => o.dead)) ||
+    (c.type === "ssUsed" && st.ssUsedInBattle >= c.value) ||
+    (c.type === "chainAtLeast" && st.chain >= c.value);
+  if (!ok) return;
+  e.angry = true; e.actIdx = 0;
+  log(st, `　${e.pos} 怒了（${describeCond(c)}）`);
+  for (const k of e.anger.clear || []) {
+    if (k === "ironwall") e.ironwall = false;
+    if (k === "hpUp") { e.maxHp = e.baseHp; e.hp = Math.min(e.hp, e.maxHp); }
+    if (k === "barrier") e.barrier = {};
+  }
+  for (const a of e.anger.preemptive || []) enemyAction(st, e, a, "anger");
+}
+function describeCond(c) {
+  return { hpBelowPct: `HP 低於 ${c.value}%`, deadCount: `${c.value} 隻倒下`, oneDied: "有同伴倒下", ssUsed: `本戰第 ${c.value} 次 SS`, chainAtLeast: `連鎖 ≥${c.value}` }[c.type] || c.type;
+}
+
+// ---------- 我方受到傷害 ----------
+function takenMult(st, u, phase) {
+  let m = u.takenMult * advFor(st, u).taken;
+  if (st.team.panelReduce && phase !== "ss") m *= 1 - st.team.panelReduce / 100;
+  if (st.rules.asPartyReduce && st.team.asReduce && phase === "enemy") m *= 1 - st.team.asReduce / 100;
+  return m;
+}
+function hurtAlly(st, u, raw, phase, why) {
+  if (u.dead) return;
+  let d = raw * takenMult(st, u, phase);
+  if (st.team.allyBlockTurns > 0 && phase === "enemy") d = Math.max(0, d - st.team.allyBlock);
+  u.hp -= d;
+  if (u.hp <= 0) { u.hp = 0; u.dead = true; u.inL = false; log(st, `　★ ${u.name} 倒下（${why} ${fmt(d)}）`); }
+  return d;
+}
+
+// ---------- 敵方行動 ----------
+function enemyAction(st, e, a, phase) {
+  const alive = st.party.filter((u) => !u.dead);
+  switch (a.type) {
+    case "attackAll": case "pierceAttackAll": {
+      const extra = a.perDead ? a.perDead * st.enemies.filter((o) => o.dead).length : 0;
+      const raw = a.dmg + extra;
+      const ds = alive.map((u) => hurtAlly(st, u, raw, "enemy", `${e.pos}攻擊`));
+      log(st, `　${e.pos}：全體 ${fmt(raw)} → 每人約 ${fmt(Math.max(...ds, 0))}`);
+      break;
+    }
+    case "steal": {
+      const ds = alive.map((u) => hurtAlly(st, u, a.dmg, phase, `${e.pos}偷竊`));
+      log(st, `　${e.pos} 死亡時偷竊 ${fmt(a.dmg)} → 最多 ${fmt(Math.max(...ds, 0))}`);
+      break;
+    }
+    case "ratioAttack": alive.forEach((u) => { u.hp = Math.max(1, u.hp * (1 - a.pct / 100)); }); log(st, `　${e.pos}：割合 ${a.pct}%`); break;
+    case "healAll": st.enemies.filter((o) => !o.dead).forEach((o) => { o.hp = Math.min(o.maxHp, o.hp + o.maxHp * a.pct / 100); }); log(st, `　${e.pos}：敵全體回復 ${a.pct}%`); break;
+    case "healSelf": e.hp = Math.min(e.maxHp, e.hp + e.maxHp * a.pct / 100); break;
+    case "reviveAll": st.enemies.filter((o) => o.dead).forEach((o) => { o.dead = false; o.hp = o.maxHp * a.pct / 100; o.revived = true; o.angry = false; o.actIdx = 0; initEnemyBuffs(o); }); log(st, `　${e.pos}：全體復活`); break;
+    case "barrier": {
+      const targets = a.target === "self" ? [e] : st.enemies.filter((o) => !o.dead);
+      for (const o of targets) for (const at of ["火", "水", "雷", "光", "闇", "無"]) o.barrier[at] = { mode: a.mode, value: a.value };
+      break;
+    }
+    case "ironwall": (a.targets ? st.enemies.filter((o) => a.targets.includes(o.pos)) : [e]).forEach((o) => { o.ironwall = true; }); break;
+    case "damageBlock": e.block = a.value; break;
+    case "reflect": e.reflect = true; break;
+    case "hpUp": e.baseHp = e.maxHp; e.maxHp += a.value; e.hp += a.value; break;
+    case "ssTaken": st.enemies.forEach((o) => { o.ssTaken = a.mult; o.asTaken = a.asMult ?? o.asTaken; }); break;
+    case "chargeAllies": alive.filter((u) => !a.attrs || u.attrs.some((x) => a.attrs.includes(x))).forEach((u) => addCharge(st, u, a.value, "怒的加速")); log(st, `　${e.pos}：給我方加速 +${a.value}`); break;
+    case "skillDischarge": alive.forEach((u) => { if (!u.immune.has("skillDischarge")) { u.charge = 0; u.inL = false; } }); log(st, `　${e.pos}：技能放電（有免疫潛能的不受影響）`); break;
+    case "curse":
+      st.team.limitBreak = 0; st.team.adversity = 0; st.team.panelSpecial = null;
+      alive.forEach((u) => { u.statUp = { hp: 0, atk: 0 }; u.curse = a.statDown; u.hp = Math.min(u.hp, maxHp(st, u)); });
+      log(st, `　★ ${e.pos}：詛咒！我方全效果解除、攻擊／HP −${fmt(a.statDown)}`); break;
+    case "allyPoison": alive.forEach((u) => { if (!u.immune.has("poison")) u.poison = a.value; }); break;
+    case "note": break;
+    default: unsupported(st, `敵方行動 ${a.type}${a.text ? "（" + a.text + "）" : ""}`);
+  }
+}
+function initEnemyBuffs(e) { e.barrier = {}; e.ironwall = false; e.block = 0; e.weaken = {}; }
+
+export function startBattle(st, battleDef, idx) {
+  st.battle = idx; st.turn = 0; st.ssUsedInBattle = 0;
+  st.enemies = battleDef.enemies.map((d) => ({
+    ...d, maxHp: d.hp, baseHp: d.hp, hp: d.hp, dead: false, angry: false, actIdx: 0,
+    barrier: {}, ironwall: false, block: 0, weaken: {}, weakenTurns: {}, ssTaken: 1, asTaken: 1, reflect: false,
+  }));
+  for (const u of st.party) for (const c of u.crystals) if (c.releasedThisBattle) { c.active = true; c.releasedThisBattle = false; }
+  log(st, `== 第 ${idx} 戰：${battleDef.name || ""} ==`);
+  for (const e of st.enemies) for (const a of e.preemptive || []) enemyAction(st, e, a, "pre");
+}
+
+function enemyTurn(st) {
+  for (const e of st.enemies) {
+    if (e.dead) continue;
+    if (e.revived) { e.revived = false; continue; } // 被復活的當回合不行動（實測）
+    const cyc = e.angry ? e.anger.cycle : e.cycle;
+    if (!cyc || !cyc.length) continue;
+    const from = (e.angry ? e.anger.repeatFrom : e.repeatFrom) ?? 0;
+    const i = e.actIdx < cyc.length ? e.actIdx : from + ((e.actIdx - from) % (cyc.length - from));
+    for (const a of cyc[i]) enemyAction(st, e, a, "enemy");
+    e.actIdx++;
+    afterDamage(st, "enemy");
+  }
+  for (const u of st.party) if (!u.dead && u.poison) { u.hp -= u.poison; if (u.hp <= 0) { u.hp = 0; u.dead = true; log(st, `　★ ${u.name} 毒死`); } }
+}
+
+// ---------- 充能與傳奇型態 ----------
+function exMet(st, u) {
+  const c = u.card.lCondition;
+  if (!c) return false;
+  const one = (x) => (x.type === "answers" && st.answers >= x.n) || (x.type === "chain" && st.chain >= x.n) || (x.type === "colorsAnswered" && (st.maxColors || 0) >= x.n);
+  return c.any ? c.any.some(one) : one(c);
+}
+function addCharge(st, u, n) { if (!u.dead) u.charge = Math.min(maxCd(u), u.charge + n); }
+function checkL(st, when) {
+  for (const u of st.party) {
+    if (u.dead || u.inL || !u.card.ss2 || !u.card.lPotentials) continue;
+    if (u.charge >= ssCd(u, u.card.ss2) && exMet(st, u)) {
+      u.inL = true;
+      log(st, `　${u.name} 進入傳奇型態（${when}）`);
+      for (const p of u.card.lPotentials) for (const f of p.fx) if (f.type === "onLEnter") {
+        for (const g of f.fx) {
+          if (g.type === "fixedDamage") {
+            const parts = targetsOf(st).map((e) => `${e.pos}${fmt(hitEnemy(st, e, g.value, g.attr, "fixed", { pierceIronwall: g.pierceIronwall, phase: when.includes("開始") ? "turnStart" : "answer" }))}`);
+            log(st, `　　神雷：${parts.join("、")}`);
+            afterDamage(st, when);
+          }
+        }
+      }
+    }
+  }
+}
+
+// ---------- SS ----------
+function ctxOf(st, u) { return { attrCount: attrCount(st), crystals: u.crystals.filter((c) => c.active).length, chain: st.chain }; }
+
+function useSS(st, u, want) {
+  const ready = (ss) => ss && u.charge >= ssCd(u, ss);
+  let ss = want === 1 ? u.card.ss1 : want === 2 ? u.card.ss2 : ready(u.card.ss2) ? u.card.ss2 : u.card.ss1;
+  if (!ready(ss)) { st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的 ${ss?.name || "SS"} 還沒好（充能 ${u.charge}/${ssCd(u, ss)}）`); log(st, `　✗ ${u.name} SS 還沒好`); return; }
+  const wasLB = st.team.limitBreak > 0;
+  const totalBefore = enemyTotal(st);
+  u.charge = 0; u.inL = false;
+  st.ssUsedInBattle++;
+  log(st, `　${u.name}：${ss.name}`);
+  const ctx = ctxOf(st, u);
+  for (const f of ss.fx) ssEffect(st, u, f, ctx, { wasLB, totalBefore, ss });
+  if (ss.cdGrows) u.k = Math.min(ss.cdMax, (u.k ?? ss.cd) + 1);
+  afterDamage(st, "ss");
+  for (const e of st.enemies) checkAnger(st, e); // 「本戰第 N 次 SS」
+  checkL(st, "SS 階段");
+}
+
+function ssEffect(st, u, f, ctx, meta) {
+  const alive = targetsOf(st);
+  const R = st.rules.rand;
+  switch (f.type) {
+    case "limitBreak":
+      st.team.limitBreak = f.turns;
+      if (!meta.wasLB) addCharge(st, u, f.selfChargeIfNot);
+      break;
+    case "statUp": {
+      const cap = st.team.limitBreak > 0 ? f.cap * 2 : f.cap;
+      st.party.filter((x) => !x.dead && matches(st, f.filter, x)).forEach((x) => {
+        const before = maxHp(st, x);
+        x.statUp = { hp: Math.min(cap, x.statUp.hp + f.value), atk: Math.min(cap, x.statUp.atk + f.value) };
+        x.hp += maxHp(st, x) - before;
+      });
+      if (!meta.wasLB && f.selfChargeIfNotLB) addCharge(st, u, f.selfChargeIfNotLB);
+      log(st, `　　能力提升 → ${fmt(st.party[0].statUp.atk)}`);
+      break;
+    }
+    case "adversity": st.team.adversity = f.turns; break;
+    case "reservePanels": st.team.reserve = f.turns; if (!f.needAttrs || ctx.attrCount >= f.needAttrs) addCharge(st, u, f.selfCharge || 0); break;
+    case "panelSpecial": st.team.panelSpecial = { ...f }; break;
+    case "damage": {
+      let pct = f.pct?.missingHp ? Math.max(1, Math.min(f.pct.missingHp, maxHp(st, u) - u.hp)) : pick(f.pct, ctx);
+      const leaveOne = f.leaveOneUnder && meta.totalBefore < f.leaveOneUnder;
+      const parts = alive.map((e) => `${e.pos}${fmt(hitEnemy(st, e, atkOf(st, u) * pct / 100 * ssMult(st, u) * R, f.attr, "ss", { leaveOne }))}`);
+      log(st, `　　${f.attr} ${fmt(pct)}%：${parts.join("、")}${leaveOne ? "（留 1 滴血）" : ""}`);
+      break;
+    }
+    case "multiAttrDamage": {
+      const k = u.k ?? meta.ss.cd;
+      const tot = new Map();
+      for (const at of f.attrs) for (const e of alive) tot.set(e, (tot.get(e) || 0) + hitEnemy(st, e, atkOf(st, u) * f.pctPerK * k / 100 * ssMult(st, u) * R, at, "ss"));
+      log(st, `　　k=${k}，每屬性 ${f.pctPerK * k}%：${[...tot].map(([e, d]) => e.pos + fmt(d)).join("、")}`);
+      break;
+    }
+    case "crystalBomb": {
+      let pct = f.base;
+      if (meta.totalBefore >= f.teamThreshold) {
+        let n = 0;
+        for (const x of st.party) {
+          if (x.dead) continue;
+          const c = x.crystals.find((c) => c.active && c.releasable);
+          if (!c) continue;
+          c.active = false; c.releasedThisBattle = true; n++;
+          const hpBefore = maxHp(st, x);
+          log(st, `　　解放 ${x.name} 的【${c.name}】`);
+          for (const g of c.fx) if (g.type === "onRelease") for (const h of g.fx) if (h.type === "enemyPoison") { const t = alive[0]; if (t) t.poison = (t.poison || 0) + h.value; }
+          x.hp = Math.min(x.hp, maxHp(st, x)); void hpBefore;
+        }
+        if (n > 0) pct = f.teamPct;
+      }
+      const parts = alive.map((e) => `${e.pos}${fmt(hitEnemy(st, e, atkOf(st, u) * pct / 100 * ssMult(st, u) * R, f.attr, "ss"))}`);
+      log(st, `　　結晶彈 ${pct}%：${parts.join("、")}`);
+      break;
+    }
+    case "attrWeaken": for (const e of alive) { e.weaken[f.attr] = pick(f.value, ctx); e.weakenTurns[f.attr] = f.turns; } log(st, `　　敵全體 ${f.attr} 弱化 ×${1 + pick(f.value, ctx) / 100}`); break;
+    case "dispel": for (const e of alive) { e.barrier = {}; e.block = 0; } break;
+    default: unsupported(st, `SS 效果 ${f.type}`);
+  }
+}
+
+// ---------- 答題 ----------
+// ans: { color: "雷"|"水"|...|"ALL", colors?: 幾色, sp?: 7|3, selfDmgPct?, target?: 位置, wrong? }
+function answer(st, ans) {
+  const alive = () => st.party.filter((u) => !u.dead);
+  const color = ans.color || "雷";
+  const colors = ans.colors ?? (color === "ALL" ? 6 : 1);
+  st.maxColors = Math.max(st.maxColors || 0, colors);
+  log(st, `　答題：${color}${colors > 1 ? `（${colors >= 6 ? "ALL" : colors + "色"}）` : ""}${ans.selfDmgPct ? `，自傷 ${ans.selfDmgPct}%` : ""}`);
+  const selfDmg = () => { if (ans.selfDmgPct) alive().forEach((u) => { u.hp = Math.max(1, u.hp - maxHp(st, u) * ans.selfDmgPct / 100); }); };
+  if (st.rules.selfDmgPanelBeforeAS) selfDmg();
+  // 盤面特殊效果（純粹夢魔 SS2）
+  const sp = st.team.panelSpecial;
+  if (sp) {
+    const t = colors >= 3 ? sp.c3 : sp.c2;
+    st.team.panelReduce = t.reduce;
+    alive().forEach((u) => addCharge(st, u, t.charge));
+    log(st, `　　盤面效果：減傷 ${t.reduce}%、全員充能 +${t.charge}`);
+  } else if (ans.sp) st.warnings.push(`第${st.battle}戰 T${st.turn}：手順寫了 SP+${ans.sp}，但盤面沒有特殊效果`);
+  st.answers++;
+  st.chain += 1;
+  checkL(st, "答題");
+  // AS：主或複屬性對得上題目顏色才出手，照隊伍順序
+  const target = (ans.target && st.enemies.find((e) => e.pos === ans.target && !e.dead)) || st.enemies.find((e) => !e.dead);
+  st.team.asReduce = 0;
+  const lagitIdx = st.party.findIndex((u) => u.card.id === 14979);
+  for (const u of st.party) {
+    if (u.dead || !(color === "ALL" || u.attrs.includes(color))) continue;
+    const as = u.inL && u.card.as2 ? u.card.as2 : u.card.as1;
+    if (!as) continue;
+    const ctx = ctxOf(st, u);
+    let mult = 1;
+    if (lagitIdx >= 0 && st.party[lagitIdx] !== u && u.slot === lagitIdx + 1) mult *= pick({ byCrystals: [0.1, 0.5, 1] }, ctxOf(st, st.party[lagitIdx]));
+    for (const f of as.fx) asEffect(st, u, f, ctx, target, mult);
+  }
+  if (!st.rules.selfDmgPanelBeforeAS) selfDmg();
+  afterDamage(st, "answer");
+}
+
+function asEffect(st, u, f, ctx, target, mult) {
+  switch (f.type) {
+    case "asHeal": {
+      const pct = pick(f.pct, ctx) * advFor(st, u).heal;
+      st.party.filter((x) => !x.dead && matches(st, f.filter, x)).forEach((x) => { x.hp = Math.min(maxHp(st, x), x.hp + maxHp(st, x) * pct / 100); });
+      log(st, `　　${u.name} 回復 ${pct.toFixed(1)}%`);
+      break;
+    }
+    case "asDamage": {
+      const eff = pick(f.eff, ctx) + (f.lowHpBonus && u.hp / maxHp(st, u) <= 0.5 ? f.lowHpBonus : 0);
+      const hits = pick(f.hits ?? 1, ctx);
+      const selfMult = f.selfMult ? pick(f.selfMult, ctx) : 1;
+      const raw = atkOf(st, u) * (100 + eff) / 100 * (1 + st.chain / 100) * advFor(st, u).dealt * u.dmgMult * selfMult * mult;
+      const targets = f.target === "all" ? targetsOf(st) : [target].filter((e) => e && !e.dead);
+      let tot = 0;
+      for (const e of targets) for (let i = 0; i < hits; i++) tot += hitEnemy(st, e, raw, u.attrs[0], "as", { pierceBarrier: f.pierceBarrier, phase: "answer" });
+      log(st, `　　${u.name} AS ${fmt(tot)}（未校驗）`);
+      break;
+    }
+    case "asSelfCharge": addCharge(st, u, pick(f.value, ctx)); break;
+    case "asPartyReduce": st.team.asReduce = Math.min(f.cap, pick(f.value, ctx) * Math.min(ctx.attrCount, f.stages)); break;
+    case "asAllyBlock": st.team.allyBlock = pick(f.value, ctx); st.team.allyBlockTurns = f.turns; break;
+    case "asChain": st.chain += pick(f.value, ctx); break;
+    case "note": break;
+    default: unsupported(st, `AS 效果 ${f.type}`);
+  }
+}
+
+// ---------- 回合 ----------
+function snapshot(st) {
+  return {
+    battle: st.battle, turn: st.turn,
+    allies: st.party.map((u) => ({ name: u.name, hp: Math.round(u.hp), max: maxHp(st, u), atk: atkOf(st, u), charge: u.charge, inL: u.inL, dead: u.dead })),
+    enemies: st.enemies.map((e) => ({ pos: e.pos, attr: e.attr, hp: Math.round(e.hp), max: e.maxHp, dead: e.dead, angry: e.angry, ironwall: e.ironwall })),
+    chain: st.chain,
+  };
+}
+
+export function runTurn(st, t) {
+  st.turn++;
+  log(st, `T${st.turn}`);
+  for (const s of t.ss || []) {
+    const u = st.party[s.pos - 1];
+    if (!u || u.dead) { st.warnings.push(`第${st.battle}戰 T${st.turn}：第 ${s.pos} 位不能放 SS`); continue; }
+    useSS(st, u, s.which);
+    if (st.enemies.every((e) => e.dead)) break;
+  }
+  const cleared = st.enemies.every((e) => e.dead);
+  if (!cleared && t.answer !== null) answer(st, t.answer || {});
+  if (!st.enemies.every((e) => e.dead)) enemyTurn(st);
+  // 回合結束
+  const answered = !cleared && t.answer !== null;
+  st.team.panelReduce = 0;
+  if (st.team.limitBreak > 0) st.team.limitBreak--;
+  if (st.team.adversity > 0) st.team.adversity--;
+  if (st.team.allyBlockTurns > 0) st.team.allyBlockTurns--;
+  if (st.team.reserve > 0) st.team.reserve--;
+  if (!(st.rules.panelSpecialKeptByReserve && st.team.reserve > 0)) st.team.panelSpecial = null;
+  for (const e of st.enemies) {
+    for (const at of Object.keys(e.weakenTurns)) if (--e.weakenTurns[at] <= 0) { delete e.weaken[at]; delete e.weakenTurns[at]; }
+    if (!e.dead && e.poison) { e.hp = Math.max(0, e.hp - e.poison); }
+  }
+  if (answered && st.rules.baseChargeAt === "turnEnd") st.party.forEach((u) => addCharge(st, u, 1));
+  const snap = snapshot(st);
+  if (!st.enemies.every((e) => e.dead)) { log(st, `T${st.turn + 1} 開始`); checkL(st, `T${st.turn + 1} 開始`); }
+  return snap;
+}
+
+// 跑完整個任務：quest = { battles: [battleDef...] }，hands = [[turn...], ...]（每戰一組）
+export function simulate(run, db, quest, hands, opts = {}) {
+  const st = buildParty(run, db, opts.rules);
+  const result = { battles: [], st };
+  quest.battles.forEach((b, i) => {
+    if (opts.onlyBattle && opts.onlyBattle !== i + 1) return;
+    startBattle(st, b, i + 1);
+    if (opts.start && opts.start[i + 1]) {
+      const s0 = opts.start[i + 1];
+      if (s0.fullStats) st.party.forEach((u) => { u.statUp = { hp: s0.fullStats, atk: s0.fullStats }; u.hp = maxHp(st, u); });
+      applyStart(st, s0);
+    }
+    const turns = hands[i] || [];
+    if (!turns.length) st.warnings.push(`第${i + 1}戰：沒有手順`);
+    const snaps = [];
+    for (const t of turns) {
+      snaps.push(runTurn(st, t));
+      if (st.enemies.every((e) => e.dead) || st.party.every((u) => u.dead)) break;
+    }
+    const cleared = st.enemies.every((e) => e.dead);
+    result.battles.push({ index: i + 1, name: b.name, turns: snaps, cleared, dead: st.party.filter((u) => u.dead).map((u) => u.name) });
+    if (!cleared) st.warnings.push(`第${i + 1}戰：手順跑完敵人還沒死光`);
+  });
+  result.log = st.log; result.warnings = st.warnings;
+  result.allAlive = st.party.every((u) => !u.dead);
+  return result;
+}
+
+// 從實戰中途開始（例：進 Boss 時的狀態）
+export function applyStart(st, s) {
+  for (const [name, v] of Object.entries(s.allies || {})) {
+    const u = st.party.find((x) => x.name === name);
+    if (!u) throw new Error("找不到隊員 " + name);
+    Object.assign(u, v.statUp ? { statUp: v.statUp } : {});
+    if (v.charge != null) u.charge = v.charge;
+    if (v.k != null) u.k = v.k;
+    if (v.inL != null) u.inL = v.inL;
+    if (v.hp != null) u.hp = v.hp;
+  }
+  Object.assign(st.team, s.team || {});
+  if (s.chain != null) st.chain = s.chain;
+  if (s.answers != null) st.answers = s.answers;
+  if (s.maxColors != null) st.maxColors = s.maxColors;
+  for (const [pos, v] of Object.entries(s.enemies || {})) Object.assign(st.enemies.find((e) => e.pos === pos), v);
+  for (const e of st.enemies) checkAnger(st, e);
+}
+
+// 關卡檔 → 任務（battle 定義的陣列）
+export function questOf(stage, key) {
+  const ids = stage.quests[key];
+  if (!ids) throw new Error(`關卡 ${stage.id} 沒有任務 ${key}（有：${Object.keys(stage.quests).join("、")}）`);
+  return { name: `${stage.name} ${key}`, battles: ids.map((b) => stage.battles[b]) };
+}

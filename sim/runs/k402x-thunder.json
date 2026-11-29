@@ -1,0 +1,11 @@
+{
+  "name": "雷融合隊（2026-11-29 實戰配置）",
+  "team": [
+    { "card": 803223, "pots": 10, "crystals": ["毒一無餓的蛋糕", "羊寶結晶"] },
+    { "card": 15375, "pots": 10, "crystals": ["鷹羽人偶", "子川分"] },
+    { "card": 14208, "pots": 10, "crystals": ["亞德維利塔斯", "天邪鬼結晶"] },
+    { "card": 14979, "pots": 10, "crystals": [] },
+    { "card": 13395, "pots": 10, "crystals": ["煌眼", "HP上升X"] }
+  ],
+  "helper": { "card": 15359, "pots": 10, "mana": 400 }
+}
