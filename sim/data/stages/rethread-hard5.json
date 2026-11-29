@@ -7,96 +7,1015 @@
   ],
   "notes": "傷害值是 GameWith 用雷屬性挑戰時的數字。屬性標「?」的是推測，打到時點一下敵人確認。",
   "battles": {
-    "b1": { "name": "第 1 戰", "enemies": [
-      { "pos": "左上", "attr": "雷", "attrGuess": true, "hp": 5000000,
-        "cycle": [[{ "type": "note", "text": "AD 量表 −30" }], [{ "type": "attackAll", "dmg": 1500 }]],
-        "anger": { "cond": { "type": "oneDied" }, "cycle": [[{ "type": "attackAll", "dmg": 1500, "perDead": 3000 }]] } },
-      { "pos": "右上", "attr": "火", "attrGuess": true, "hp": 5000000,
-        "cycle": [[{ "type": "note", "text": "AS 特殊變化：3 秒以上傷害 −500、7 秒以上自傷" }], [{ "type": "attackAll", "dmg": 1500 }]],
-        "anger": { "cond": { "type": "oneDied" }, "cycle": [[{ "type": "attackAll", "dmg": 1500, "perDead": 3000 }]] } },
-      { "pos": "左下", "attr": "闇", "attrGuess": true, "hp": 5000000,
-        "preemptive": [{ "type": "note", "text": "法則反轉連鎖 99T" }],
-        "cycle": [[{ "type": "attackAll", "dmg": 1500 }], [{ "type": "note", "text": "AD 量表 −30" }]],
-        "anger": { "cond": { "type": "oneDied" }, "cycle": [[{ "type": "attackAll", "dmg": 1500, "perDead": 3000 }]] } },
-      { "pos": "中", "attr": "水", "attrGuess": true, "hp": 10000000,
-        "preemptive": [{ "type": "barrier", "mode": "layers", "value": 1, "target": "all" }],
-        "cycle": [[{ "type": "attackAll", "dmg": 4000 }]],
-        "anger": { "cond": { "type": "deadCount", "value": 4 }, "cycle": [[{ "type": "attackAll", "dmg": 15000 }]] },
-        "onDeath": [{ "type": "steal", "dmg": 50000 }] },
-      { "pos": "右下", "attr": "光", "attrGuess": true, "hp": 5000000,
-        "cycle": [[{ "type": "attackAll", "dmg": 1500 }], [{ "type": "allyPoison", "value": 1000 }]],
-        "anger": { "cond": { "type": "oneDied" }, "cycle": [[{ "type": "attackAll", "dmg": 1500, "perDead": 3000 }]] } }
-    ] },
-    "b2": { "name": "第 2 戰", "enemies": [
-      { "pos": "左上", "attr": "水", "hp": 3000000,
-        "preemptive": [{ "type": "ironwall", "targets": ["左上", "右上"] }],
-        "cycle": [[{ "type": "pierceAttackAll", "dmg": 10000 }]],
-        "anger": { "cond": { "type": "hpBelowPct", "value": 99 }, "preemptive": [{ "type": "note", "text": "重新開始" }], "cycle": [[{ "type": "pierceAttackAll", "dmg": 10000 }]] } },
-      { "pos": "右上", "attr": "水", "hp": 3000000,
-        "cycle": [[{ "type": "pierceAttackAll", "dmg": 10000 }]],
-        "anger": { "cond": { "type": "hpBelowPct", "value": 99 }, "preemptive": [{ "type": "curse", "statDown": 10000 }], "cycle": [[{ "type": "pierceAttackAll", "dmg": 10000 }]] } },
-      { "pos": "左下", "attr": "?", "hp": 10000000,
-        "cycle": [[{ "type": "healAll", "pct": 20 }, { "type": "pierceAttackAll", "dmg": 6000 }]],
-        "anger": { "cond": { "type": "ssUsed", "value": 3 }, "preemptive": [{ "type": "chargeAllies", "value": 1, "attrs": ["雷", "光"] }], "cycle": [[{ "type": "attackAll", "dmg": 3000 }]] } },
-      { "pos": "中", "attr": "光", "hp": 15000000,
-        "preemptive": [
-          { "type": "ssTaken", "mult": 1.2, "asMult": 0.2 },
-          { "type": "barrier", "mode": "amount", "value": 1500000, "target": "all" },
-          { "type": "hpUp", "value": 300000000 }],
-        "cycle": [[{ "type": "attackAll", "dmg": 10000 }, { "type": "healSelf", "pct": 100 }]],
-        "anger": { "cond": { "type": "deadCount", "value": 4 }, "clear": ["hpUp"], "preemptive": [{ "type": "damageBlock", "value": 15000000 }], "cycle": [[{ "type": "attackAll", "dmg": 18000 }, { "type": "healSelf", "pct": 100 }]] } },
-      { "pos": "右下", "attr": "?", "hp": 10000000,
-        "cycle": [[{ "type": "attackAll", "dmg": 3000 }], [{ "type": "note", "text": "AD 量表 −30" }]],
-        "anger": { "cond": { "type": "chainAtLeast", "value": 10 }, "preemptive": [{ "type": "curse", "statDown": 10000 }], "cycle": [[{ "type": "pierceAttackAll", "dmg": 6000 }, { "type": "healAll", "pct": 20 }]] } }
-    ] },
-    "b3": { "name": "第 3 戰", "enemies": [
-      { "pos": "左", "attr": "光", "hp": 15000000,
-        "cycle": [[{ "type": "attackAll", "dmg": 6000 }], [{ "type": "attackAll", "dmg": 6000 }]],
-        "anger": { "cond": { "type": "oneDied" }, "preemptive": [{ "type": "reviveAll", "pct": 100 }], "cycle": [[{ "type": "pierceAttackAll", "dmg": 20000 }, { "type": "reviveAll", "pct": 100 }]] } },
-      { "pos": "中", "attr": "闇", "hp": 15000000,
-        "preemptive": [{ "type": "barrier", "mode": "amount", "value": 1500000, "target": "all" }],
-        "cycle": [[{ "type": "attackAll", "dmg": 15000 }], [{ "type": "attackAll", "dmg": 15000 }], [{ "type": "barrier", "mode": "amount", "value": 1500000, "target": "self" }]],
-        "anger": { "cond": { "type": "chainAtLeast", "value": 10 }, "cycle": [[{ "type": "attackAll", "dmg": 15000 }]] } },
-      { "pos": "右", "attr": "光", "hp": 15000000,
-        "cycle": [[{ "type": "attackAll", "dmg": 6000 }], [{ "type": "attackAll", "dmg": 6000 }]],
-        "anger": { "cond": { "type": "oneDied" }, "preemptive": [{ "type": "reviveAll", "pct": 100 }], "cycle": [[{ "type": "pierceAttackAll", "dmg": 20000 }, { "type": "reviveAll", "pct": 100 }]] } }
-    ] },
-    "boss51": { "name": "5-1 Boss", "enemies": [
-      { "pos": "左上", "attr": "光", "hp": 10000000,
-        "cycle": [[{ "type": "attackAll", "dmg": 6000 }, { "type": "skillDischarge" }]],
-        "anger": { "cond": { "type": "hpBelowPct", "value": 80 }, "preemptive": [{ "type": "curse", "statDown": 20000 }], "cycle": [[{ "type": "pierceAttackAll", "dmg": 6000 }, { "type": "skillDischarge" }]] } },
-      { "pos": "右上", "attr": "闇", "hp": 10000000,
-        "cycle": [[{ "type": "attackAll", "dmg": 6000 }, { "type": "note", "text": "全屬性弱化 1.5 倍" }]],
-        "anger": { "cond": { "type": "hpBelowPct", "value": 80 }, "preemptive": [{ "type": "curse", "statDown": 20000 }], "cycle": [[{ "type": "pierceAttackAll", "dmg": 6000 }]] } },
-      { "pos": "左下", "attr": "火", "hp": 10000000,
-        "cycle": [[{ "type": "attackAll", "dmg": 6000 }, { "type": "healAll", "pct": 20 }]],
-        "anger": { "cond": { "type": "hpBelowPct", "value": 80 }, "preemptive": [{ "type": "curse", "statDown": 20000 }], "cycle": [[{ "type": "pierceAttackAll", "dmg": 6000 }, { "type": "healAll", "pct": 20 }]] } },
-      { "pos": "中", "attr": "水", "hp": 60000000,
-        "preemptive": [{ "type": "reflect" }],
-        "cycle": [[{ "type": "attackAll", "dmg": 20000 }, { "type": "reviveAll", "pct": 100 }]],
-        "anger": { "cond": { "type": "hpBelowPct", "value": 50 }, "preemptive": [{ "type": "ratioAttack", "pct": 90 }, { "type": "damageBlock", "value": 20000000 }], "cycle": [[{ "type": "reviveAll", "pct": 100 }, { "type": "attackAll", "dmg": 20000 }]] } },
-      { "pos": "右下", "attr": "雷", "hp": 10000000,
-        "cycle": [[{ "type": "attackAll", "dmg": 6000 }, { "type": "note", "text": "盤面變換（洗牌＋自傷30）" }]],
-        "anger": { "cond": { "type": "hpBelowPct", "value": 80 }, "preemptive": [{ "type": "curse", "statDown": 20000 }], "cycle": [[{ "type": "pierceAttackAll", "dmg": 6000 }]] } }
-    ] },
-    "boss52": { "name": "5-2 Boss", "enemies": [
-      { "pos": "左", "attr": "水", "hp": 29000000,
-        "preemptive": [{ "type": "ironwall", "targets": ["左", "右"] }],
-        "cycle": [[{ "type": "note", "text": "盤面 ALL 屬性化＋自傷 50" }], [{ "type": "note", "text": "AS 特殊變化" }], [{ "type": "note", "text": "盤面 ALL 屬性化＋自傷 50" }], [{ "type": "pierceAttackAll", "dmg": 10000 }]],
-        "repeatFrom": 3,
-        "anger": { "cond": { "type": "hpBelowPct", "value": 85 }, "clear": ["ironwall"], "preemptive": [{ "type": "note", "text": "時間跳躍" }], "cycle": [[{ "type": "attackAll", "dmg": 10000 }], [{ "type": "attackAll", "dmg": 10000 }], [{ "type": "attackAll", "dmg": 15000 }]], "repeatFrom": 2 } },
-      { "pos": "中", "attr": "光", "hp": 60000000,
-        "preemptive": [{ "type": "reflect" }, { "type": "barrier", "mode": "amount", "value": 1500000, "target": "all" }],
-        "cycle": [[{ "type": "attackAll", "dmg": 30000 }], [{ "type": "healAll", "pct": 100 }, { "type": "attackAll", "dmg": 30000 }]],
-        "anger": { "cond": { "type": "deadCount", "value": 2 }, "preemptive": [{ "type": "note", "text": "盤面保留 ALL＋自傷 30" }], "cycle": [[{ "type": "attackAll", "dmg": 30000 }], [{ "type": "barrier", "mode": "amount", "value": 1500000, "target": "self" }]] } },
-      { "pos": "右", "attr": "水", "hp": 29000000,
-        "cycle": [[{ "type": "note", "text": "AS 特殊變化" }], [{ "type": "note", "text": "盤面 ALL 屬性化＋自傷 50" }], [{ "type": "note", "text": "AS 特殊變化" }], [{ "type": "pierceAttackAll", "dmg": 10000 }]],
-        "repeatFrom": 3,
-        "anger": { "cond": { "type": "hpBelowPct", "value": 85 }, "clear": ["ironwall"], "preemptive": [{ "type": "note", "text": "時間跳躍" }], "cycle": [[{ "type": "attackAll", "dmg": 10000 }], [{ "type": "attackAll", "dmg": 10000 }], [{ "type": "attackAll", "dmg": 15000 }]], "repeatFrom": 2 } }
-    ] }
+    "b1": {
+      "name": "第 1 戰",
+      "enemies": [
+        {
+          "pos": "左上",
+          "attr": "雷",
+          "attrGuess": true,
+          "hp": 5000000,
+          "cycle": [
+            [
+              {
+                "type": "note",
+                "text": "AD 量表 −30"
+              }
+            ],
+            [
+              {
+                "type": "attackAll",
+                "dmg": 1500
+              }
+            ]
+          ],
+          "anger": {
+            "cond": {
+              "type": "oneDied"
+            },
+            "cycle": [
+              [
+                {
+                  "type": "attackAll",
+                  "dmg": 1500,
+                  "perDead": 3000
+                }
+              ]
+            ]
+          },
+          "race": "魔族"
+        },
+        {
+          "pos": "右上",
+          "attr": "火",
+          "attrGuess": true,
+          "hp": 5000000,
+          "cycle": [
+            [
+              {
+                "type": "note",
+                "text": "AS 特殊變化：3 秒以上傷害 −500、7 秒以上自傷"
+              }
+            ],
+            [
+              {
+                "type": "attackAll",
+                "dmg": 1500
+              }
+            ]
+          ],
+          "anger": {
+            "cond": {
+              "type": "oneDied"
+            },
+            "cycle": [
+              [
+                {
+                  "type": "attackAll",
+                  "dmg": 1500,
+                  "perDead": 3000
+                }
+              ]
+            ]
+          },
+          "race": "魔族"
+        },
+        {
+          "pos": "左下",
+          "attr": "闇",
+          "attrGuess": true,
+          "hp": 5000000,
+          "preemptive": [
+            {
+              "type": "note",
+              "text": "法則反轉連鎖 99T"
+            }
+          ],
+          "cycle": [
+            [
+              {
+                "type": "attackAll",
+                "dmg": 1500
+              }
+            ],
+            [
+              {
+                "type": "note",
+                "text": "AD 量表 −30"
+              }
+            ]
+          ],
+          "anger": {
+            "cond": {
+              "type": "oneDied"
+            },
+            "cycle": [
+              [
+                {
+                  "type": "attackAll",
+                  "dmg": 1500,
+                  "perDead": 3000
+                }
+              ]
+            ]
+          },
+          "race": "魔族"
+        },
+        {
+          "pos": "中",
+          "attr": "水",
+          "attrGuess": true,
+          "hp": 10000000,
+          "preemptive": [
+            {
+              "type": "barrier",
+              "mode": "layers",
+              "value": 1,
+              "target": "all"
+            }
+          ],
+          "cycle": [
+            [
+              {
+                "type": "attackAll",
+                "dmg": 4000
+              }
+            ]
+          ],
+          "anger": {
+            "cond": {
+              "type": "deadCount",
+              "value": 4
+            },
+            "cycle": [
+              [
+                {
+                  "type": "attackAll",
+                  "dmg": 15000
+                }
+              ]
+            ]
+          },
+          "onDeath": [
+            {
+              "type": "steal",
+              "dmg": 50000
+            }
+          ],
+          "race": "魔族"
+        },
+        {
+          "pos": "右下",
+          "attr": "光",
+          "attrGuess": true,
+          "hp": 5000000,
+          "cycle": [
+            [
+              {
+                "type": "attackAll",
+                "dmg": 1500
+              }
+            ],
+            [
+              {
+                "type": "allyPoison",
+                "value": 1000
+              }
+            ]
+          ],
+          "anger": {
+            "cond": {
+              "type": "oneDied"
+            },
+            "cycle": [
+              [
+                {
+                  "type": "attackAll",
+                  "dmg": 1500,
+                  "perDead": 3000
+                }
+              ]
+            ]
+          },
+          "race": "魔族"
+        }
+      ]
+    },
+    "b2": {
+      "name": "第 2 戰",
+      "enemies": [
+        {
+          "pos": "左上",
+          "attr": "水",
+          "hp": 3000000,
+          "preemptive": [
+            {
+              "type": "ironwall",
+              "targets": [
+                "左上",
+                "右上"
+              ]
+            }
+          ],
+          "cycle": [
+            [
+              {
+                "type": "pierceAttackAll",
+                "dmg": 10000
+              }
+            ]
+          ],
+          "anger": {
+            "cond": {
+              "type": "hpBelowPct",
+              "value": 99
+            },
+            "preemptive": [
+              {
+                "type": "note",
+                "text": "重新開始"
+              }
+            ],
+            "cycle": [
+              [
+                {
+                  "type": "pierceAttackAll",
+                  "dmg": 10000
+                }
+              ]
+            ]
+          },
+          "race": "魔族"
+        },
+        {
+          "pos": "右上",
+          "attr": "水",
+          "hp": 3000000,
+          "cycle": [
+            [
+              {
+                "type": "pierceAttackAll",
+                "dmg": 10000
+              }
+            ]
+          ],
+          "anger": {
+            "cond": {
+              "type": "hpBelowPct",
+              "value": 99
+            },
+            "preemptive": [
+              {
+                "type": "curse",
+                "statDown": 10000
+              }
+            ],
+            "cycle": [
+              [
+                {
+                  "type": "pierceAttackAll",
+                  "dmg": 10000
+                }
+              ]
+            ]
+          },
+          "race": "魔族"
+        },
+        {
+          "pos": "左下",
+          "attr": "?",
+          "hp": 10000000,
+          "cycle": [
+            [
+              {
+                "type": "healAll",
+                "pct": 20
+              },
+              {
+                "type": "pierceAttackAll",
+                "dmg": 6000
+              }
+            ]
+          ],
+          "anger": {
+            "cond": {
+              "type": "ssUsed",
+              "value": 3
+            },
+            "preemptive": [
+              {
+                "type": "chargeAllies",
+                "value": 1,
+                "attrs": [
+                  "雷",
+                  "光"
+                ]
+              }
+            ],
+            "cycle": [
+              [
+                {
+                  "type": "attackAll",
+                  "dmg": 3000
+                }
+              ]
+            ]
+          },
+          "race": "魔族"
+        },
+        {
+          "pos": "中",
+          "attr": "光",
+          "hp": 15000000,
+          "preemptive": [
+            {
+              "type": "ssTaken",
+              "mult": 1.2,
+              "asMult": 0.2
+            },
+            {
+              "type": "barrier",
+              "mode": "amount",
+              "value": 1500000,
+              "target": "all"
+            },
+            {
+              "type": "hpUp",
+              "value": 300000000
+            }
+          ],
+          "cycle": [
+            [
+              {
+                "type": "attackAll",
+                "dmg": 10000
+              },
+              {
+                "type": "healSelf",
+                "pct": 100
+              }
+            ]
+          ],
+          "anger": {
+            "cond": {
+              "type": "deadCount",
+              "value": 4
+            },
+            "clear": [
+              "hpUp"
+            ],
+            "preemptive": [
+              {
+                "type": "damageBlock",
+                "value": 15000000
+              }
+            ],
+            "cycle": [
+              [
+                {
+                  "type": "attackAll",
+                  "dmg": 18000
+                },
+                {
+                  "type": "healSelf",
+                  "pct": 100
+                }
+              ]
+            ]
+          },
+          "race": "魔族"
+        },
+        {
+          "pos": "右下",
+          "attr": "?",
+          "hp": 10000000,
+          "cycle": [
+            [
+              {
+                "type": "attackAll",
+                "dmg": 3000
+              }
+            ],
+            [
+              {
+                "type": "note",
+                "text": "AD 量表 −30"
+              }
+            ]
+          ],
+          "anger": {
+            "cond": {
+              "type": "chainAtLeast",
+              "value": 10
+            },
+            "preemptive": [
+              {
+                "type": "curse",
+                "statDown": 10000
+              }
+            ],
+            "cycle": [
+              [
+                {
+                  "type": "pierceAttackAll",
+                  "dmg": 6000
+                },
+                {
+                  "type": "healAll",
+                  "pct": 20
+                }
+              ]
+            ]
+          },
+          "race": "魔族"
+        }
+      ]
+    },
+    "b3": {
+      "name": "第 3 戰",
+      "enemies": [
+        {
+          "pos": "左",
+          "attr": "光",
+          "hp": 15000000,
+          "cycle": [
+            [
+              {
+                "type": "attackAll",
+                "dmg": 6000
+              }
+            ],
+            [
+              {
+                "type": "attackAll",
+                "dmg": 6000
+              }
+            ]
+          ],
+          "anger": {
+            "cond": {
+              "type": "oneDied"
+            },
+            "preemptive": [
+              {
+                "type": "reviveAll",
+                "pct": 100
+              }
+            ],
+            "cycle": [
+              [
+                {
+                  "type": "pierceAttackAll",
+                  "dmg": 20000
+                },
+                {
+                  "type": "reviveAll",
+                  "pct": 100
+                }
+              ]
+            ]
+          },
+          "race": "魔族"
+        },
+        {
+          "pos": "中",
+          "attr": "闇",
+          "hp": 15000000,
+          "preemptive": [
+            {
+              "type": "barrier",
+              "mode": "amount",
+              "value": 1500000,
+              "target": "all"
+            }
+          ],
+          "cycle": [
+            [
+              {
+                "type": "attackAll",
+                "dmg": 15000
+              }
+            ],
+            [
+              {
+                "type": "attackAll",
+                "dmg": 15000
+              }
+            ],
+            [
+              {
+                "type": "barrier",
+                "mode": "amount",
+                "value": 1500000,
+                "target": "self"
+              }
+            ]
+          ],
+          "anger": {
+            "cond": {
+              "type": "chainAtLeast",
+              "value": 10
+            },
+            "cycle": [
+              [
+                {
+                  "type": "attackAll",
+                  "dmg": 15000
+                }
+              ]
+            ]
+          },
+          "race": "魔族"
+        },
+        {
+          "pos": "右",
+          "attr": "光",
+          "hp": 15000000,
+          "cycle": [
+            [
+              {
+                "type": "attackAll",
+                "dmg": 6000
+              }
+            ],
+            [
+              {
+                "type": "attackAll",
+                "dmg": 6000
+              }
+            ]
+          ],
+          "anger": {
+            "cond": {
+              "type": "oneDied"
+            },
+            "preemptive": [
+              {
+                "type": "reviveAll",
+                "pct": 100
+              }
+            ],
+            "cycle": [
+              [
+                {
+                  "type": "pierceAttackAll",
+                  "dmg": 20000
+                },
+                {
+                  "type": "reviveAll",
+                  "pct": 100
+                }
+              ]
+            ]
+          },
+          "race": "魔族"
+        }
+      ]
+    },
+    "boss51": {
+      "name": "5-1 Boss",
+      "enemies": [
+        {
+          "pos": "左上",
+          "attr": "光",
+          "hp": 10000000,
+          "cycle": [
+            [
+              {
+                "type": "attackAll",
+                "dmg": 6000
+              },
+              {
+                "type": "skillDischarge"
+              }
+            ]
+          ],
+          "anger": {
+            "cond": {
+              "type": "hpBelowPct",
+              "value": 80
+            },
+            "preemptive": [
+              {
+                "type": "curse",
+                "statDown": 20000
+              }
+            ],
+            "cycle": [
+              [
+                {
+                  "type": "pierceAttackAll",
+                  "dmg": 6000
+                },
+                {
+                  "type": "skillDischarge"
+                }
+              ]
+            ]
+          },
+          "race": "魔族"
+        },
+        {
+          "pos": "右上",
+          "attr": "闇",
+          "hp": 10000000,
+          "cycle": [
+            [
+              {
+                "type": "attackAll",
+                "dmg": 6000
+              },
+              {
+                "type": "note",
+                "text": "全屬性弱化 1.5 倍"
+              }
+            ]
+          ],
+          "anger": {
+            "cond": {
+              "type": "hpBelowPct",
+              "value": 80
+            },
+            "preemptive": [
+              {
+                "type": "curse",
+                "statDown": 20000
+              }
+            ],
+            "cycle": [
+              [
+                {
+                  "type": "pierceAttackAll",
+                  "dmg": 6000
+                }
+              ]
+            ]
+          },
+          "race": "魔族"
+        },
+        {
+          "pos": "左下",
+          "attr": "火",
+          "hp": 10000000,
+          "cycle": [
+            [
+              {
+                "type": "attackAll",
+                "dmg": 6000
+              },
+              {
+                "type": "healAll",
+                "pct": 20
+              }
+            ]
+          ],
+          "anger": {
+            "cond": {
+              "type": "hpBelowPct",
+              "value": 80
+            },
+            "preemptive": [
+              {
+                "type": "curse",
+                "statDown": 20000
+              }
+            ],
+            "cycle": [
+              [
+                {
+                  "type": "pierceAttackAll",
+                  "dmg": 6000
+                },
+                {
+                  "type": "healAll",
+                  "pct": 20
+                }
+              ]
+            ]
+          },
+          "race": "魔族"
+        },
+        {
+          "pos": "中",
+          "attr": "水",
+          "hp": 60000000,
+          "preemptive": [
+            {
+              "type": "reflect"
+            }
+          ],
+          "cycle": [
+            [
+              {
+                "type": "attackAll",
+                "dmg": 20000
+              },
+              {
+                "type": "reviveAll",
+                "pct": 100
+              }
+            ]
+          ],
+          "anger": {
+            "cond": {
+              "type": "hpBelowPct",
+              "value": 50
+            },
+            "preemptive": [
+              {
+                "type": "ratioAttack",
+                "pct": 90
+              },
+              {
+                "type": "damageBlock",
+                "value": 20000000
+              }
+            ],
+            "cycle": [
+              [
+                {
+                  "type": "reviveAll",
+                  "pct": 100
+                },
+                {
+                  "type": "attackAll",
+                  "dmg": 20000
+                }
+              ]
+            ]
+          },
+          "boss": true,
+          "race": "魔族"
+        },
+        {
+          "pos": "右下",
+          "attr": "雷",
+          "hp": 10000000,
+          "cycle": [
+            [
+              {
+                "type": "attackAll",
+                "dmg": 6000
+              },
+              {
+                "type": "note",
+                "text": "盤面變換（洗牌＋自傷30）"
+              }
+            ]
+          ],
+          "anger": {
+            "cond": {
+              "type": "hpBelowPct",
+              "value": 80
+            },
+            "preemptive": [
+              {
+                "type": "curse",
+                "statDown": 20000
+              }
+            ],
+            "cycle": [
+              [
+                {
+                  "type": "pierceAttackAll",
+                  "dmg": 6000
+                }
+              ]
+            ]
+          },
+          "race": "魔族"
+        }
+      ]
+    },
+    "boss52": {
+      "name": "5-2 Boss",
+      "enemies": [
+        {
+          "pos": "左",
+          "attr": "水",
+          "hp": 29000000,
+          "preemptive": [
+            {
+              "type": "ironwall",
+              "targets": [
+                "左",
+                "右"
+              ]
+            }
+          ],
+          "cycle": [
+            [
+              {
+                "type": "note",
+                "text": "盤面 ALL 屬性化＋自傷 50"
+              }
+            ],
+            [
+              {
+                "type": "note",
+                "text": "AS 特殊變化"
+              }
+            ],
+            [
+              {
+                "type": "note",
+                "text": "盤面 ALL 屬性化＋自傷 50"
+              }
+            ],
+            [
+              {
+                "type": "pierceAttackAll",
+                "dmg": 10000
+              }
+            ]
+          ],
+          "repeatFrom": 3,
+          "anger": {
+            "cond": {
+              "type": "hpBelowPct",
+              "value": 85
+            },
+            "clear": [
+              "ironwall"
+            ],
+            "preemptive": [
+              {
+                "type": "note",
+                "text": "時間跳躍"
+              }
+            ],
+            "cycle": [
+              [
+                {
+                  "type": "attackAll",
+                  "dmg": 10000
+                }
+              ],
+              [
+                {
+                  "type": "attackAll",
+                  "dmg": 10000
+                }
+              ],
+              [
+                {
+                  "type": "attackAll",
+                  "dmg": 15000
+                }
+              ]
+            ],
+            "repeatFrom": 2
+          },
+          "race": "魔族"
+        },
+        {
+          "pos": "中",
+          "attr": "光",
+          "hp": 60000000,
+          "preemptive": [
+            {
+              "type": "reflect"
+            },
+            {
+              "type": "barrier",
+              "mode": "amount",
+              "value": 1500000,
+              "target": "all"
+            }
+          ],
+          "cycle": [
+            [
+              {
+                "type": "attackAll",
+                "dmg": 30000
+              }
+            ],
+            [
+              {
+                "type": "healAll",
+                "pct": 100
+              },
+              {
+                "type": "attackAll",
+                "dmg": 30000
+              }
+            ]
+          ],
+          "anger": {
+            "cond": {
+              "type": "deadCount",
+              "value": 2
+            },
+            "preemptive": [
+              {
+                "type": "note",
+                "text": "盤面保留 ALL＋自傷 30"
+              }
+            ],
+            "cycle": [
+              [
+                {
+                  "type": "attackAll",
+                  "dmg": 30000
+                }
+              ],
+              [
+                {
+                  "type": "barrier",
+                  "mode": "amount",
+                  "value": 1500000,
+                  "target": "self"
+                }
+              ]
+            ]
+          },
+          "boss": true,
+          "race": "魔族"
+        },
+        {
+          "pos": "右",
+          "attr": "水",
+          "hp": 29000000,
+          "cycle": [
+            [
+              {
+                "type": "note",
+                "text": "AS 特殊變化"
+              }
+            ],
+            [
+              {
+                "type": "note",
+                "text": "盤面 ALL 屬性化＋自傷 50"
+              }
+            ],
+            [
+              {
+                "type": "note",
+                "text": "AS 特殊變化"
+              }
+            ],
+            [
+              {
+                "type": "pierceAttackAll",
+                "dmg": 10000
+              }
+            ]
+          ],
+          "repeatFrom": 3,
+          "anger": {
+            "cond": {
+              "type": "hpBelowPct",
+              "value": 85
+            },
+            "clear": [
+              "ironwall"
+            ],
+            "preemptive": [
+              {
+                "type": "note",
+                "text": "時間跳躍"
+              }
+            ],
+            "cycle": [
+              [
+                {
+                  "type": "attackAll",
+                  "dmg": 10000
+                }
+              ],
+              [
+                {
+                  "type": "attackAll",
+                  "dmg": 10000
+                }
+              ],
+              [
+                {
+                  "type": "attackAll",
+                  "dmg": 15000
+                }
+              ]
+            ],
+            "repeatFrom": 2
+          },
+          "race": "魔族"
+        }
+      ]
+    }
   },
   "quests": {
-    "HARD5-1": ["b1", "b2", "b3", "boss51"],
-    "HARD5-2": ["b1", "b2", "b3", "boss52"]
+    "HARD5-1": [
+      "b1",
+      "b2",
+      "b3",
+      "boss51"
+    ],
+    "HARD5-2": [
+      "b1",
+      "b2",
+      "b3",
+      "boss52"
+    ]
   }
 }

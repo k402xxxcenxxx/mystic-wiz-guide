@@ -85,3 +85,80 @@ test("引擎：回復、延遲、毒", () => {
   runTurn(st2, { ss: [{ pos: 1 }], answer: null });
   assert.equal(st2.enemies[0].hp, 1e9 - 5000);
 });
+
+// ---------- 機制類（2026-11-30）----------
+function team(cards, enemies = [{ pos: "中", attr: "雷", hp: 1e9 }]) {
+  const db = { cards: {}, crystals: {} };
+  cards.forEach((c, i) => { db.cards[i + 1] = { id: i + 1, name: "卡" + (i + 1), short: "卡" + (i + 1), attr: ["火"], race: "戰士", base: { hp: 10000, atk: 10000 }, potentials: [], ...c }; });
+  const st = buildParty({ team: cards.map((_, i) => ({ card: i + 1, pots: 0 })) }, db);
+  startBattle(st, { name: "t", enemies }, 1);
+  st.party.forEach((u) => { u.charge = 9; });
+  return st;
+}
+const dealt = (st) => 1e9 - st.enemies[0].hp;
+const asOnly = { as1: { fx: parseAS("提升給予敵方單體的傷害（效果值：100）").fx } };
+
+test("引擎：AS 倍率強化依同屬性精靈數放大（上限 3 倍、5 隻＝3 倍）", () => {
+  const base = team(Array(5).fill(asOnly));
+  runTurn(base, { ss: [], answer: { color: "火" } });
+  const st = team([{ ...asOnly, ss1: { name: "倍率", cd: 1, fx: parseSS("隊伍中＜主屬性：火、複屬性：不限＞精靈的AS攻擊倍率提升5回合，火屬性的精靈越多則又再提升（上限值：3倍）").fx } }, ...Array(4).fill(asOnly)]);
+  runTurn(st, { ss: [{ pos: 1 }], answer: { color: "火" } });
+  assert.ok(Math.abs(dealt(st) / dealt(base) - 3) < 1e-9);
+});
+test("引擎：雙重 AS 讓 AS 多打一次", () => {
+  const base = team([asOnly]);
+  runTurn(base, { ss: [], answer: { color: "火" } });
+  const st = team([{ ...asOnly, ss1: { name: "雙重", cd: 1, fx: parseSS("隊伍中＜主屬性：火、複屬性：不限＞精靈的AS攻擊次數+1效果持續3回合").fx } }]);
+  runTurn(st, { ss: [{ pos: 1 }], answer: { color: "火" } });
+  assert.ok(Math.abs(dealt(st) / dealt(base) - 2) < 1e-9);
+});
+test("引擎：虛無之瞳 N 回合後秒殺，Boss 無效", () => {
+  const ss1 = { name: "虛無", cd: 1, fx: parseSS("1回合後使敵方單體化為虛無（對部分敵方無效）").fx };
+  const st = team([{ ss1 }]);
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(st.enemies[0].dead, true);
+  const st2 = team([{ ss1 }], [{ pos: "中", attr: "雷", hp: 1e9, boss: true }]);
+  runTurn(st2, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(st2.enemies[0].dead, false);
+});
+test("引擎：物理反擊在被打時反擊攻擊者", () => {
+  const st = team([{ ss1: { name: "反擊", cd: 1, fx: parseSS("技能反擊待機3回合，且物理反擊時加重傷害（效果值：300）").fx } }], [{ pos: "中", attr: "無", hp: 1e9, cycle: [[{ type: "attackAll", dmg: 100 }]] }]);
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(dealt(st), 10200 * 4); // ATK（含瑪那 200）× (100+300)%
+});
+test("引擎：技能複製重放隊友上一個 SS", () => {
+  const st = team([{ ss1: { name: "大魔術", cd: 1, fx: parseSS("給予敵方全體火屬性傷害（效果值：100）").fx } }, { ss1: { name: "複製", cd: 1, fx: parseSS("發動隊友前一次發動的特殊技能").fx } }], [{ pos: "中", attr: "無", hp: 1e9 }]);
+  runTurn(st, { ss: [{ pos: 1 }, { pos: 2 }], answer: null });
+  assert.equal(dealt(st), 10200 * 2);
+});
+test("引擎：統一強化依同屬性精靈數（5 隻＝上限）、融合強化依屬性數", () => {
+  const st = team(Array(5).fill({ ss1: { name: "統一", cd: 1, fx: parseSS("隊伍中「主屬性：火、複屬性：雷」精靈越多，賦予「主屬性：火、複屬性：雷」全體隊友提升能力數值的效果（攻擊力＆HP：3000）（上限值：3000）").fx } }).map((c) => ({ ...c, attr: ["火", "雷"] })));
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(st.party[0].statUp.atk, 3000);
+  const st2 = team([{ ss1: { name: "融合", cd: 1, fx: parseSS("隊伍中精靈持有的屬性越多，提升火屬性隊友越多攻擊力和HP的能力數值（上限值：3500、4000）").fx } }]);
+  runTurn(st2, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(st2.party[0].statUp.hp, 4000 * 0.1); // 只有 1 種屬性 → 10%
+});
+test("引擎：悲嘆的憤怒依倒下隊友數、吸收依傷害回血", () => {
+  const grief = { as1: { fx: parseAS("依照無法戰鬥的夥伴數巨幅提升攻擊力 [x130%]").fx } };
+  const a = team([grief, {}]); runTurn(a, { ss: [], answer: { color: "火" } });
+  const b = team([grief, {}]); b.party[1].dead = true; runTurn(b, { ss: [], answer: { color: "火" } });
+  assert.ok(Math.abs(dealt(b) / dealt(a) - 1.3) < 1e-9);
+  const c = team([{ as1: { fx: parseAS("吸收敵人特大量HP（效果值：27）").fx } }]);
+  c.party[0].hp = 1;
+  runTurn(c, { ss: [], answer: { color: "火" } });
+  assert.ok(c.party[0].hp > 1);
+});
+
+test("引擎：AS 句型變體——句中連鎖條件、擁有複屬性再提升、單屬性越多越強", () => {
+  const buff = { as1: { fx: parseAS("7連鎖時提升全體隊友的攻擊力（效果值：100），擁有複屬性的精靈又再提升（效果值：100）").fx } };
+  const hit = { as1: { fx: parseAS("提升給予敵方單體的傷害（效果值：100）").fx }, attr: ["火", "水"] };
+  const low = team([buff, hit]); low.chain = 0; runTurn(low, { ss: [], answer: { color: "火" } });
+  const high = team([buff, hit]); high.chain = 10; runTurn(high, { ss: [], answer: { color: "火" } });
+  // 連鎖 ≥7 時：隊友 +100，再加複屬性 +100 → 效果值 100 → 300；連鎖倍率另計
+  assert.ok(Math.abs(dealt(high) / dealt(low) - (400 / 200) * (1.11 / 1.01)) < 1e-9);
+  const pure = { as1: { fx: parseAS("提升給予敵方單體的傷害（效果值：100），隊伍中單屬性的精靈越多則再加重傷害（效果值：50）（上限：5階段）").fx } };
+  const p = team([pure, {}, {}]); p.chain = 0; runTurn(p, { ss: [], answer: { color: "火" } });
+  const base = team([{ as1: { fx: parseAS("提升給予敵方單體的傷害（效果值：100）").fx } }, {}, {}]); base.chain = 0; runTurn(base, { ss: [], answer: { color: "火" } });
+  assert.ok(Math.abs(dealt(p) / dealt(base) - 350 / 200) < 1e-9); // 3 隻單屬性 × 50
+});
