@@ -42,6 +42,11 @@ function tier(table, x) { // table: [[門檻, 值], ...] 由小到大
 }
 
 // ---------- 建立隊伍 ----------
+// 開了哪些潛能：spec.potsOn（10 個 true/false，可以個別開關）優先，否則開前 spec.pots 個
+export function openPots(card, spec = {}) {
+  const on = spec.potsOn;
+  return card.potentials.filter((_, i) => (on ? !!on[i] : i < (spec.pots ?? 10)));
+}
 function makeUnit(card, spec, db, slot) {
   if (!card) throw new Error(`資料庫沒有這張卡：${spec.card}（請先依 sim/README 建卡片資料）`);
   const pots = spec.pots ?? 10;
@@ -53,14 +58,14 @@ function makeUnit(card, spec, db, slot) {
   const mana = spec.mana ?? 200;
   let hp = card.base.hp + mana, atk = card.base.atk + mana;
   const u = {
-    name: spec.label || card.short || card.name, card, slot, pots, crystals,
+    name: spec.label || card.short || card.name, card, slot, pots, crystals, spec,
     attrs: card.attr, dmgMult: 1, takenMult: 1, quick: 0, chainStart: 0, immune: new Set(),
     statUp: { hp: 0, atk: 0 }, charge: 0, inL: false, dead: false, asMult: 1, curse: 0,
   };
   if (crystals.some((c) => c.fx.some((f) => f.type === "swapHpAtk"))) [hp, atk] = [atk, hp];
   const self = (f) => {
     switch (f.type) {
-      case "selfStat": hp += f.hp || 0; atk += f.atk || 0; break;
+      case "selfStat": hp += f.hp || 0; atk += f.atk || 0; break; // 只認 hp／atk 欄位
       case "dmgMult": u.dmgMult *= f.value; hp += f.hp || 0; break;
       case "dmgTakenMult": u.takenMult *= f.value; break;
       case "quickSkill": u.quick += f.value; break;
@@ -69,7 +74,7 @@ function makeUnit(card, spec, db, slot) {
       case "selfPoison": u.poison = f.value; break;
     }
   };
-  card.potentials.slice(0, pots).forEach((p) => p.fx.forEach(self));
+  openPots(card, spec).forEach((p) => p.fx.forEach(self));
   crystals.forEach((c) => c.fx.forEach(self));
   u.cardHp = hp; u.cardAtk = atk;
   return u;
@@ -107,6 +112,9 @@ function matches(st, filter, u) {
   if (!filter) return true;
   if (filter.attr && !u.attrs.includes(filter.attr)) return false;
   if (filter.sub && u.attrs.length < 2) return false;
+  if (filter.subAttr && u.attrs[1] !== filter.subAttr) return false;
+  if (filter.mainAttr && u.attrs[0] !== filter.mainAttr) return false;
+  if (filter.race && u.card.race !== filter.race) return false;
   return true;
 }
 function teamStat(st, u, stat) {
@@ -118,7 +126,7 @@ function teamStat(st, u, stat) {
     if (matches(st, f.filter, u)) v += f.value + (f.bonusAt5 && ac >= 5 ? f.bonusAt5 : 0);
   };
   for (const o of st.all) {
-    o.card.potentials.slice(0, o.pots).forEach((p) => p.fx.forEach((f) => add(f, o)));
+    openPots(o.card, o.spec).forEach((p) => p.fx.forEach((f) => add(f, o)));
     o.crystals.filter((c) => c.active).forEach((c) => c.fx.forEach((f) => add(f, o)));
   }
   // 傳奇型態中才有的加成（L 潛能、煌眼）
@@ -325,7 +333,7 @@ function enemyTurn(st) {
 // ---------- 充能與傳奇型態 ----------
 function exMet(st, u) {
   const c = u.card.lCondition;
-  if (!c) return false;
+  if (!c) return true; // 維基沒寫條件：只看 SS2 充能
   const one = (x) => (x.type === "answers" && st.answers >= x.n) || (x.type === "chain" && st.chain >= x.n) || (x.type === "colorsAnswered" && (st.maxColors || 0) >= x.n);
   return c.any ? c.any.some(one) : one(c);
 }

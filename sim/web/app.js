@@ -2,62 +2,23 @@
 import { simulate, questOf, DEFAULT_RULES } from "../engine.js";
 import { parseStrategy, selectSections, matchCard, matchCrystal, formatTurn } from "../notation.js";
 import { summaryText, logText } from "../report.js";
+import { createTeamBuilder } from "./team.js";
+import { searchCards } from "../wiki.js";
 
 const $ = (id) => document.getElementById(id);
-const getJson = (p) => fetch(p).then((r) => { if (!r.ok) throw new Error(p + " " + r.status); return r.json(); });
+const getJson = (p) => fetch(p, { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error(p + " " + r.status); return r.json(); });
 const db = { cards: await getJson("../data/cards.json"), crystals: await getJson("../data/crystals.json") };
 const stages = await getJson("../data/stages/index.json");
 const stageCache = {};
-const cardList = Object.values(db.cards).sort((a, b) => a.id - b.id);
-const crystalNames = Object.keys(db.crystals);
 const W = (n) => (n >= 1e4 ? (n / 1e4).toFixed(n >= 1e6 ? 0 : 1) + "萬" : String(Math.round(n)));
 
-// ---------- 表單 ----------
-function cardSelect(value) {
-  const s = document.createElement("select");
-  s.innerHTML = `<option value="">（選卡）</option>` + cardList.map((c) => `<option value="${c.id}">${c.id} ${c.name}</option>`).join("");
-  s.value = value ?? "";
-  return s;
-}
-function crystalSelect(value) {
-  const s = document.createElement("select");
-  s.innerHTML = `<option value="">（無）</option>` + crystalNames.map((n) => `<option>${n}</option>`).join("");
-  s.value = value ?? "";
-  return s;
-}
-function potSelect(value) {
-  const s = document.createElement("select");
-  s.innerHTML = Array.from({ length: 10 }, (_, i) => `<option value="${i + 1}">${i + 1 === 10 ? "滿潛" : i + 1 + "潛"}</option>`).join("");
-  s.value = value ?? 10;
-  return s;
-}
-function slotRow(n, spec = {}) {
-  const row = document.createElement("div");
-  row.className = "slot";
-  const cs = cardSelect(spec.card), ps = potSelect(spec.pots);
-  const link = document.createElement("a");
-  link.target = "_blank";
-  const upd = () => { const c = db.cards[cs.value]; link.href = c?.wiki || "#"; link.textContent = c ? "維基 ↗" : ""; };
-  cs.onchange = upd; upd();
-  const cr = document.createElement("div"); cr.className = "cr";
-  const c1 = crystalSelect(spec.crystals?.[0]), c2 = crystalSelect(spec.crystals?.[1]);
-  cr.append(c1, c2, link);
-  const label = document.createElement("span"); label.className = "n"; label.textContent = n;
-  row.append(label, cs, ps, cr);
-  row.read = () => cs.value ? { card: Number(cs.value), pots: Number(ps.value), crystals: [c1.value, c2.value].filter(Boolean), ...(n === "幫" ? { mana: 400 } : {}) } : null;
-  return row;
-}
-let rows = [], helperRow;
-function setTeam(run) {
-  $("slots").innerHTML = ""; $("helper").innerHTML = "";
-  rows = [1, 2, 3, 4, 5].map((i) => slotRow(i, run.team?.[i - 1]));
-  rows.forEach((r) => $("slots").append(r));
-  helperRow = slotRow("幫", run.helper);
-  $("helper").append(helperRow);
-}
+// ---------- 隊伍（team.js）----------
+db.localCrystals = { ...db.crystals };
+const team = createTeamBuilder({ db, root: $("team"), statsRoot: $("teamStats"), statusEl: $("wikiStatus") });
+$("statup").onchange = () => team.renderStats();
+const setTeam = (run) => team.set(run);
 function readRun() {
-  const team = rows.map((r) => r.read()).filter(Boolean);
-  return { team, helper: helperRow.read(), stage: $("stage").value, quest: $("quest").value, hands: $("hands").value, start: $("start").value || undefined, rules: readRules() };
+  return { ...team.read(), stage: $("stage").value, quest: $("quest").value, hands: $("hands").value, start: $("start").value || undefined, rules: readRules() };
 }
 
 // ---------- 關卡 ----------
@@ -90,20 +51,26 @@ function readRules() {
   return r;
 }
 
-// ---------- 匯入原文的隊伍 ----------
-$("import").onclick = () => {
+// ---------- 匯入原文的隊伍（資料庫沒有的卡會去維基搜尋）----------
+$("import").onclick = async () => {
   const p = parseStrategy($("hands").value);
   if (!p.team.length) { $("importMsg").textContent = "原文裡沒有找到「隊伍組成」。"; return; }
-  const missing = [];
-  const team = p.team.map((m) => {
-    const c = matchCard(m.text, db.cards);
-    if (!c) { missing.push(`卡「${m.text}」（維基搜尋：https://nekowiz.fandom.com/zh/wiki/Special:Search?query=${encodeURIComponent(m.text)}）`); return {}; }
-    const crystals = m.crystals.map((x) => { const k = matchCrystal(x, db.crystals); if (!k) missing.push(`結晶「${x}」`); return k; }).filter(Boolean);
-    return { card: c.id, pots: m.pots, crystals };
-  });
-  setTeam({ team, helper: helperRow.read() });
+  $("importMsg").textContent = "匯入中（會查維基）…";
+  const notes = [];
+  const out = [];
+  for (const m of p.team) {
+    let c = matchCard(m.text, db.cards);
+    if (!c) {
+      const hits = await searchCards(m.text.replace(/[&＆]/g, " ")).catch(() => []);
+      if (hits[0]) { c = await team.ensureCard(hits[0].id).catch(() => null); if (c) notes.push(`「${m.text}」→ 維基 ${hits[0].id} ${hits[0].name}（請確認版本）`); }
+    }
+    if (!c) { notes.push(`找不到卡「${m.text}」`); out.push({}); continue; }
+    const crystals = m.crystals.map((x) => { const k = matchCrystal(x, db.crystals); if (!k) notes.push(`結晶「${x}」維基清單裡找不到`); return k; }).filter(Boolean);
+    out.push({ card: c.id, pots: m.pots, crystals });
+  }
+  await setTeam({ team: out, helper: team.read().helper });
   $("start").value = ""; // 中途狀態是舊隊伍的，換隊就清掉
-  $("importMsg").textContent = missing.length ? "資料庫還沒有：" + missing.join("；") + "。請先建資料（sim/README.md）。" : "隊伍已匯入。";
+  $("importMsg").textContent = notes.length ? notes.join("；") : "隊伍已匯入。";
 };
 
 // ---------- 模擬 ----------
@@ -171,7 +138,7 @@ await loadStage(stages[0].id);
 if (location.hash.length > 1) {
   try { await applyRun(decodeRun(location.hash)); } catch { location.hash = ""; }
 }
-if (!rows.length) {
+if (!team.read().team.length) {
   const [run, hands, start] = await Promise.all([getJson("../runs/k402x-thunder.json"), fetch("../runs/k402x-hard5-2-boss.txt").then((r) => r.text()), fetch("../runs/k402x-hard5-2-boss-start.json").then((r) => r.text())]);
   await applyRun({ ...run, stage: "rethread-hard5", quest: "HARD5-2", hands, start });
 }
