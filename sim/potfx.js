@@ -25,6 +25,12 @@ export function parsePotential(raw, { isL = false } = {}) {
   if ((m = desc.match(/HP與攻擊力的值對調/))) { fx.push({ type: "swapHpAtk" }); label.push("HP／攻擊互換"); }
   if ((m = desc.match(/^減少(\d+)HP/))) { fx.push({ type: "selfStat", hp: -Number(m[1]) }); label.push(`自己 HP −${m[1]}`); }
   if ((m = desc.match(/賦予裝備的精靈中毒效果（效果值：(\d+)/))) { fx.push({ type: "selfPoison", value: Number(m[1]) }); label.push(`自己中毒 ${m[1]}／回合`); }
+  // 秘技結晶：特殊技能「大魔術」的效果值上升400點（依 SS 類型加成，可能有多個類型）
+  for (const s of desc.matchAll(/特殊技能((?:「[^」]+」、?)+)的(?:初期傷害)?效果值(?:和持續傷害效果值)?上升(\d+)點/g)) {
+    const skills = [...s[1].matchAll(/「([^」]+)」/g)].map((x) => x[1]);
+    fx.push({ type: "ssBoost", skills, value: Number(s[2]) });
+    label.push(`SS「${skills.join("、")}」效果值 +${s[2]}`);
+  }
   if (/候補清單/.test(desc)) { fx.push({ type: "swapToHelper" }); label.push("換上幫手"); }
   if ((m = desc.match(/給予敵方全體(火|水|雷|光|闇)屬性固定傷害（效果值：(\d+)萬）/)) && /傳奇型態發動時/.test(desc)) {
     fx.push({ type: "onLEnter", fx: [{ type: "fixedDamage", value: Number(m[2]) * 1e4, attr: m[1], pierceIronwall: /貫穿鐵壁/.test(desc) }] });

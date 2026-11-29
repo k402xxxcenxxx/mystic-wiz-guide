@@ -1,0 +1,87 @@
+// 技能解析：用維基快照的原文，結果要跟手建（已實測）的 cards.json 一致；再加上幾個新效果的引擎小測試。
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { parseSS, parseAS } from "../skillfx.js";
+import { parsePotential } from "../potfx.js";
+import { buildParty, startBattle, runTurn, maxHp } from "../engine.js";
+import { loadDb, SIM_ROOT } from "../load-node.js";
+
+const db = loadDb();
+// 維基快照不進 repo；沒有快照時（先跑 node sim/tools/wiki-snapshot.js）跳過用到原文的測試
+const SNAP = fs.existsSync(path.join(SIM_ROOT, "data/wiki/ss.json"));
+const W = (f) => (SNAP ? JSON.parse(fs.readFileSync(path.join(SIM_ROOT, "data/wiki", f + ".json"), "utf8")) : {});
+const ss = W("ss"), ss2 = W("ss2"), as = W("as");
+const snapTest = (name, fn) => test(name, { skip: !SNAP && "沒有維基快照（node sim/tools/wiki-snapshot.js）" }, fn);
+const norm = (fx) => JSON.parse(JSON.stringify(fx, (k, v) => (k === "ignoreReflect" || k === "target" && v === "all" || k === "hits" && v === 1 ? undefined : v)));
+const same = (got, want, msg) => assert.deepEqual(norm(got), norm(want), msg);
+
+// 卡片 → 技能名（維基 Card/Data）
+const NAMES = {
+  15359: { ss1: "Fulgratio Astri", ss2: "Fulgratio Astri", as1: "Fulgor Cruentus" },
+  15375: { ss1: "想影pureness", ss2: "想影pureness" },
+  13395: { ss1: "震撼、感動心靈之物", ss2: "震撼、感動心靈之物" },
+  14208: { ss1: "神聖彩虹的帶釘球棒", ss2: "神聖彩虹的帶釘球棒" },
+  14979: { ss1: "血鬥sinless", ss2: "血鬥sinless", as1: "人外魔裝限定顯現" },
+};
+
+for (const [id, names] of Object.entries(NAMES)) {
+  const card = db.cards[id];
+  snapTest(`${card.short}：維基 SS 原文解析＝手建資料`, () => {
+    for (const k of ["ss1", "ss2"]) {
+      const src = (k === "ss1" ? ss : ss2)[names[k]];
+      const r = parseSS(src.info, { type: src.type });
+      assert.equal(r.status, "full", `${k} 有沒解析到的：${r.rest}`);
+      same(r.fx, card[k].fx, `${k} ${src.type}`);
+    }
+  });
+}
+
+snapTest("幫手 AS1：依連鎖數傷害＋依屬性數回復", () => {
+  const r = parseAS(as["Fulgor Cruentus"].info);
+  assert.equal(r.status, "full", r.rest);
+  same(r.fx.filter((f) => f.type === "asHeal"), db.cards[15359].as1.fx.filter((f) => f.type === "asHeal"));
+  same(r.fx.find((f) => f.type === "asDamage").eff, db.cards[15359].as1.fx.find((f) => f.type === "asDamage").eff);
+});
+
+test("常見句型", () => {
+  const d = parseSS("無視技能反彈給予敵方全體火屬性傷害（效果值：800），並給予雷、光屬性敵方特效傷害（效果值：900）；剩餘HP在20%以下時再加重傷害（效果值：2200）");
+  assert.equal(d.status, "full", d.rest);
+  assert.deepEqual(d.fx[0].special, { attrs: ["雷", "光"], except: false, eff: 900 });
+  assert.deepEqual(d.fx[0].extra, [{ cond: { hpBelow: 20 }, value: 2200 }]);
+  const p = parseSS("賦予問題類型增加連鎖數的效果（效果值：1），問題類型擁有2種顏色以上時又再提升（效果值：4），3種顏色以上時又再提升（效果值：10）");
+  assert.deepEqual(p.fx, [{ type: "panelSpecial", c1: { chain: 1 }, c2: { chain: 5 }, c3: { chain: 15 } }]);
+  const a = parseAS("對水屬性敵方單體發動特攻5連擊（效果值：250），20連鎖時又再提升（效果值：1000）");
+  assert.equal(a.status, "full", a.rest);
+  assert.deepEqual(parsePotential("秘技超結晶【大魔術】：特殊技能「大魔術」的效果值上升400點").fx, [{ type: "ssBoost", skills: ["大魔術"], value: 400 }]);
+});
+
+// 引擎：用一張假卡測新效果
+function rig(ss1) {
+  const card = { id: 1, name: "測試", short: "測試", attr: ["火"], base: { hp: 10000, atk: 10000 }, potentials: [], ss1: { name: "測試 SS", cd: 1, ...ss1 } };
+  const cards = { 1: card };
+  const st = buildParty({ team: [{ card: 1, pots: 0 }] }, { cards, crystals: {} });
+  startBattle(st, { name: "t", enemies: [{ pos: "中", attr: "雷", hp: 1e9 }, { pos: "左", attr: "水", hp: 1e9 }] }, 1);
+  st.party[0].charge = 1;
+  return st;
+}
+test("引擎：特效大魔術對符合屬性的敵人加效果值並 +100", () => {
+  const st = rig({ type: "特效大魔術(全體)", fx: parseSS("給予敵方全體火屬性傷害（效果值：400），並給予雷屬性敵方特效傷害（效果值：1000）").fx });
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  const [mid, left] = st.enemies;
+  // 中（雷）：(400+1000+100)% × 火打雷 1.5 ；左（水）：(400+100)% × 火打水 0.5
+  assert.equal(1e9 - mid.hp, 10200 * 15 * 1.5);
+  assert.equal(1e9 - left.hp, 10200 * 5 * 0.5);
+});
+test("引擎：回復、延遲、毒", () => {
+  const st = rig({ fx: parseSS("使攻擊延遲3回合，並回復全體隊友的HP（效果值：50）").fx });
+  st.enemies[0].cycle = [[{ type: "attackAll", dmg: 1000 }]];
+  st.party[0].hp = 100;
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.ok(st.party[0].hp > 100 + maxHp(st, st.party[0]) * 0.49, "回 50%");
+  assert.equal(st.enemies[0].delay, 2, "延遲 3 回合，這回合已用掉 1");
+  const st2 = rig({ fx: parseSS("給予敵方全體毒攻擊傷害3回合（效果值：5000）").fx });
+  runTurn(st2, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(st2.enemies[0].hp, 1e9 - 5000);
+});

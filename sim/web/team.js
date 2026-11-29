@@ -8,7 +8,13 @@ import { matchCrystal } from "../notation.js";
 const im = (u) => (u ? u + (u.includes("?") ? "&" : "?") + "nr=1" : u);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const badge = (a) => a === true ? `<span class="b ok">套用</span>` : a === "partial" ? `<span class="b part">部分</span>` : `<span class="b no">未套用</span>`;
-const modeled = (sk) => (sk && sk.fx && sk.fx.length ? `<span class="b ok">已建模</span>` : `<span class="b no">未建模</span>`);
+// 技能建模狀態：手建（已實測）／自動解析完整／部分（滑過去看沒算到的部分）／未建模
+const modeled = (sk) => {
+  if (!sk) return "";
+  if (!sk.parse) return sk.fx && sk.fx.length ? `<span class="b ok">手建・已實測</span>` : `<span class="b no">未建模</span>`;
+  const rest = sk.parse.rest ? ` title="沒算到：${esc(sk.parse.rest)}"` : "";
+  return sk.parse.status === "full" ? `<span class="b ok">自動解析・完整</span>` : sk.parse.status === "partial" ? `<span class="b part"${rest}>自動解析・部分</span>` : `<span class="b no"${rest}>未建模</span>`;
+};
 const ATTR_COLOR = { 火: "#e5533d", 水: "#3d8fe5", 雷: "#e5b83d", 光: "#d8d2b0", 闇: "#9b5de5" };
 
 // 手建卡片的潛能沒有 label，從效果組一個看得懂的說明
@@ -161,7 +167,7 @@ export function createTeamBuilder({ db, root, statsRoot, statusEl, onChange }) {
         <a href="${esc(c.wiki)}" target="_blank">維基 ↗</a>${c.lPotentials ? ` <a href="${esc(c.wiki)}/L" target="_blank">傳奇型態 ↗</a>` : ""}
         ${c.source === "wiki" ? `<span class="b part">只有維基資料</span>` : `<span class="b ok">手建資料（已實測）</span>`}<br>
         傳奇型態條件：${esc(c.lConditionText || "—")}</div></div>
-        ${["as1", "as2", "ss1", "ss2"].filter((k) => c[k]).map((k) => `<div class="skill"><b>${k.toUpperCase()}　${esc(c[k].name || "")}${c[k].cd ? `（CD ${c[k].cd}）` : ""}</b> ${modeled(c[k])}<div class="muted">${esc(c[k].wikiText || c[k].text || "")}</div></div>`).join("")}
+        ${["as1", "as2", "ss1", "ss2"].filter((k) => c[k]).map((k) => `<div class="skill"><b>${k.toUpperCase()}　${esc(c[k].name || "")}${c[k].cd ? `（CD ${c[k].cd}）` : ""}</b> ${c[k].type ? `<span class="muted">${esc(c[k].type)}</span> ` : ""}${modeled(c[k])}<div class="muted">${esc(c[k].wikiText || c[k].text || "")}</div>${c[k].parse?.rest ? `<div class="warn">沒算到：${esc(c[k].parse.rest)}</div>` : ""}${c[k].exText ? `<div class="muted">EX-AS：${esc(c[k].exText)}（未建模）</div>` : ""}</div>`).join("")}
         <div class="row"><button class="rm">移除這張卡</button></div>` : ""}`);
     const q = body.querySelector(".search"), res = body.querySelector(".results");
     let timer;

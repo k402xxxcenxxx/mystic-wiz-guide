@@ -1,6 +1,7 @@
 // 直接從中文維基（MediaWiki API，origin=* 匿名跨網域讀取）抓卡片與潛在結晶。只在瀏覽器用（需要 DOMParser）。
 // 一次只讀使用者選的那張卡；結果存在 localStorage，7 天內不重抓。
 import { parsePotential, parseLCondition } from "./potfx.js";
+import { parseSS, parseAS } from "./skillfx.js";
 
 const API = "https://nekowiz.fandom.com/zh/api.php";
 export const WIKI = "https://nekowiz.fandom.com/zh/wiki/";
@@ -95,7 +96,7 @@ export function fetchCard(id) {
       try {
         const L = await parsePage(`卡片資料/${id}/L`);
         const as2 = skillBlock(L.doc, ".cardBoxAS2", ".cardBoxAS"), ss2 = skillBlock(L.doc, ".cardBoxSS2", ".cardBoxSS"), exL = skillBlock(L.doc, ".cardBoxEXAS2", ".cardBoxEXAS");
-        card.as2 = as2 && { name: as2.name, text: as2.text + (exL ? "／EX-AS：" + exL.text : ""), fx: [] };
+        card.as2 = as2 && { name: as2.name, text: as2.text, exText: exL ? exL.text : "", fx: [] };
         card.ss2 = ss2 && { name: ss2.name, cd: ss2.cd, text: ss2.text, fx: [] };
         card.lPotentials = potList(L.doc, { isL: true });
         card.imgL = imgSrc(first(L.doc, ".cardBoxPic img"));
@@ -103,7 +104,21 @@ export function fetchCard(id) {
       } catch (e) { card.warn = "傳奇型態頁讀不到：" + e.message; }
     }
     return card;
-  });
+  }).then(modelSkills);
+}
+
+// 技能原文 → 效果（每次讀都重新解析，快取裡的舊卡也吃得到新規則）。類型取自維基分類「特殊技能/…」「特殊技能2/…」
+export function modelSkills(card) {
+  const catOf = (prefix) => (card.skillCats || []).find((c) => c.startsWith(prefix + "/"))?.slice(prefix.length + 1) || "";
+  for (const [k, prefix, parse] of [["ss1", "特殊技能", parseSS], ["ss2", "特殊技能2", parseSS], ["as1", "答題技能", parseAS], ["as2", "答題技能2", parseAS]]) {
+    const sk = card[k];
+    if (!sk || !sk.text) continue;
+    sk.type = catOf(prefix);
+    if (sk.type === "無" || /^(答題技能|特殊技能)：無$/.test(sk.text)) { delete card[k]; continue; } // 這張卡沒有這個技能
+    const r = parse(sk.text, { type: sk.type });
+    sk.fx = r.fx; sk.parse = { status: r.status, rest: r.rest, note: r.note };
+  }
+  return card;
 }
 
 // 潛在結晶清單（維基「潛在結晶/…」各頁的表格）→ { 名稱: { text, cost, fx, applied, label, wiki } }
