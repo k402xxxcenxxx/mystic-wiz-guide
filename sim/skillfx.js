@@ -392,7 +392,10 @@ export function parseAS(info) {
     const tiers = [[0, n(m[4])], ...[...m[5].matchAll(/(\d+)ch以上：(\d+)/g)].map((x) => [n(x[1]), n(x[2])])];
     push({ type: "asDamage", target: T(m[3]), eff: { byChain: tiers }, ...(m[1] ? { onlyAttr: { attrs: [m[1]], except: !!m[2] } } : {}) });
   });
-  take(c, /依照問題類型的顏色數量提升給予敵方(單體|全體)的傷害（效果值：(\d+)，2色：(\d+)，3色：(\d+)）/, (m) => { push({ type: "asDamage", target: T(m[1]), eff: { byColors: [[1, n(m[2])], [2, n(m[3])], [3, n(m[4])]] } }); });
+  take(c, /依照問題類型的顏色數量，?(?:提升給予敵方(單體|全體)的傷害|連續攻擊敵方(單體|全體)(\d+)次)（效果值：(\d+)[，、]2色：(\d+)[，、]3色：(\d+)）/, (m) => { push({ type: "asDamage", target: T(m[1] || m[2]), eff: { byColors: [[1, n(m[4])], [2, n(m[5])], [3, n(m[6])]] }, ...(m[3] ? { hits: n(m[3]) } : {}) }); });
+  take(c, /依照問題類型的顏色數量(?:提升給予敵方(單體|全體)的傷害|連續攻擊敵方(單體|全體)(\d+)次)（效果值：(\d+)，2種顏色以上：(\d+)）/, (m) => { push({ type: "asDamage", target: T(m[1] || m[2]), eff: { byColors: [[1, n(m[4])], [2, n(m[5])]] }, ...(m[3] ? { hits: n(m[3]) } : {}) }); });
+  take(c, R("依照問題類型的顏色數量回復(?:全體|(AT)屬性全體)隊友的HP（效果值：(\\d+)，2種顏色以上：(\\d+)）"), (m) => { push({ type: "asHeal", pct: { byColors: [[1, n(m[2])], [2, n(m[3])]] }, ...(m[1] ? { filter: { attrs: attrList(m[1]) } } : {}) }); });
+  take(c, /問題類型擁有2種、3種顏色時回復全體隊友的HP（效果值：(\d+)、(\d+)）/, (m) => { push({ type: "asHeal", pct: { byColors: [[2, n(m[1])], [3, n(m[2])]] } }); });
   take(c, /提升給予敵方(單體|全體)的傷害（效果值：(\d+)）((?:，\d+連鎖時(?:傷害提升|再提升|又再提升|又再進一步提升)（效果值：\d+）)+)/, (m) => {
     let acc = n(m[2]); const tiers = [[0, acc]];
     for (const x of m[3].matchAll(/(\d+)連鎖時[^（]*（效果值：(\d+)）/g)) { acc += n(x[2]); tiers.push([n(x[1]), acc]); }
@@ -494,8 +497,8 @@ export function parseAS(info) {
   take(c, /，?隊伍中(單屬性|純屬性)的精靈越多(?:，則|則|，)?(?:再加重傷害|又再提升|提升越多攻擊力)（效果值：(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.perCount ||= []).push({ who: { anyPure: true }, eff: n(m[2]) }); });
   take(c, /，?隊伍中精靈持有的屬性越多則(?:再加重傷害|又再提升)（效果值：(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.perCount ||= []).push({ attrs: true, eff: n(m[1]) }); });
   take(c, /，?隊伍中的?([「＜][^」＞]+[」＞])精靈越多則(?:再加重傷害|又再提升)（效果值：(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.perCount ||= []).push({ who: parseWho(m[1]), eff: n(m[2]) }); });
-  take(c, /，?(?:問題類型的顏色增加時|依照問題類型的顏色數量)(?:再|又再)?(?:加重傷害|提升|回復更多)（效果值：(\d+)、(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.extra ||= []).push({ cond: { colorsAtLeast: 2 }, eff: n(m[1]) }, { cond: { colorsAtLeast: 3 }, eff: n(m[2]) - n(m[1]) }); });
-  take(c, /，?擁有(\d)種顏色時又再提升（效果值：(\d+)）/, (m) => addExtra({ colorsAtLeast: n(m[1]) }, n(m[2])));
+  take(c, /，?(?:問題類型的顏色增加時|依照問題類型的顏色數量)(?:再|又再|又)?(?:加重傷害|提升|回復更多)（效果值：(\d+)、(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.extra ||= []).push({ cond: { colorsAtLeast: 2 }, eff: n(m[1]) }, { cond: { colorsAtLeast: 3 }, eff: n(m[2]) - n(m[1]) }); });
+  take(c, /，?擁有(\d)種顏色時(?:又再提升|追加回復)（效果值：(\d+)）/, (m) => addExtra({ colorsAtLeast: n(m[1]) }, n(m[2])));
   // 顏色數決定連擊數：連續攻擊3次（效果值：100），問題類型擁有2種以上的顏色時則連續攻擊5次，並提升連擊傷害（效果值：1500）
   take(c, /，?問題類型擁有(\d)種以上的顏色時則連續攻擊(\d+)次，並提升(?:連擊|特效)傷害（效果值：(\d+)）/, (m) => {
     const d = last(fx, "asDamage"); if (!d) return false;
