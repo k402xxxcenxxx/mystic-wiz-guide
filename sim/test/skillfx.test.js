@@ -490,3 +490,23 @@ test("盤面：notation 答轉換題／答SP題＝converted；不寫顏色就不
   assert.equal(parseTurn("答SP題").answer.converted, true);
   assert.equal(parseTurn("1PSS→答題").answer.color, undefined);
 });
+
+test("連鎖加回合：消耗／達到連鎖時又再失效／減輕／延遲／縮短 → 前一效果的 extra", () => {
+  const a = parseSS("減輕25%火屬性傷害2回合，消耗3連鎖時又再減輕2回合");
+  assert.equal(a.status, "full");
+  assert.deepEqual(a.fx, [{ type: "teamReduce", value: 25, turns: 2, attrs: ["火"], extra: [{ cond: { consumeChain: 3 }, turns: 2 }] }]);
+  assert.deepEqual(parseSS("使600以下的全屬性傷害失效3回合，消耗5連鎖時又再失效2回合").fx[0].extra, [{ cond: { consumeChain: 5 }, turns: 2 }]);
+  assert.deepEqual(parseSS("使攻擊延遲2回合，20連鎖時又再延遲1回合").fx[0].extra, [{ cond: { chainAtLeast: 20 }, turns: 1 }]);
+  assert.deepEqual(parseSS("使全體隊友縮短發動特殊技能回合數1回合，消耗3連鎖時又再縮短1回合").fx[0].extra, [{ cond: { consumeChain: 3 }, value: 1 }]);
+  assert.equal(parseSS("使敵方的異常狀態攻擊失效2回合，消耗5連鎖時又再失效3回合").status, "full");
+  assert.equal(parseSS("刪除1個答案選項，消耗4連鎖可找出答案").status, "full");
+});
+
+test("連鎖加回合（引擎）：連鎖夠才加回合，不夠則不加", () => {
+  const run = (chain) => {
+    const st = team([{ attr: ["火"], ...setSS("減輕25%全屬性傷害2回合，消耗3連鎖時又再減輕2回合") }]);
+    st.chain = chain; runTurn(st, { ss: [{ pos: 1 }], answer: {} });
+    return st.team.reduces[0].turns;
+  };
+  assert.ok(run(5) > run(1));
+});

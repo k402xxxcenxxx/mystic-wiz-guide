@@ -478,6 +478,9 @@ function useSS(st, u, want) {
 }
 
 function ssEffect(st, u, f, ctx, meta) {
+  // 回合數加成（「消耗N連鎖時又再減輕M回合」等）：統一在這裡加總，縮短回合的充填用 value
+  if (f.extra && ["teamReduce", "allyBlock", "delay"].includes(f.type)) f = { ...f, turns: f.turns + extraSum(st, u, f.extra, "turns") };
+  else if (f.extra && f.type === "chargeTeam") f = { ...f, value: f.value + extraSum(st, u, f.extra, "value") };
   const alive = targetsOf(st);
   const R = st.rules.rand;
   switch (f.type) {
