@@ -277,7 +277,6 @@ export function condOK(st, u, cond, colors = 1) {
   if (cond.hpBelow != null && hpPct > cond.hpBelow) return false;
   if (cond.hpAbove != null && hpPct < cond.hpAbove) return false;
   if (cond.cursed && !(u.curse > 0)) return false;
-  if (cond.poisoned && !(u.poison > 0)) return false;
   if (cond.leader && u.slot !== 0) return false;
   if (cond.poisoned && !(u.poison > 0)) return false; // 「自身處於中毒狀態時」
   if (cond.colorsAtLeast != null && colors < cond.colorsAtLeast) return false;
