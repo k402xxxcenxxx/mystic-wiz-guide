@@ -60,6 +60,10 @@
 - 巴哈式：`1.3PSS、4PSS→答SP+7題`
   - `nPSS` 預設放好了的那一招（SS2 優先）；`nPSS1`／`nPSS2` 指定哪一招。
   - `答SP+7題`：答 3 色以上的特殊盤面；`答SP+3題`：答 2 色以下的特殊盤面。
+  - 答題顏色（沒寫顏色時由引擎決定，log 的「盤面：…」會寫來源）：手順明寫（`答水題` 等）＞ 盤面狀態 ＞ 預設。
+    - 盤面狀態 `st.panel`：SS「將問題類型化為X屬性」（`panelSet`）、保留問題類型（`reservePanels`）、敵人行動 `panelChange` 會設定，後設定的蓋掉前面（敵人蓋掉我方，含盤面特殊效果）。轉換格與特殊變換效果一起留在盤上：保留（N 回合）期間答題不消耗，保留結束後仍在，每次答轉換格消耗 1 格，用完為止。整盤轉換假設 4 格（shortcut）。
+    - 整盤轉換：答題就是轉換格（顏色取盤面）。只轉換 N 格（`將上面N格…`／`將N格…`）：預設答自然單色題，轉換格只記錄；手順寫 `答SP題`／`答SP+N題`／`答轉換題`／`答變換題`／`答ALL題` 才答轉換格並吃到盤面特殊效果。
+    - 預設（自然單色題）：隊伍潛能「X屬性問題類型較容易出現（效果值：N）」加總最高的顏色；同分取隊伍主屬性最多者。
   - `答水題`、`答ALL題` 指定題目顏色，`自傷50` 是盤面自傷，`集火中央`／`鎖定左下` 指定 AS 目標。
   - 段落標題：`R1`、`第2戰`、`5-1王關`、`王2`。
 - ふて猫式：`1.①→②→解答`。
@@ -82,7 +86,7 @@
 3. 用得到的 fx 種類（引擎裡 `switch` 的 case）：
    - 潛能：`teamStat` `selfStat` `dmgMult` `dmgTakenMult` `quickSkill` `chainStart` `immune`
    - L 潛能：`lSelfStat` `lTeamStat` `onLEnter`(`fixedDamage`)
-   - SS：`limitBreak` `statUp` `adversity` `reservePanels` `panelSpecial` `damage` `multiAttrDamage` `crystalBomb` `attrWeaken` `dispel`
+   - SS：`limitBreak` `statUp` `adversity` `reservePanels` `panelSet` `panelSpecial` `damage` `multiAttrDamage` `crystalBomb` `attrWeaken` `dispel`
    - AS：`asDamage` `asHeal` `asSelfCharge` `asPartyReduce` `asAllyBlock` `asChain`
 4. 引擎沒有的技能類型，要在 `engine.js` 的 `ssEffect`／`asEffect` 加一個 case，並在 MECHANICS.md 記下依據。沒實作的效果在模擬結果裡會列成「未模擬：…」，不會悄悄略過。
 
@@ -91,7 +95,7 @@
 - 中文維基的「活動任務/<活動>/關卡資訊」、巴哈玩家的整理文是台版限定關卡的來源。
 - 對照 `stages/rethread-hard5.json` 寫：每隻敵人 `pos` `attr` `hp` `preemptive` `cycle`（每回合一組行動）`repeatFrom` `anger{cond, clear, preemptive, cycle}` `onDeath`。
   - 怒條件：`hpBelowPct` `deadCount` `oneDied` `ssUsed` `chainAtLeast`。
-  - 行動：`attackAll` `pierceAttackAll` `steal` `ratioAttack` `healAll` `healSelf` `reviveAll` `barrier`(layers/amount) `ironwall` `damageBlock` `reflect` `hpUp` `ssTaken` `chargeAllies` `skillDischarge` `curse` `allyPoison` `note`。
+  - 行動：`attackAll` `pierceAttackAll` `steal` `ratioAttack` `healAll` `healSelf` `reviveAll` `barrier`(layers/amount) `ironwall` `damageBlock` `reflect` `hpUp` `ssTaken` `chargeAllies` `skillDischarge` `curse` `allyPoison` `panelChange`(attr|colors, turns, partial) `note`。
 - 屬性沒寫的標 `"?"`，打到時點一下敵人確認後再補。
 
 ## 還沒驗證的機制（網頁上可以切換）

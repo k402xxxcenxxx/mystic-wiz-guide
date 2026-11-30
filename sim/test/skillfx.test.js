@@ -14,7 +14,7 @@ const SNAP = fs.existsSync(path.join(SIM_ROOT, "data/wiki/ss.json"));
 const W = (f) => (SNAP ? JSON.parse(fs.readFileSync(path.join(SIM_ROOT, "data/wiki", f + ".json"), "utf8")) : {});
 const ss = W("ss"), ss2 = W("ss2"), as = W("as");
 const snapTest = (name, fn) => test(name, { skip: !SNAP && "沒有維基快照（node sim/tools/wiki-snapshot.js）" }, fn);
-const norm = (fx) => JSON.parse(JSON.stringify(fx, (k, v) => (k === "ignoreReflect" || k === "target" && v === "all" || k === "hits" && v === 1 ? undefined : v)));
+const norm = (fx) => JSON.parse(JSON.stringify(fx, (k, v) => (k === "ignoreReflect" || k === "partial" || k === "target" && v === "all" || k === "hits" && v === 1 ? undefined : v)));
 const same = (got, want, msg) => assert.deepEqual(norm(got), norm(want), msg);
 
 // 卡片 → 技能名（維基 Card/Data）
@@ -59,7 +59,7 @@ test("常見句型", () => {
   const k1 = { charge: 1 };
   const p3 = parseSS("將問題類型化為水屬性，並賦予問題類型技能充填加1的效果（效果在使用特殊技能前不會重複）");
   assert.equal(p3.status, "full", p3.rest);
-  assert.deepEqual(p3.fx, [{ type: "panelSpecial", c1: k1, c2: k1, c3: k1 }]);
+  assert.deepEqual(p3.fx, [{ type: "panelSpecial", c1: k1, c2: k1, c3: k1 }, { type: "panelSet", colors: ["水"] }]);
   const a = parseAS("對水屬性敵方單體發動特攻5連擊（效果值：250），20連鎖時又再提升（效果值：1000）");
   assert.equal(a.status, "full", a.rest);
   assert.deepEqual(parsePotential("秘技超結晶【大魔術】：特殊技能「大魔術」的效果值上升400點").fx, [{ type: "ssBoost", skills: ["大魔術"], value: 400 }]);
@@ -269,7 +269,7 @@ test("SS：消耗問題類型依屬性種類數放大傷害（解析＋引擎）
   const b = parseSS("無視技能反彈，消耗問題類型（部份特殊問題類型除外），依照消耗的問題類型屬性種類數給予敵方全體傷害（效果值：200）");
   assert.equal(b.status, "full");
   assert.equal(b.fx[0].perConsume, true);
-  const run = (k) => { const st = team([{ ss1: { name: "消耗", cd: 1, fx: b.fx } }]); st.lastColors = k; runTurn(st, { ss: [{ pos: 1 }], answer: null }); return dealt(st); };
+  const run = (k) => { const st = team([{ ss1: { name: "消耗", cd: 1, fx: b.fx } }]); st.panel = k > 1 ? { colors: ["火", "水", "雷"].slice(0, k), turns: 1, src: "t" } : null; runTurn(st, { ss: [{ pos: 1 }], answer: null }); return dealt(st); };
   assert.ok(Math.abs(run(3) / run(1) - 3) < 1e-9);
 });
 
@@ -350,4 +350,82 @@ test("解析：AS 顏色數／連鎖條件接到後面的效果", () => {
   assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].eff, { byChain: [[0, 0], [5, 200], [10, 400]] });
   r = A("3連鎖且問題類型擁有2種顏色，可提升給予敵方的傷害；擁有3種顏色時又再提升[100%,400%,550%]");
   assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].cond, { chainAtLeast: 3 });
+});
+
+// ---- 盤面狀態 ----
+const pn = (st) => st.log.filter((l) => /盤面：/.test(l.msg)).pop().msg;
+const dealtOf = (st) => 1e9 - st.enemies[0].hp;
+const asDmg = { as1: { fx: parseAS("提升給予敵方單體的傷害（效果值：100）").fx } };
+const setSS = (text) => ({ ss1: { name: "x", cd: 1, fx: parseSS(text).fx } });
+
+test("解析：panelSet（整盤／N格／全屬性／多色）與 panelBias", () => {
+  assert.deepEqual(parseSS("將問題類型化為水屬性").fx, [{ type: "panelSet", colors: ["水"] }]);
+  assert.deepEqual(parseSS("將問題類型化為全屬性").fx, [{ type: "panelSet", colors: "ALL" }]);
+  assert.deepEqual(parseSS("將所有問題類型化為火、水、雷屬性5回合").fx, [{ type: "panelSet", colors: ["火", "水", "雷"], turns: 5 }]);
+  assert.deepEqual(parseSS("將2格問題類型化為雷屬性").fx, [{ type: "panelSet", colors: ["雷"], partial: 2 }]);
+  assert.deepEqual(parseSS("將上面2格問題類型化為全屬性4回合").fx[0], { type: "reservePanels", turns: 4, partial: 2 });
+  assert.equal(parseSS("將問題類型重新洗牌").fx.length, 0);
+  const p = parsePotential("問題類型屬性提昇Ⅳ‧雷：雷屬性問題類型較容易出現（效果值：４）");
+  assert.deepEqual(p.fx, [{ type: "panelBias", attr: "雷", value: 4 }]);
+});
+
+test("盤面：SS 設成水 → 水卡 AS 出手；手順明寫顏色優先", () => {
+  const mk = () => team([{ attr: ["水"], ...asDmg, ...setSS("將問題類型化為水屬性") }, { attr: ["火"] }]);
+  const st = mk();
+  runTurn(st, { ss: [{ pos: 1 }], answer: {} });
+  assert.match(pn(st), /水（轉換格，技能/);
+  assert.ok(dealtOf(st) > 0);
+  const st3 = mk();
+  runTurn(st3, { ss: [{ pos: 1 }], answer: { color: "火" } });
+  assert.match(pn(st3), /火（手順指定/);
+  assert.equal(dealtOf(st3), 0);
+});
+
+test("盤面：N 格轉色不決定答題顏色（走預設）", () => {
+  const st = team([{ attr: ["水"], ...setSS("將2格問題類型化為水屬性") }, { attr: ["火"] }, { attr: ["火"] }]);
+  runTurn(st, { ss: [{ pos: 1 }], answer: {} });
+  assert.match(pn(st), /火（自然單色/);
+});
+
+test("盤面：敵人 panelChange 蓋掉同回合我方保留盤面，下一題生效", () => {
+  const st = team([{ attr: ["水"], ss1: { name: "x", cd: 1, fx: [{ type: "reservePanels", turns: 3 }] } }, { attr: ["火"] }],
+    [{ pos: "中", attr: "雷", hp: 1e9, cycle: [[{ type: "panelChange", attr: "火", turns: 1 }]] }]);
+  runTurn(st, { ss: [{ pos: 1 }], answer: {} });
+  assert.match(pn(st), /全屬性（轉換格，保留盤面/);
+  assert.deepEqual(st.panel.colors, ["火"]);
+  runTurn(st, { ss: [], answer: {} });
+  assert.match(pn(st), /火（轉換格，中行動/);
+});
+
+test("盤面：潛能「較容易出現」決定預設顏色，沒有則取主屬性最多", () => {
+  const bias = { potentials: [{ fx: [{ type: "panelBias", attr: "光", value: 3 }] }] };
+  const st = team([{ attr: ["火"] }, { attr: ["火"] }, { attr: ["水"], ...bias }]);
+  st.party.forEach((u) => { u.spec.pots = 10; });
+  runTurn(st, { ss: [], answer: {} });
+  assert.match(pn(st), /光（預設/);
+  const st2 = team([{ attr: ["火"] }, { attr: ["火"] }, { attr: ["水"] }]);
+  runTurn(st2, { ss: [], answer: {} });
+  assert.match(pn(st2), /火（預設/);
+});
+
+test("盤面：保留 2 回合後轉換格仍在，答轉換題才消耗，用完特殊效果消失；自然題不消耗", () => {
+  const st = team([{ attr: ["火"], ...setSS("2回合以內，將2格問題類型化為雷屬性，並賦予增加連鎖數的效果（效果值：3）") }, { attr: ["雷"] }]);
+  const gain = [];
+  const go = (ss, answer) => { const c = st.chain; runTurn(st, { ss, answer }); gain.push(st.chain - c); };
+  go([{ pos: 1 }], { converted: true }); go([], { converted: true }); // 保留中：不消耗
+  assert.equal(st.panel.cells, 2);
+  go([], {});                       // 自然題：不吃轉換格、沒有盤面效果
+  assert.equal(st.panel.cells, 2);
+  go([], { converted: true }); go([], { converted: true }); // 各消耗 1 格
+  assert.equal(st.panel, null);
+  go([], { converted: true });
+  assert.deepEqual(gain, [4, 4, 1, 4, 4, 1]); // 答題 +1，轉換格特殊效果 +3
+  assert.equal(st.team.panelSpecial, null);
+});
+
+test("盤面：notation 答轉換題／答SP題＝converted；不寫顏色就不指定", async () => {
+  const { parseTurn } = await import("../notation.js");
+  assert.equal(parseTurn("1PSS→答轉換題").answer.converted, true);
+  assert.equal(parseTurn("答SP題").answer.converted, true);
+  assert.equal(parseTurn("1PSS→答題").answer.color, undefined);
 });

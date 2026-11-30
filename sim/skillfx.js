@@ -43,7 +43,7 @@ function condOf(s) {
 
 // 不影響數值的句子（只記錄）
 const NOOP = [
-  /將(上面\d格|下面\d格|\d格|所有)?問題類型(重新洗牌|化為[^，。；]*?屬性)(\d+回合)?/g, /找出答案/g, /刪除\d個答案選項/g,
+  /將(上面\d格|下面\d格|\d格|所有)?問題類型重新洗牌(\d+回合)?/g, /找出答案/g, /刪除\d個答案選項/g,
   /使敵方集中攻擊自己\d+回合/g, /保護連鎖數\d+回合/g, /使敵方的異常狀態攻擊失效\d+回合/g, /並?回復(全體隊友的?)?異常狀態/g,
   /延長EXCELLENT回答時間[^，。；]*/g, /[^，。；]*回答時間[^，。；]*停止[^，。；]*/g, /(?:並|且)?有(?:極低|\d+%)機率發動爆擊/g,
   /（上限設置數：\d+）/g, /（對部分敵方無效）/g, /（遭到無效化的潛在結晶不視為裝備中）/g, /（部分潛在結晶無法解放）/g,
@@ -99,7 +99,7 @@ export function parseSS(info, { type = "" } = {}) {
   if (/融合突破極限/.test(type)) take(c, /^.*能力數值上限值(\d+)回合.*技能充填的效果（效果值：(\d+)）$/, (m) => { fx.push({ type: "limitBreak", turns: n(m[1]), selfChargeIfNot: n(m[2]) }); });
   if (/融合強化/.test(type)) take(c, /^依照隊伍中持有的屬性數，提升(.)屬性全體隊友的能力數值（上限值：5屬性時(\d+)、\d+）(?:，若本技能發動時未處於突破極限狀態，會再賦予自己技能充填的效果（效果值：(\d+)）)?$/, (m) => { fx.push({ type: "statUp", value: n(m[2]), cap: n(m[2]), filter: { attr: m[1] }, ...(m[3] ? { selfChargeIfNotLB: n(m[3]) } : {}) }); });
   if (type === "結晶彈") take(c, /^.*給予敵方全體(.)屬性傷害（效果值：(\d+)，解放1個以上時：\d+），敵人的合計HP在(\d+)萬以上時.*解放1個以上時：(\d+)）.*$/, (m) => { fx.push({ type: "crystalBomb", attr: m[1], base: n(m[2]), teamThreshold: n(m[3]) * 1e4, teamPct: n(m[4]) }); });
-  take(c, /將上面(\d)格問題類型化為全屬性(\d+)回合(?:，若隊伍中持有5種屬性，則又再賦予技能充填的效果（效果值：(\d+)）)?/, (m) => { fx.push({ type: "reservePanels", turns: n(m[2]), ...(m[3] ? { selfCharge: n(m[3]), needAttrs: 5 } : {}) }); });
+  take(c, /將上面(\d)格問題類型化為全屬性(\d+)回合(?:，若隊伍中持有5種屬性，則又再賦予技能充填的效果（效果值：(\d+)）)?/, (m) => { fx.push({ type: "reservePanels", turns: n(m[2]), partial: n(m[1]), ...(m[3] ? { selfCharge: n(m[3]), needAttrs: 5 } : {}) }); });
   take(c, /^依照隊伍中持有的屬性數和問題類型的顏色數量，賦予問題類型特殊效果\/\/【屬性數5種】減輕全屬性傷害和技能充填（2色以下：(\d+)、(\d+)）（3色：(\d+)、(\d+)）.*$/, (m) => { fx.push({ type: "panelSpecial", c3: { reduce: n(m[3]), charge: n(m[4]) }, c2: { reduce: n(m[1]), charge: n(m[2]) } }); });
   take(c, /依照裝備中的潛在結晶數給予敵方全體(.)屬性傷害（0個：(\d+)，1個：(\d+)，2個：(\d+)），再賦予(.)屬性弱化的效果(\d+)回合（0個：(\d+)，1個：(\d+)，2個：(\d+)）/, (m) => {
     fx.push({ type: "damage", attr: m[1], pct: { byCrystals: [n(m[2]), n(m[3]), n(m[4])] } });
@@ -263,6 +263,8 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /，?(?:且)?攻擊的敵方數越多，連鎖數增加越多（每多1張卡片增加連鎖數：([\d、]+)）/, (m) => { fx.push({ type: "chainByTargets", list: m[1].split("、").map(n) }); });
   take(c, /，?再依照攻擊的敵方數增加或減少連鎖數（([^）]+)）/, (m) => { fx.push({ type: "chainByTargets", list: [...m[1].matchAll(/(\d+)張：(-?\d+)/g)].map((x) => n(x[2])) }); });
   // 盤面同時兩種效果：賦予問題類型增加連鎖數與技能充填的效果（效果值：1、1），問題類型的顏色增加時又再提升（上限值：3、2）
+  // 化為X屬性：整盤（無格數）才決定答題顏色；N 格只記錄（玩家偏好自然單色題）
+  take(c, /將(?:(上面|下面)?(\d)格|所有)?問題類型化為([^，。；（]*?)屬性(?:(\d+)回合)?/, (m) => { fx.push({ type: "panelSet", colors: m[3] === "全" ? "ALL" : m[3].split(/[、‧]/), ...(m[4] ? { turns: n(m[4]) } : {}), ...(m[2] ? { partial: n(m[2]) } : {}) }); });
   take(c, /賦予問題類型(增加連鎖數|技能充填|提升攻擊力|減輕傷害)[與及](增加連鎖數|技能充填|提升攻擊力|減輕傷害)的效果（效果值：(\d+)、(\d+)）(?:，問題類型的顏色(?:增加時|越多時則?)又再提升（上限值：(\d+)、(\d+)）)?/, (m) => {
     const key = { 增加連鎖數: "chain", 技能充填: "charge", 提升攻擊力: "atk", 減輕傷害: "reduce" };
     const k1 = key[m[1]], k2 = key[m[2]];
@@ -270,7 +272,7 @@ export function parseSS(info, { type = "" } = {}) {
     fx.push({ type: "panelSpecial", c1, c2: { [k1]: Math.round((c1[k1] + c3[k1]) / 2), [k2]: Math.round((c1[k2] + c3[k2]) / 2) }, c3 });
   });
   take(c, /賦予(?:問題類型)?減輕(\d+)%傷害的效果/, (m) => { fx.push({ type: "panelSpecial", c1: { reduce: n(m[1]) }, c2: { reduce: n(m[1]) }, c3: { reduce: n(m[1]) } }); });
-  take(c, /(\d+)回合以內，/, (m) => { const p = last(fx, "panelSpecial"); if (!p) { if (!/將\d格問題類型化為/.test(text)) return false; c.note.push("盤面效果持續回合未模擬"); return; } p.turns = n(m[1]); c.note.push("盤面效果持續回合未模擬"); });
+  take(c, /(\d+)回合以內，/, (m) => { const p = [last(fx, "panelSpecial"), last(fx, "panelSet")].filter(Boolean); if (!p.length) return false; p.forEach((x) => { x.turns = n(m[1]); }); });
   // 徐徐回復＋減傷＋攻擊（發動中無法行動）
   take(c, /逐漸回復全體隊友的HP(\d+)回合並減輕傷害，又再提升攻擊力（效果值：(\d+)、(\d+)、(\d+)）（發動中無法行動）/, (m) => {
     const t = n(m[1]);
