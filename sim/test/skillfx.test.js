@@ -1327,3 +1327,45 @@ test("AS 解析＋引擎：任務中回答的問題類型的顏色數量（累�
   assert.ok(Math.abs(d[1] / k(1) / (d[0] / k(0)) - 1200 / 700) < 1e-6); // (100＋100＋累計加成) 的比例
   assert.ok(Math.abs(d[2] / k(2) / (d[1] / k(1)) - 1) < 1e-6); // 之後都到頂
 });
+test("AS 解析（回復系分段值）：隊長／HP／連鎖／結晶／次數／累積量／回答快／中毒", () => {
+  let r = parseAS("回復全體隊友的HP（效果值：14，若為隊長時：22）。減輕全體隊友的全屬性傷害（效果值：10，若為隊長時：20）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "asHeal", pct: 14, extra: [{ cond: { leader: true }, eff: 8 }] }, { type: "asPartyReduce", value: 10, stages: 1, cap: 10, extra: [{ cond: { leader: true }, eff: 10 }] }]);
+  r = parseAS("依照連鎖數回復全體隊友的HP（效果值：10、8ch以上：19）");
+  assert.deepEqual(r.fx, [{ type: "asHeal", pct: { byChain: [[0, 10], [8, 19]] } }]);
+  r = parseAS("依照裝備中的潛在結晶數回復全體隊友的HP（0個：31，1個：19，2個：14）");
+  assert.deepEqual(r.fx, [{ type: "asHeal", pct: { byCrystals: [31, 19, 14] } }]);
+  r = parseAS("給予敵方單體2次連續攻擊（效果值：100，HP75%以下時：800，HP50%以下時：1500）。回復火屬性全體隊友的HP（效果值：7，HP75%以下時：16，HP50%以下時：26）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[1].extra, [{ cond: { hpBelow: 75 }, eff: 700 }, { cond: { hpBelow: 50 }, eff: 700 }]);
+  r = parseAS("依照累積回復量提升給予敵方單體的傷害（效果值：250、5萬以上：800、10萬以上：1500）（上限累積回復量：10萬）。回復全體隊友的HP（效果值：7）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[1].eff, { byHealed: [[0, 250], [50000, 800], [100000, 1500]] });
+  r = parseAS("依照反轉主、複屬性的次數回復全體隊友的HP（效果值：10，15次以上：19，30次以上：29）");
+  assert.deepEqual(r.fx[0].pct, { bySwaps: [[0, 10], [15, 19], [30, 29]] });
+  r = parseAS("依照回答的問題類型的顏色總數量回復全體隊友的HP（效果值：5，7種顏色以上：15，15種顏色以上：23）");
+  assert.deepEqual(r.fx[0].extra, [{ cond: { colorsTotalAtLeast: 7 }, eff: 10 }, { cond: { colorsTotalAtLeast: 15 }, eff: 8 }]);
+  r = parseAS("回復全體隊友的HP（效果值：10），回答時間越快則回復更多（效果值：1）（上限：4階段）。減輕全體隊友的全屬性傷害（效果值：5），回答時間越快又再提升（效果值：2）（上限：4階段）");
+  assert.equal(r.status, "full");
+  assert.deepEqual([r.fx[0].extra, r.fx[1].extra], [[{ cond: { fastAnswer: true }, eff: 4 }], [{ cond: { fastAnswer: true }, eff: 8 }]]);
+  r = parseAS("回復全體隊友的HP（效果值：8），自身處於中毒狀態時時回復更多（效果值：30）");
+  assert.deepEqual(r.fx[0].extra, [{ cond: { poisoned: true }, eff: 30 }]);
+  r = parseAS("回復全體隊友的HP（效果值：10），若為術士時回復更多（效果值：5）；15連鎖時再回復術士的HP（效果值：15）");
+  assert.equal(r.status, "full");
+  r = parseAS("回復雷屬性隊友的HP（效果值：14），若為隊長時再減輕5％全屬性傷害");
+  assert.equal(r.status, "full");
+});
+test("引擎：poisoned 條件與 byHealed 分段", () => {
+  const fx0 = parseAS("回復全體隊友的HP（效果值：10），自身處於中毒狀態時回復更多（效果值：30）").fx;
+  const mk = () => { const s = team([{ as1: { fx: fx0 } }, {}]); s.party.forEach((u) => { u.hp = 1; }); return s; };
+  const s1 = mk(), s2 = mk();
+  s2.party[0].poison = 1;
+  runTurn(s1, { ss: [], answer: { color: "火" } }); runTurn(s2, { ss: [], answer: { color: "火" } });
+  assert.ok(s2.party[1].hp > s1.party[1].hp * 2); // 中毒時回復 40% 對 10%
+  const fx = parseAS("依照累積回復量提升給予敵方單體的傷害（效果值：0、1000以上：500）").fx;
+  assert.deepEqual(fx[0].eff, { byHealed: [[0, 0], [1000, 500]] });
+  const a = team([{ as1: { fx } }]), b = team([{ as1: { fx } }]);
+  b.counters = { healed: 5000 };
+  runTurn(a, { ss: [], answer: { color: "火" } }); runTurn(b, { ss: [], answer: { color: "火" } });
+  assert.ok(dealt(b) > dealt(a) * 3);
+});
