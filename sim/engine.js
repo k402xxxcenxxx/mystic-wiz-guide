@@ -44,6 +44,9 @@ const pick = (v, ctx) => {
   if (v.byAttrTypes) return tier(v.byAttrTypes, ctx.attrCount);
   if (v.byHitsTaken) return tier(v.byHitsTaken, ctx.hitsTaken ?? 0);
   if (v.byAsHits) return tier(v.byAsHits, ctx.asHits ?? 0);
+  if (v.bySwaps) return tier(v.bySwaps, ctx.swaps ?? 0);
+  if (v.byHealed) return tier(v.byHealed, ctx.healed ?? 0);
+  if (v.byDmgTaken) return tier(v.byDmgTaken, ctx.dmgTaken ?? 0);
   throw new Error("看不懂的數值 " + JSON.stringify(v));
 };
 function tier(table, x) { // table: [[門檻, 值], ...] 由小到大
@@ -274,6 +277,7 @@ export function condOK(st, u, cond, colors = 1) {
   if (cond.hpBelow != null && hpPct > cond.hpBelow) return false;
   if (cond.hpAbove != null && hpPct < cond.hpAbove) return false;
   if (cond.cursed && !(u.curse > 0)) return false;
+  if (cond.poisoned && !(u.poison > 0)) return false;
   if (cond.leader && u.slot !== 0) return false;
   if (cond.poisoned && !(u.poison > 0)) return false; // 「自身處於中毒狀態時」
   if (cond.colorsAtLeast != null && colors < cond.colorsAtLeast) return false;
@@ -465,7 +469,7 @@ function onLEnter(st, u, when, batch = false) {
 }
 
 // ---------- SS ----------
-function ctxOf(st, u) { return { attrCount: attrCount(st), crystals: u.crystals.filter((c) => c.active).length, chain: st.chain, ssUsed: st.ssUsedTotal || 0, hitsTaken: st.hitsTaken || 0, asHits: st.counters?.asHits || 0 }; }
+function ctxOf(st, u) { return { attrCount: attrCount(st), crystals: u.crystals.filter((c) => c.active).length, chain: st.chain, ssUsed: st.ssUsedTotal || 0, hitsTaken: st.hitsTaken || 0, asHits: st.counters?.asHits || 0, swaps: st.counters?.swaps || 0, healed: st.counters?.healed || 0, dmgTaken: st.counters?.damageTaken || 0 }; }
 
 function useSS(st, u, want) {
   const ready = (ss) => ss && u.charge >= ssCd(u, ss);
@@ -639,6 +643,7 @@ function ssEffect(st, u, f, ctx, meta) {
     }
     case "attrSwap": { // 強化反轉：主／複屬性對調 N 回合，基礎能力數值倍率依發動次數線性升到上限
       u.swapUses = (u.swapUses || 0) + 1;
+      count(st, "swaps", 1); // 「反轉主・複屬性的次數」＝強化反轉的發動次數（shortcut: 全隊合計，不分人）
       const mult = f.capAt > 1 ? f.first + (f.cap - f.first) * (Math.min(u.swapUses, f.capAt) - 1) / (f.capAt - 1) : f.cap;
       const hit = st.party.filter((x) => !x.dead && (x.swap ? x.swap.who === f.who : x.attrs.length > 1 && whoMatch(x, f.who)));
       hit.forEach((x) => {

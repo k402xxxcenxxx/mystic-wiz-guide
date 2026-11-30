@@ -749,10 +749,97 @@ export function parseAS(info) {
   take(c, /減輕全體隊友受到的(\d+)點全屬性傷害/, (m) => { push({ type: "asAllyBlock", value: n(m[1]), turns: 1 }); });
   take(c, /(?<!精靈)減輕全體隊友受到的全屬性傷害（效果值：(\d+)）/, (m) => { push({ type: "asAllyBlock", value: n(m[1]), turns: 1 }); });
   take(c, /減輕全體隊友的?全屬性傷害（效果值：(\d+)）/,(m) => { push({ type: "asPartyReduce", value: n(m[1]), stages: 1, cap: n(m[1]) }); });
-  take(c, /(?:(\d+)連鎖時)?減輕(?:全體隊友)?(\d+)%全屬性傷害/, (m) => { push({ type: "asPartyReduce", value: n(m[2]), stages: 1, cap: n(m[2]), ...(m[1] ? { cond: { chainAtLeast: n(m[1]) } } : {}) }); });
+  take(c, /(?:(\d+)連鎖時)?(?<!隊長時?再)減輕(?:全體隊友)?(\d+)%全屬(?:性)?傷害/, (m) => { push({ type: "asPartyReduce", value: n(m[2]), stages: 1, cap: n(m[2]), ...(m[1] ? { cond: { chainAtLeast: n(m[1]) } } : {}) }); });
   take(c, /，?剩餘HP在(\d+)%以下時再減輕(\d+)%/, (m) => { const d = last(fx, "asPartyReduce"); if (!d) return false; (d.extra ||= []).push({ cond: { hpBelow: n(m[1]) }, eff: n(m[2]) }); });
-  take(c, /，?若為隊長時再減輕(\d+)%/, (m) => { const d = last(fx, "asPartyReduce"); if (!d) return false; (d.extra ||= []).push({ cond: { leader: true }, eff: n(m[1]) }); });
+  take(c, /，?若為隊長時?再減輕(\d+)%(?:全屬(?:性)?傷害)?/, (m) => { const d = last(fx, "asPartyReduce") || (push({ type: "asPartyReduce", value: 0, stages: 1, cap: 0 }), fx.at(-1)); (d.extra ||= []).push({ cond: { leader: true }, eff: n(m[1]) }); }); // 前面沒有減傷（只有「若為隊長再減輕」）→ 基本值 0
   take(c, /賦予自身技能充填的效果（效果值：(\d+)）/, (m) => { push({ type: "asSelfCharge", value: n(m[1]) }); });
+
+  // --- 分段值（回復／回復・防禦／連擊・回復／回復・連擊／攻擊・回復）---
+  // 括號內「效果值：10，HP50%以下時：26，若為隊長時：22」「效果值：7，10次以上：16」「0個：31，1個：19，2個：14」：
+  // 數量型（連鎖／顏色數／次數／累積量）→ pick 的分段表（絕對值）；狀態型（HP、隊長、詛咒、顏色總數）→ 基本值＋條件加成（與前一段的差額）。看不懂回 null
+  const NK = { chain: "byChain", colors: "byColors", ss: "bySsUsed", taken: "byHitsTaken", swap: "bySwaps", asHit: "byAsHits", healed: "byHealed", dmg: "byDmgTaken" };
+  const amtOf = (s) => { const m = s.match(/^(?:(\d+)萬)?(\d+)?以上$/); return m && (m[1] || m[2]) ? n(m[1] || 0) * 1e4 + n(m[2] || 0) : null; };
+  const labelOf = (s, pk) => {
+    let m;
+    if ((m = s.match(/^(\d+)ch以上$/))) return pk === "chain" ? { num: n(m[1]) } : null;
+    if ((m = s.match(/^(\d+)(?:種顏色|色)(?:以上)?$/))) return pk === "colors" ? { num: n(m[1]) } : pk === "total" ? { cond: { colorsTotalAtLeast: n(m[1]) }, key: "tot" } : null;
+    if ((m = s.match(/^(\d+)次以上$/))) return ["ss", "taken", "swap", "asHit"].includes(pk) ? { num: n(m[1]) } : null;
+    if (amtOf(s) != null) return ["healed", "dmg"].includes(pk) ? { num: amtOf(s) } : null;
+    if ((m = s.match(/^(?:剩餘)?(?:HP(?:在)?)?(\d+)%以下時$/))) return { cond: { hpBelow: n(m[1]) }, key: "hpB" };
+    if ((m = s.match(/^(?:剩餘)?HP(?:在)?(\d+)%(?:以上)?時$/))) return { cond: { hpAbove: n(m[1]) }, key: "hpA" };
+    if (/^若為隊長時$/.test(s)) return { cond: { leader: true }, key: "ld" };
+    if (/^處於詛咒(?:狀態)?(?:或|或者)?(?:異常)?(?:狀態)?時$/.test(s)) return { cond: { cursed: true }, key: "cu" }; // shortcut: 異常狀態沒建模，只看詛咒
+    return null;
+  };
+  const tierBody = (body, pk) => {
+    let base = null; const nums = [], ex = [], lastV = {};
+    for (const it of body.replace(/）（(?:上限)?累[積計](?:回復|承受傷害)量(?:上限)?：[^（）]*/g, "").replace(/）（/g, "，").split(/[，、]/)) {
+      const [lab0, v] = it.split("："), lab = (lab0 || "").replace(/效果值$/, "");
+      if (v == null || !/^\d+$/.test(v)) return null;
+      if (!lab) { base = n(v); continue; }
+      const l = labelOf(lab, pk); if (!l) return null;
+      if (l.num != null) nums.push([l.num, n(v)]); else ex.push([l, n(v)]);
+    }
+    if (nums.length && ex.length) return null;
+    if (nums.length) return { v: { [NK[pk]]: [...(base != null ? [[pk === "colors" ? 1 : 0, base]] : []), ...nums] }, extra: [] };
+    if (base == null) return null;
+    const extra = ex.map(([l, v]) => { const e = { cond: l.cond, eff: v - (lastV[l.key] ?? base) }; lastV[l.key] = v; return e; });
+    return { v: base, extra };
+  };
+  const PK = [[/連鎖[數樹]/, "chain"], [/顏色總數量/, "total"], [/顏色數/, "colors"], [/使用特殊技能的次數|特殊技能的使用次數/, "ss"], [/累計承受傷害次數/, "taken"], [/反轉主[、‧・]複屬性的次數|主、複屬性反轉的次數/, "swap"], [/答題攻擊給予敵[方人]傷害的次數/, "asHit"], [/累積回復量/, "healed"], [/累[計積]承受傷害量/, "dmg"]];
+  const pkOf = (s) => (PK.find(([re]) => re.test(s || "")) || [])[1];
+  const PBODY = "（([^（）]*(?:）（[^（）]*)*)）", PCAP = "(?:（(?:上限)?累[積計](?:回復|承受傷害)量(?:上限)?：[^）]*）)?";
+  const PRE = "(?:依照((?:回答的)?(?:問題類型的)?(?:連鎖[數樹]|顏色數量?|顏色總數量|使用特殊技能的次數|特殊技能的使用次數|累計承受傷害次數|反轉主[、‧・]複屬性的次數|累積回復量|累[計積]承受傷害量|答題攻擊給予敵[方人]傷害的次數))，?)?";
+  // 回復（含各種分段）。shortcut: 「若為特殊問題類型」「複屬性封印」「弱化回復」等沒建模的條件不在 tierBody 的標籤裡，整句會留在 rest
+  take(c, R(PRE + "回復(?:全體屬性|全屬性|(AT)屬性?)?(?:全體)?隊友(?:的HP)?" + PBODY + PCAP), (m) => {
+    const t = tierBody(m[3], pkOf(m[1])); if (!t) return false;
+    push({ type: "asHeal", pct: t.v, ...(t.extra.length ? { extra: t.extra } : {}), ...(m[2] ? { filter: { attrs: attrList(m[2]) } } : {}) });
+  });
+  // 依潛在結晶數回復
+  take(c, R("依照裝備中的潛在結晶數量?回復(?:(AT)屬性)?(?:全體)?隊友的HP（0個：(\\d+)，1個：(\\d+)(?:，2個：(\\d+))?）"), (m) => { push({ type: "asHeal", pct: byC(m[2], m[3], m[4] ?? m[3]), ...(m[1] ? { filter: { attrs: attrList(m[1]) } } : {}) }); });
+  // 減輕全屬性傷害（分段）
+  take(c, new RegExp(PRE + "減輕全體隊友的?全屬性傷害" + PBODY), (m) => {
+    const t = tierBody(m[2], pkOf(m[1])); if (!t) return false;
+    const v = typeof t.v === "number" ? t.v : Math.max(...Object.values(t.v)[0].map((x) => x[1]));
+    push({ type: "asPartyReduce", value: t.v, stages: 1, cap: v, ...(t.extra.length ? { extra: t.extra } : {}) });
+  });
+  // 連擊／提升傷害（分段）
+  take(c, new RegExp(PRE + "(?:給予敵方(單體|全體)(\\d+)次連續攻擊|連續攻擊敵方(單體|全體)(\\d+)次|提升給予敵方(單體|全體)的傷害)" + PBODY + PCAP), (m) => {
+    const t = tierBody(m[7], pkOf(m[1])); if (!t) return false;
+    push({ type: "asDamage", target: T(m[2] || m[4] || m[6]), eff: t.v, ...(m[3] || m[5] ? { hits: n(m[3] || m[5]) } : {}), ...(t.extra.length ? { extra: t.extra } : {}) });
+  });
+  // 種族加成（被回復的隊友是該種族才吃）
+  const RACE = "(?:戰士|術士|神族|妖精|天使|龍族|魔族|亞人|物質|魔物|獸族)";
+  take(c, new RegExp("，?(?:若(?:種族)?為|種族為)(" + RACE + "(?:[或、]" + RACE + ")*)時?，?可?回復更多（效果值：(\\d+)）"), (m) => { const h = last(fx, "asHeal"); if (!h) return false; h.raceBonus = { races: m[1].split(/[或、]/), eff: n(m[2]) }; });
+  take(c, new RegExp("再?回復(" + RACE + ")的HP（效果值：(\\d+)）"), (m) => { push({ type: "asHeal", pct: n(m[2]), filter: { race: m[1] } }); });
+  // 依傳奇型態（EX-AS）的精靈數
+  take(c, /，?(?:再?依照傳奇型態的精靈數|EX-AS的精靈越多則)回復更多（效果值：(\d+)）/, (m) => { const h = last(fx, "asHeal"); if (!h) return false; (h.perCount ||= []).push({ who: { legend: true }, eff: n(m[1]) }); });
+  // 「純屬性的精靈越多，闇屬性全體隊友的HP回復越多」
+  take(c, /，?隊伍中(?:單屬性|純屬性)的精靈越多，(?:.屬性全體隊友的)?HP回復越多（效果值：(\d+)）/, (m) => { const h = last(fx, "asHeal"); if (!h) return false; (h.perCount ||= []).push({ who: { anyPure: true }, eff: n(m[1]) }); });
+  // 自身中毒時回復更多
+  take(c, /，?自身處於中毒狀態時時?回復更多（效果值：(\d+)）/, (m) => { const h = last(fx, "asHeal"); if (!h) return false; (h.extra ||= []).push({ cond: { poisoned: true }, eff: n(m[1]) }); });
+  // 回答越快（假設答最快，取滿階段＝效果值×階段，同 SS）：一個值＝接在前一個效果；兩個值＝回復、減輕（或連擊傷害）
+  take(c, /，?(?:若於\d+秒之內回答則回復更多|回答時間越快(?:則回復更多|又再(?:提升|減輕)))（效果值：(\d+)(?:、(\d+))?）（上限：(\d+)階段）/, (m) => {
+    const st = n(m[3]), a = last(fx, "asHeal"), b = m[2] ? last(fx, ["asPartyReduce", "asDamage"]) : null, one = m[2] ? null : /回復更多/.test(m[0]) ? a : fx.at(-1);
+    const tgt = m[2] ? [[a, n(m[1])], [b, n(m[2])]] : [[one, n(m[1])]];
+    if (tgt.some(([d]) => !d || !["asHeal", "asPartyReduce", "asDamage"].includes(d.type))) return false;
+    for (const [d, v] of tgt) (d.extra ||= []).push({ cond: { fastAnswer: true }, eff: v * st });
+  });
+  // 隊伍中某型態越多，「效果值又再提升（效果值：A、B）」：A 給回復、B 給減輕（或連擊傷害）
+  take(c, new RegExp("，?隊伍中(?:的)?(單屬性|純屬性|持有的屬性|[「＜][^」＞]+[」＞])(?:的?精靈)?越多，?(?:則再提升回復效果值和連擊傷害|效果值又再提升)（效果值：(\\d+)、(\\d+)）"), (m) => {
+    const who = /持有的屬性/.test(m[1]) ? { attrs: true } : /^[單純]屬性$/.test(m[1]) ? { who: { anyPure: true } } : { who: parseWho(m[1]) };
+    if (who.who === null) return false;
+    const a = last(fx, "asHeal"), b = last(fx, ["asPartyReduce", "asDamage"]); if (!a || !b) return false;
+    (a.perCount ||= []).push({ ...who, eff: n(m[2]) }); (b.perCount ||= []).push({ ...who, eff: n(m[3]) });
+  });
+  // 「HP50%以下時再提升效果值（效果值：回復、減輕）」（條件已被 markConds 抽走）
+  take(c, /再提升效果值（效果值：(\d+)、(\d+)）/, (m) => {
+    const a = last(fx, "asHeal"), b = last(fx, "asPartyReduce"); if (!c.cur || !a || !b) return false;
+    (a.extra ||= []).push({ cond: c.cur, eff: n(m[1]) }); (b.extra ||= []).push({ cond: c.cur, eff: n(m[2]) });
+  });
+  // 「剩餘HP在10%以下時回復全部HP」：對象沿用前一個回復
+  take(c, /回復全部HP/, () => { const h = last(fx, "asHeal"); if (!c.cur || !h) return false; push({ type: "asHeal", pct: 100, ...(h.filter ? { filter: h.filter } : {}) }); });
+  take(c, /，?若處於詛咒狀態再減輕全屬性傷害(\d+)%/, (m) => { const d = last(fx, "asPartyReduce"); if (!d) return false; (d.extra ||= []).push({ cond: { cursed: true }, eff: n(m[1]) }); });
 
   // --- 機制類（2026-11-30）---
   // 吸收：照常攻擊，並依造成的傷害回復自己
