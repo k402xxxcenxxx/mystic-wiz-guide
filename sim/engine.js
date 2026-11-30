@@ -285,6 +285,14 @@ export function condOK(st, u, cond, colors = 1) {
   if (cond.colorsTotalAtLeast != null && (st.counters?.colorsTotal || 0) < cond.colorsTotalAtLeast) return false; // 任務中回答過的顏色累計（每題最多算 5）
   if (cond.hitsTakenAtLeast != null && (st.hitsTaken || 0) < cond.hitsTakenAtLeast) return false;
   if (cond.fastAnswer && !st.rules.assumeFastAnswer) return false; // 「若回答快則…」：預設假設都答得快
+  if (cond.ssUsedAtLeast != null && (st.ssUsedTotal || 0) < cond.ssUsedAtLeast) return false;
+  if (cond.counterAtLeast && (st.counters?.[cond.counterAtLeast.k] || 0) < cond.counterAtLeast.n) return false; // asCount＝已發動 AS 次數；swaps＝主複屬性反轉次數
+  if (cond.statBoosted && !(u.swap || u.statUp.atk > 0 || u.statUp.hp > 0)) return false; // 基礎能力數值提升／強化反轉狀態
+  if (cond.maxHpAtLeast != null && maxHp(st, u) < cond.maxHpAtLeast) return false;
+  if (cond.crystalsAtMost != null && u.crystals.filter((c) => c.active).length > cond.crystalsAtMost) return false;
+  if (cond.noSameMain && st.party.some((x) => x !== u && x.attrs[0] === u.attrs[0])) return false;
+  if (cond.partyAttrAtMost && st.party.filter((x) => x.attrs[0] === cond.partyAttrAtMost.attr).length > cond.partyAttrAtMost.n) return false; // shortcut: 「X屬性卡片」＝主屬性為 X，倒下的也算
+  if (cond.sealed && !(u.sealed > 0)) return false; // 特殊技能封印中
   return true;
 }
 // 符合條件的加成加總；consumeChain 的會真的扣連鎖
@@ -829,6 +837,7 @@ function answer(st, ans) {
     const as = asOf(u);
     if (!as) continue;
     const ctx = { ...ctxOf(st, u), colors, asType: as.type };
+    count(st, "asCount", 1);
     let mult = 1;
     const left = st.party[st.party.indexOf(u) - 1]; // 左邊隊友 AS 裡的「降低右方相鄰隊友的答題攻擊倍率」
     const pen = left && !left.dead && asOf(left)?.fx.find((g) => g.type === "asRightNeighborMult");
@@ -888,8 +897,8 @@ function perCountSum(st, list, u) {
   let v = 0;
   for (const p of list || []) {
     if (p.forSub && u && u.attrs.length < 2) continue; // 「擁有複屬性的精靈」才吃
-    const k = p.attrs ? attrCount(st) : st.party.filter((x) => !x.dead && (p.who?.anyPure ? x.attrs.length === 1 : whoMatch(x, p.who))).length;
-    v += (p.eff || 0) * Math.min(5, k);
+    const k = p.races ? st.party.filter((x) => !x.dead && p.races.includes(x.card.race)).length : p.raceKinds ? new Set(st.party.filter((x) => !x.dead).map((x) => x.card.race)).size : p.attrs ? attrCount(st) : st.party.filter((x) => !x.dead && (p.who?.anyPure ? x.attrs.length === 1 : whoMatch(x, p.who))).length;
+    v += (p.eff || 0) * Math.min(p.max ?? 5, k);
   }
   return v;
 }
