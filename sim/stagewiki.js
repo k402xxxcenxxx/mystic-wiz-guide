@@ -59,7 +59,7 @@ export function skillToAction(t, ctx = {}) {
 export function wikiSkillText(t) {
   const n = t.named;
   const extra = [...t.pos.slice(1).filter((x) => x && !x.startsWith("{{")), n.attack && `傷害 ${n.attack}`, n.atks && `${n.atks} 次`, n.target && `對 ${n.target} 張`, n.buff_round && `${n.buff_round} 回合`, n.hp && `HP 低於 ${n.hp}`, n.down && `${n.down} 名被擊倒`].filter(Boolean);
-  return [t.pos[0], ...extra].join(" ");
+  return [t.pos[0], ...extra].join(" ").replace(/<br\s*\/?>/g, " ");
 }
 
 // ---------- 一隻敵人 ----------
@@ -145,22 +145,30 @@ export function enemyFromCard(t, info = {}) {
 const POS = { 1: ["中"], 2: ["左", "右"], 3: ["左", "中", "右"], 4: ["左上", "右上", "左下", "右下"], 5: ["左上", "右上", "左下", "中", "右下"] };
 
 // 整頁 → { name, quests, battles }；cards：id → { name, attr, race }
+// 頁面結構：「== 章 ==」底下可能有「=== 共通小怪 ===」（只有 round 1/2/3）＋「=== 2-1 … ===」「=== 2-2 … ===」（只有 boss）
+// → 每個只有 boss 的小段自動接上同章的共通小怪，組成一個任務；有小怪也有 boss 的段落自己就是一個任務
 export function parseStagePage(wikitext, title, cards = {}) {
-  const sections = wikitext.split(/^==\s*(.+?)\s*==\s*$/m);
   const stage = { id: "wiki:" + title, name: title.replace(/^活動任務\//, "").replace(/\/關卡資訊/, " ").trim(), sources: ["https://nekowiz.fandom.com/zh/wiki/" + encodeURIComponent(title)], notes: "由維基關卡資訊自動轉出的初稿：敵人屬性、站位、行動順序請對照實戰確認。", quests: {}, battles: {} };
-  for (let k = 1; k < sections.length; k += 2) {
-    const qname = sections[k].replace(/\s+/g, " ").trim(), body = sections[k + 1];
+  const parts = wikitext.split(/^(={2,3})\s*(.+?)\s*\1\s*$/m); // [前言, 等號, 標題, 內文, 等號, 標題, 內文…]
+  let chapter = "", shared = [], n = 0;
+  const battle = (g, label) => {
+    const id = `B${++n}`, pos = POS[g.cards.length] || g.cards.map((_, j) => `#${j + 1}`);
+    stage.battles[id] = { name: `${label} ${g.r === "boss" ? "Boss" : "R" + g.r}`, enemies: g.cards.map((c, j) => ({ pos: pos[j], ...enemyFromCard(c, cards[c.named.id] || {}), ...(g.r === "boss" && j === Math.floor(g.cards.length / 2) ? { boss: true } : {}) })) };
+    return id;
+  };
+  for (let k = 1; k < parts.length; k += 3) {
+    const level = parts[k].length, head = parts[k + 1].replace(/\s+/g, " ").trim(), body = parts[k + 2];
+    if (level === 2) { chapter = head; shared = []; }
     const cardsT = templates(body).list.filter((t) => t.name === "關卡數據/卡片");
     if (!cardsT.length) continue;
     const rounds = [];
     for (const t of cardsT) { const r = t.named.round || "?"; let g = rounds.find((x) => x.r === r); if (!g) rounds.push((g = { r, cards: [] })); g.cards.push(t); }
-    const qid = `Q${Object.keys(stage.quests).length + 1}`;
-    stage.quests[`${qid} ${qname}`] = rounds.map((g, i) => {
-      const id = `${qid}-${g.r === "boss" ? "boss" : i + 1}`;
-      const pos = POS[g.cards.length] || g.cards.map((_, j) => `#${j + 1}`);
-      stage.battles[id] = { name: `${qname} ${g.r === "boss" ? "Boss" : "第 " + g.r + " 戰"}`, enemies: g.cards.map((c, j) => ({ pos: pos[j], ...enemyFromCard(c, cards[c.named.id] || {}), ...(g.r === "boss" && j === Math.floor(g.cards.length / 2) ? { boss: true } : {}) })) };
-      return id;
-    });
+    const mobs = rounds.filter((g) => g.r !== "boss"), bosses = rounds.filter((g) => g.r === "boss");
+    const label = level === 3 && /共通|小怪|道中/.test(head) ? chapter : head;
+    const mobIds = mobs.map((g) => battle(g, label));
+    if (!bosses.length) { shared = mobIds; continue; } // 共通小怪：等後面的 boss 小段來接
+    const name = level === 3 && chapter && !head.includes(chapter) ? `${chapter}／${head}` : head;
+    stage.quests[name] = [...(mobIds.length ? mobIds : shared), ...bosses.map((g) => battle(g, head))];
   }
   return stage;
 }

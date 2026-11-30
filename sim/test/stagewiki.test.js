@@ -11,8 +11,10 @@ const wt = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)
 
 test("維基關卡資訊 → 關卡 JSON：任務、站位、先制、行動順序、怒、cd", () => {
   const s = parseStagePage(wt, "活動任務/神龍降臨Ⅱ/關卡資訊Ⅲ", { 7451: { name: "雷龍", attr: "雷", race: "龍族" } });
-  assert.deepEqual(Object.keys(s.quests), ["Q1 上級 發狂的雷龍"]);
-  const boss = s.battles["Q1-boss"].enemies;
+  assert.deepEqual(Object.keys(s.quests), ["上級 發狂的雷龍"]);
+  const ids = s.quests["上級 發狂的雷龍"];
+  assert.deepEqual(ids.map((id) => s.battles[id].name), ["上級 發狂的雷龍 R1", "上級 發狂的雷龍 R2", "上級 發狂的雷龍 R3", "上級 發狂的雷龍 Boss"]);
+  const boss = s.battles[ids[3]].enemies;
   assert.deepEqual(boss.map((e) => e.pos), ["左", "中", "右"]);
   const [left, mid, right] = boss;
   assert.equal(mid.attr, "雷"); assert.equal(mid.hp, 500000); assert.equal(mid.boss, true);
@@ -47,4 +49,18 @@ test("引擎：敵人單體連擊打前排、封印讓隊友不能放 SS", () =>
   runTurn(st, { ss: [{ pos: 1 }], answer: { color: "火" } });
   assert.ok(st.warnings.some((w) => /封印中/.test(w)));
   assert.ok(hp0[0] - st.party[0].hp >= 2999 && st.party[1].hp === hp0[1]);
+});
+
+test("維基關卡資訊：「共通小怪」＋各自的 boss 小段 → 多個任務共用小怪", () => {
+  const card = (r, hp) => `{{關卡數據/卡片|round=${r}|id=X|hp=${hp}|attack=100|cd=1|note=}}`;
+  const wt = ["== 第2章 甲 ==", "=== 共通小怪 ===", "{{關卡數據}}", card(1, 10), card(2, 20), "{{關卡數據/結束}}",
+    "=== 2-1 乙 ===", "{{關卡數據}}", card("boss", 30), "{{關卡數據/結束}}", "=== 2-2 丙 ===", "{{關卡數據}}", card("boss", 40), "{{關卡數據/結束}}",
+    "== 第3章 丁 ==", "{{關卡數據}}", card(1, 50), card("boss", 60), "{{關卡數據/結束}}"].join("\n");
+  const s = parseStagePage(wt, "t");
+  assert.deepEqual(Object.keys(s.quests), ["第2章 甲／2-1 乙", "第2章 甲／2-2 丙", "第3章 丁"]);
+  const hp = (q) => s.quests[q].map((id) => s.battles[id].enemies[0].hp);
+  assert.deepEqual(hp("第2章 甲／2-1 乙"), [10, 20, 30]);
+  assert.deepEqual(hp("第2章 甲／2-2 丙"), [10, 20, 40]);
+  assert.deepEqual(s.quests["第2章 甲／2-1 乙"].slice(0, 2), s.quests["第2章 甲／2-2 丙"].slice(0, 2)); // 同一份小怪
+  assert.deepEqual(hp("第3章 丁"), [50, 60]);
 });

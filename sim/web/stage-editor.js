@@ -12,83 +12,91 @@ const COND = { "": "不會怒", hpBelowPct: "HP 低於 N%", oneDied: "有同伴�
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const lines = (turns) => (turns || []).map(fmtTurn).join("\n");
 const one = (acts) => (acts || []).length ? fmtTurn(acts) : "";
+const W = (n) => (n >= 1e4 ? (n / 1e4).toLocaleString("zh-TW", { maximumFractionDigits: 1 }) + "萬" : String(n));
 
 // root：放編輯器的元素；onSaved(stage)：存檔後通知 app 更新選單並選這關
 export function createStageEditor({ root, onSaved }) {
   let cur = null;
 
-  function enemyHtml(bid, e, i) {
-    const c = e.anger?.cond || {};
-    return `<div class="enemy" data-b="${bid}" data-i="${i}">
-      <div class="row">
+  let qsel = null; // 目前在改的任務
+  const ATTR_ICON = { 火: "🔥", 水: "💧", 雷: "⚡", 光: "☀", 闇: "🌑", "?": "？" };
+  // 一戰＝一張表：欄是敵人，列是 屬性／HP／先制／憤怒／行動／死亡行動（同維基與攻略的寫法）
+  function battleHtml(bid) {
+    const b = cur.battles[bid], es = b.enemies;
+    const shared = Object.entries(cur.quests).filter(([q, ids]) => q !== qsel && ids.includes(bid)).map(([q]) => q);
+    const td = (i, html) => `<td data-b="${bid}" data-i="${i}">${html}</td>`;
+    const row = (label, f, cls = "") => `<tr class="${cls}"><th>${label}</th>${es.map((e, i) => td(i, f(e, i))).join("")}</tr>`;
+    const ta = (f, v, n) => `<textarea data-f="${f}" rows="${Math.max(1, n)}">${esc(v)}</textarea>`;
+    return `<div class="battle"><div class="row"><input data-b="${bid}" data-f="battleName" value="${esc(b.name)}" style="flex:1">
+        <button data-act="addEnemy" data-b="${bid}">＋敵人</button><button data-act="delBattle" data-b="${bid}">刪除這一戰</button></div>
+      ${shared.length ? `<div class="muted">這一戰與「${esc(shared.join("」「"))}」共用，改了會一起變。</div>` : ""}
+      <div class="tablewrap"><table class="stagetable">
+      ${row("敵方屬性", (e) => `<select data-f="attr" class="attr a${e.attr}">${ATTR.map((a) => `<option value="${a}" ${a === e.attr ? "selected" : ""}>${ATTR_ICON[a]} ${a}</option>`).join("")}</select>
         <select data-f="pos">${POS.map((p) => `<option ${p === e.pos ? "selected" : ""}>${p}</option>`).join("")}</select>
-        <input data-f="name" value="${esc(e.name)}" placeholder="名稱" style="width:9em">
-        <select data-f="attr">${ATTR.map((a) => `<option ${a === e.attr ? "selected" : ""}>${a}</option>`).join("")}</select>
-        HP <input data-f="hp" type="number" value="${e.hp}" style="width:8em">
-        <input data-f="race" value="${esc(e.race)}" placeholder="種族" style="width:4em">
-        <label><input data-f="boss" type="checkbox" ${e.boss ? "checked" : ""}> Boss</label>
-        <button data-act="delEnemy">刪除</button>
-      </div>
-      ${e.wiki ? `<div class="muted">維基：${esc(e.wiki)}</div>` : ""}
-      <label class="fl">先制 <input data-f="preemptive" value="${esc(one(e.preemptive))}"></label>
-      <label class="fl">行動循環（一行一回合）<textarea data-f="cycle" rows="${Math.max(2, (e.cycle || []).length)}">${esc(lines(e.cycle))}</textarea></label>
-      <label class="fl">從第 <input data-f="repeatFrom" type="number" min="1" value="${(e.repeatFrom ?? 0) + 1}" style="width:4em"> 行開始重複</label>
-      <label class="fl">怒的條件 <select data-f="angerType">${Object.entries(COND).map(([k, t]) => `<option value="${k}" ${k === (c.type || "") ? "selected" : ""}>${t}</option>`).join("")}</select>
-        N <input data-f="angerValue" type="number" value="${c.value ?? ""}" style="width:5em"></label>
-      ${e.anger ? `<label class="fl">怒後先制 <input data-f="angerPre" value="${esc(one(e.anger.preemptive))}"></label>
-      <label class="fl">怒後循環 <textarea data-f="angerCycle" rows="${Math.max(2, (e.anger.cycle || []).length)}">${esc(lines(e.anger.cycle))}</textarea></label>` : ""}
-      <label class="fl">死亡時 <input data-f="onDeath" value="${esc(one(e.onDeath))}"></label>
-      <div class="warn" data-err></div>
-    </div>`;
+        <input data-f="name" value="${esc(e.name)}" placeholder="名稱"><input data-f="race" value="${esc(e.race)}" placeholder="種族" style="width:4.5em">
+        <label class="muted"><input data-f="boss" type="checkbox" ${e.boss ? "checked" : ""}>強敵</label>`)}
+      ${row("HP", (e) => `<input data-f="hp" type="number" value="${e.hp}" class="hp"><div class="muted">${W(e.hp)}</div>`)}
+      ${row("先制行動", (e) => ta("preemptive", one(e.preemptive), 1))}
+      ${row('<span class="anger">憤怒</span>', (e) => {
+        const c = e.anger?.cond || {};
+        return `<select data-f="angerType">${Object.entries(COND).map(([k, t]) => `<option value="${k}" ${k === (c.type || "") ? "selected" : ""}>${t}</option>`).join("")}</select>${COND[c.type]?.includes("N") ? ` <input data-f="angerValue" type="number" value="${c.value ?? ""}" style="width:5em">` : ""}
+          ${e.anger ? `<div class="sub">先制</div>${ta("angerPre", one(e.anger.preemptive), 1)}<div class="sub">之後循環</div>${ta("angerCycle", lines(e.anger.cycle), (e.anger.cycle || []).length)}` : ""}`;
+      })}
+      ${row("行動<br><span class=\"muted\">一行一回合</span>", (e) => `${ta("cycle", lines(e.cycle), (e.cycle || []).length)}<div class="muted">從第 <input data-f="repeatFrom" type="number" min="1" value="${(e.repeatFrom ?? 0) + 1}" style="width:3.5em"> 行開始重複</div>`)}
+      ${row("死亡行動", (e) => ta("onDeath", one(e.onDeath), 1))}
+      ${es.some((e) => e.wiki) ? row("維基原文", (e) => `<div class="muted">${esc(e.wiki || "")}</div>`) : ""}
+      ${row("", () => `<button data-act="delEnemy">刪除</button><div class="warn" data-err></div>`)}
+      </table></div></div>`;
   }
   function render() {
-    if (!cur) { root.querySelector("#seBody").innerHTML = `<div class="muted">從維基匯入，或按「新增空白關卡」「複製目前關卡」開始。</div>`; return; }
-    let html = `<div class="row">關卡名稱 <input data-f="stageName" value="${esc(cur.name)}" style="flex:1"></div>`;
-    for (const [q, bids] of Object.entries(cur.quests)) {
-      html += `<div class="quest"><div class="row"><b>任務</b><input data-q="${esc(q)}" data-f="questName" value="${esc(q)}" style="flex:1"><button data-act="addBattle" data-q="${esc(q)}">＋戰鬥</button><button data-act="delQuest" data-q="${esc(q)}">刪除任務</button></div>`;
-      for (const bid of bids) {
-        const b = cur.battles[bid];
-        html += `<details class="battle" open><summary><input data-b="${bid}" data-f="battleName" value="${esc(b.name)}"> <span class="muted">${b.enemies.length} 隻</span></summary>
-          ${b.enemies.map((e, i) => enemyHtml(bid, e, i)).join("")}
-          <div class="row"><button data-act="addEnemy" data-b="${bid}">＋敵人</button><button data-act="delBattle" data-b="${bid}" data-q="${esc(q)}">刪除這一戰</button></div></details>`;
-      }
-      html += `</div>`;
+    const body = root.querySelector("#seBody");
+    if (!cur) { body.innerHTML = `<div class="muted">從維基匯入，或按「新增空白關卡」「複製目前關卡」開始。</div>`; return; }
+    const qs = Object.keys(cur.quests);
+    if (!qs.includes(qsel)) qsel = qs[0] ?? null;
+    let html = `<div class="row">關卡名稱 <input data-f="stageName" value="${esc(cur.name)}" style="flex:1"></div>
+      <div class="row">任務 <select id="seQuest" style="flex:1;min-width:0">${qs.map((q) => `<option ${q === qsel ? "selected" : ""}>${esc(q)}</option>`).join("")}</select><button data-act="addQuest">＋任務</button></div>`;
+    if (qsel != null) {
+      html += `<div class="row">任務名稱 <input data-f="questName" value="${esc(qsel)}" style="flex:1"><button data-act="addBattle">＋戰鬥</button><button data-act="delQuest">刪除任務</button></div>`;
+      html += cur.quests[qsel].map(battleHtml).join("");
     }
-    html += `<div class="row"><button data-act="addQuest">＋任務</button></div>`;
-    root.querySelector("#seBody").innerHTML = html;
+    body.innerHTML = html;
   }
+  root.addEventListener("change", (ev) => { if (ev.target.id === "seQuest") { qsel = ev.target.value; render(); } });
 
   // 欄位 → cur（行動文字解析失敗就把錯誤顯示在那隻敵人下面）
   function onField(el) {
     const f = el.dataset.f;
     if (f === "stageName") { cur.name = el.value; return; }
     if (f === "battleName") { cur.battles[el.dataset.b].name = el.value; return; }
-    if (f === "questName") { const old = el.dataset.q, v = el.value.trim(); if (v && v !== old && !cur.quests[v]) { cur.quests = Object.fromEntries(Object.entries(cur.quests).map(([k, x]) => [k === old ? v : k, x])); el.dataset.q = v; root.querySelectorAll(`[data-q="${CSS.escape(old)}"]`).forEach((x) => { x.dataset.q = v; }); } return; }
-    const box = el.closest(".enemy"), e = cur.battles[box.dataset.b].enemies[box.dataset.i], err = box.querySelector("[data-err]");
+    if (f === "questName") { const v = el.value.trim(); if (v && v !== qsel && !cur.quests[v]) { cur.quests = Object.fromEntries(Object.entries(cur.quests).map(([k, x]) => [k === qsel ? v : k, x])); qsel = v; render(); } return; }
+    const cell = el.closest("td"), e = cur.battles[cell.dataset.b].enemies[cell.dataset.i];
+    const err = root.querySelector(`td[data-b="${cell.dataset.b}"][data-i="${cell.dataset.i}"] [data-err]`);
+    const box = root.querySelectorAll(`td[data-b="${cell.dataset.b}"][data-i="${cell.dataset.i}"]`);
+    const q = (sel) => [...box].map((x) => x.querySelector(sel)).find(Boolean);
     try {
       const v = el.value;
       switch (f) {
         case "pos": case "name": case "race": e[f] = v; break;
-        case "attr": e.attr = v; delete e.attrGuess; break;
-        case "hp": e.hp = Number(v) || 0; break;
+        case "attr": e.attr = v; delete e.attrGuess; el.className = `attr a${v}`; break;
+        case "hp": e.hp = Number(v) || 0; cell.querySelector(".muted").textContent = W(e.hp); break;
         case "boss": if (el.checked) e.boss = true; else delete e.boss; break;
         case "preemptive": e.preemptive = v.trim() ? parseTurn(v) : undefined; break;
         case "onDeath": e.onDeath = v.trim() ? parseTurn(v) : undefined; break;
         case "cycle": e.cycle = v.split("\n").map(parseTurn); break;
         case "repeatFrom": { const n = Number(v) - 1; if (n > 0) e.repeatFrom = n; else delete e.repeatFrom; break; }
         case "angerType": case "angerValue": {
-          const t = box.querySelector('[data-f="angerType"]').value, n = Number(box.querySelector('[data-f="angerValue"]').value);
+          const t = q('[data-f="angerType"]').value, n = Number(q('[data-f="angerValue"]')?.value);
           if (!t) { delete e.anger; render(); break; }
-          const had = !!e.anger;
+          const was = e.anger?.cond?.type;
           e.anger = { ...(e.anger || { cycle: e.cycle }), cond: t === "oneDied" ? { type: t } : { type: t, value: n || 0 } };
-          if (!had) render();
+          if (was !== t) render();
           break;
         }
         case "angerPre": e.anger.preemptive = v.trim() ? parseTurn(v) : undefined; break;
         case "angerCycle": e.anger.cycle = v.split("\n").map(parseTurn); break;
       }
-      err.textContent = "";
-    } catch (x) { err.textContent = x.message; }
+      if (err) err.textContent = "";
+    } catch (x) { if (err) err.textContent = x.message; }
   }
   root.addEventListener("change", (ev) => { if (ev.target.dataset.f) onField(ev.target); });
 
@@ -101,11 +109,11 @@ export function createStageEditor({ root, onSaved }) {
     const d = b.dataset;
     switch (d.act) {
       case "addEnemy": cur.battles[d.b].enemies.push(blankEnemy()); break;
-      case "delEnemy": { const box = b.closest(".enemy"); cur.battles[box.dataset.b].enemies.splice(box.dataset.i, 1); break; }
-      case "addBattle": { const id = newId(); cur.battles[id] = { name: `第 ${cur.quests[d.q].length + 1} 戰`, enemies: [blankEnemy()] }; cur.quests[d.q].push(id); break; }
-      case "delBattle": cur.quests[d.q] = cur.quests[d.q].filter((x) => x !== d.b); if (!Object.values(cur.quests).some((x) => x.includes(d.b))) delete cur.battles[d.b]; break;
-      case "addQuest": { const id = newId(); cur.battles[id] = { name: "第 1 戰", enemies: [blankEnemy()] }; cur.quests[`任務${Object.keys(cur.quests).length + 1}`] = [id]; break; }
-      case "delQuest": delete cur.quests[d.q]; break;
+      case "delEnemy": { const td = b.closest("td"); cur.battles[td.dataset.b].enemies.splice(td.dataset.i, 1); break; }
+      case "addBattle": { const id = newId(); cur.battles[id] = { name: `R${cur.quests[qsel].length + 1}`, enemies: [blankEnemy()] }; cur.quests[qsel].push(id); break; }
+      case "delBattle": cur.quests[qsel] = cur.quests[qsel].filter((x) => x !== d.b); if (!Object.values(cur.quests).some((x) => x.includes(d.b))) delete cur.battles[d.b]; break;
+      case "addQuest": { const id = newId(); cur.battles[id] = { name: "R1", enemies: [blankEnemy()] }; qsel = `任務${Object.keys(cur.quests).length + 1}`; cur.quests[qsel] = [id]; break; }
+      case "delQuest": delete cur.quests[qsel]; qsel = null; break;
       default: return;
     }
     render();

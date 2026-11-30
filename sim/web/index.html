@@ -94,13 +94,19 @@
   details { margin-top:12px; }
   .warn { color:var(--bad); font-size:13px; }
   .rules label { display:block; font-size:13px; }
-  .quest { border-top:1px solid var(--line); margin-top:10px; padding-top:6px; }
-  .battle { margin:6px 0 6px 8px; }
-  .battle summary input { width:16em; }
-  .enemy { border:1px solid var(--line); border-radius:10px; padding:6px 8px; margin:6px 0; }
-  .enemy .fl { display:block; font-size:13px; margin:4px 0; }
-  .enemy .fl input:not([type]) { width:100%; }
-  .enemy textarea { min-height:0; }
+  .battle { margin:14px 0; }
+  .tablewrap { overflow-x:auto; }
+  .stagetable { border:1px solid var(--line); margin:4px 0; table-layout:fixed; min-width:100%; }
+  .stagetable th, .stagetable td { border:1px solid var(--line); vertical-align:top; text-align:center; white-space:normal; padding:6px; }
+  .stagetable th { width:5.5em; background:var(--bg); font-weight:600; vertical-align:middle; }
+  .stagetable td { min-width:11em; }
+  .stagetable input:not([type=checkbox]), .stagetable select, .stagetable textarea { width:100%; margin:2px 0; padding:4px 6px; font-size:13px; text-align:center; }
+  .stagetable textarea { min-height:0; resize:vertical; font-family:inherit; field-sizing:content; }
+  .stagetable .hp { font-weight:700; }
+  .stagetable .sub { font-size:12px; color:var(--muted); margin-top:4px; }
+  .stagetable .anger { color:var(--bad); }
+  .attr { font-weight:700; }
+  .attr.a火 { color:#d93025; } .attr.a水 { color:#1a73e8; } .attr.a雷 { color:#b8860b; } .attr.a光 { color:#c08a00; } .attr.a闇 { color:#8e44ad; }
 </style>
 </head>
 <body>
