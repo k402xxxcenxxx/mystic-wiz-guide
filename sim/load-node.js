@@ -4,6 +4,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 export const SIM_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const read = (p) => JSON.parse(fs.readFileSync(path.resolve(SIM_ROOT, p), "utf8"));
-export const loadDb = () => ({ cards: read("data/cards.json"), crystals: read("data/crystals.json") });
+// 卡片：手建（data/cards.json，已實測）優先，其次是 sim/tools/wiki-card.js 從維基建好的（data/wiki/cards/）
+export const loadDb = () => {
+  const cards = {};
+  const dir = path.resolve(SIM_ROOT, "data/wiki/cards");
+  if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir)) if (f.endsWith(".json")) { const c = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")); cards[c.id] = c; }
+  return { cards: { ...cards, ...read("data/cards.json") }, crystals: read("data/crystals.json") };
+};
 export const loadStage = (id) => read(`data/stages/${id}.json`);
 export const loadJson = (p) => JSON.parse(fs.readFileSync(p, "utf8"));

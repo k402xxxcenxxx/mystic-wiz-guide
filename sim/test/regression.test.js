@@ -69,6 +69,14 @@ test("第 1 戰：答 3 色題時用 AS 殺中間 → 偷竊 ≤33,750，全員�
   assert.match(steal, /最多 33,750/);
 });
 
+test("5-1 實戰手順第 1～2 戰：全員存活；兩發神雷一起收掉上二，右上詛咒不發動（實測）", () => {
+  const hands = parseHands(fs.readFileSync(path.join(SIM_ROOT, "runs/k402x-hard5-1.txt"), "utf8")).map((s) => s.turns);
+  const r = simulate(run, db, questOf(stage, "HARD5-1"), hands.slice(0, 2));
+  assert.ok(r.battles[0].cleared && r.battles[1].cleared);
+  assert.deepEqual(r.battles[1].dead, []);
+  assert.ok(!r.log.some((l) => l.battle === 2 && l.msg.includes("詛咒")), "第 2 戰不該有詛咒");
+});
+
 test("第 2 戰：伊萊恩 30,878 HP 時死中打不穿 1500 萬阻隔；少 1 萬以上就打得穿（實測）", () => {
   for (const [hp, kills] of [[30878, false], [26900, true]]) {
     const st = buildParty(run, db);

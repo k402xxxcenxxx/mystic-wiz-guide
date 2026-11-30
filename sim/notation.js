@@ -72,7 +72,12 @@ function parseSections(text) {
     if (t && !cur) { header("（未命名）"); cur.turns[Number(t[1]) - 1] = parseTurn(t[2]); continue; }
     if (cur) cur.notes.push(line);
   }
-  for (const s of sections) s.turns = Array.from(s.turns, (x) => x || { ss: [], answer: { implicit: true }, notes: ["（缺這一回合）"] });
+  for (const s of sections) {
+    // ふて猫式的回合數是整場接續編號（第 2 戰從「2.」開始）→ 去掉開頭的空位
+    const first = s.turns.findIndex(Boolean);
+    if (first > 0) { s.turns = s.turns.slice(first); s.renumbered = first; }
+    s.turns = Array.from(s.turns, (x) => x || { ss: [], answer: { implicit: true }, notes: ["（缺這一回合）"] });
+  }
   return sections.filter((s) => s.turns.length);
 }
 

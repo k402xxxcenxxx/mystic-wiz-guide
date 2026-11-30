@@ -1,0 +1,11 @@
+{
+  "name": "ふて猫 HARD5-1 三回合隊伍（台版對應；バエル→伊萊恩替代，結晶只放查得到的）",
+  "source": "https://futenekoblog.com/mareless-rethread-2/1273/",
+  "team": [
+    { "card": 15359, "pots": 10, "mana": 200, "crystals": [] },
+    { "card": 15375, "pots": 10, "crystals": [] },
+    { "card": 13395, "pots": 10, "crystals": ["攻擊力上升X"] },
+    { "card": 14208, "pots": 10, "crystals": ["亞德維利塔斯"] },
+    { "card": 13722, "pots": 10, "crystals": [] }
+  ]
+}

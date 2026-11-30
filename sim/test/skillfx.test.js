@@ -121,6 +121,15 @@ test("引擎：虛無之瞳 N 回合後秒殺，Boss 無效", () => {
   runTurn(st2, { ss: [{ pos: 1 }], answer: null });
   assert.equal(st2.enemies[0].dead, false);
 });
+test("引擎：咒印降低敵人攻擊與偷竊、回合結束比例傷害到下限為止", () => {
+  const fx = parseSS("咒印（攻擊力下降：20%、傷害：10%，下限值：HP95%，持續回合數：3）").fx;
+  assert.deepEqual(fx, [{ type: "enemyCurse", atkDown: 20, pct: 10, floor: 95, turns: 3 }]);
+  const st = team([{ ss1: { name: "咒印", cd: 1, fx } }], [{ pos: "中", attr: "無", hp: 1e9, cycle: [[{ type: "attackAll", dmg: 1000 }]] }]);
+  st.rules.rand = () => 1;
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(st.enemies[0].hp, 0.95e9, "比例傷害 10% 被下限 95% 擋住");
+  assert.ok(st.log.some((l) => l.msg.includes("全體 800")), "攻擊 1000 × 0.8");
+});
 test("引擎：物理反擊在被打時反擊攻擊者", () => {
   const st = team([{ ss1: { name: "反擊", cd: 1, fx: parseSS("技能反擊待機3回合，且物理反擊時加重傷害（效果值：300）").fx } }], [{ pos: "中", attr: "無", hp: 1e9, cycle: [[{ type: "attackAll", dmg: 100 }]] }]);
   runTurn(st, { ss: [{ pos: 1 }], answer: null });

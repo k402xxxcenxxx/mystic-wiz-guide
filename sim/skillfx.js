@@ -149,6 +149,9 @@ export function parseSS(info, { type = "" } = {}) {
   // 比例削減
   take(c, /減少敵方(單體|全體)的?HP（效果值：(\d+)(?:，(\d+)次以上：(\d+))?）/, (m) => { fx.push({ type: "ratioDamage", target: T(m[1]), pct: n(m[2]) }); });
   take(c, /減少敵方(單體|全體)(\d+)%的?HP/, (m) => { fx.push({ type: "ratioDamage", target: T(m[1]), pct: n(m[2]) }); });
+  // 咒印：敵人攻擊力下降＋回合結束比例傷害（有下限）。shortcut: 分階段的只取第一段，之後要做階段時再改
+  take(c, /咒印（攻擊力下降：(\d+)%、傷害：(\d+)%，下限值：HP(\d+)%，持續回合數：(\d+)）/, (m) => { fx.push({ type: "enemyCurse", atkDown: n(m[1]), pct: n(m[2]), floor: n(m[3]), turns: n(m[4]) }); });
+  take(c, /敵方(?:全體)?攻擊力下降、回合結束後給予比例傷害（效果值：(\d+)%、(\d+)%，下限值：敵人HP(\d+)%，持續回合數：(\d+)）/, (m) => { fx.push({ type: "enemyCurse", atkDown: n(m[1]), pct: n(m[2]), floor: n(m[3]), turns: n(m[4]) }); });
   take(c, /並依照特殊技能的使用次數/, () => { c.note.push("依 SS 使用次數提升（取基本值）"); });
   // 毒
   take(c, /給予敵方(全體|單體)毒攻擊傷害(\d+)回合（效果值：(\d+)）/, (m) => { fx.push({ type: "enemyPoison", target: T(m[1]), value: n(m[3]), turns: n(m[2]) }); });
@@ -158,6 +161,8 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /再?賦予(?:敵方)?(?:全體)?(.)屬性弱化的效果(\d+)回合（(?:效果值：)?(\d+)）/, (m) => { fx.push({ type: "attrWeaken", attr: m[1], value: n(m[3]), turns: n(m[2]) }); });
   take(c, /(?:賦予)?(?:增加連鎖數的效果（效果值：(\d+)）|連鎖數加(\d+)的效果)/, (m) => { fx.push({ type: "chainAdd", value: n(m[1] || m[2]) }); });
   take(c, /再依照給予敵方(?:致命傷害|最後一擊)的次數增加(\d+)?連鎖數(\d+)?/, (m) => { fx.push({ type: "chainPerKill", value: n(m[1] || m[2] || 1) }); });
+  // 逆襲大魔術：依擊殺數給全體隊友技能充填
+  take(c, /，?再依照給予敵方致命傷害的次數賦予全體隊友(?:（包含自己）)?技能充填效果（效果值：(\d+)）(?:（上限：(\d+)階段）)?/, (m) => { fx.push({ type: "chargePerKill", value: n(m[1]), max: m[2] ? n(m[2]) : 99 }); });
 
   // --- 我方 ---
   take(c, /回復全體隊友全部HP/, () => { fx.push({ type: "heal", pct: 100 }); });
@@ -212,7 +217,7 @@ export function parseSS(info, { type = "" } = {}) {
     [/依照任務中的解答所給予的傷害次數再加重傷害（上限值：給予傷害(\d+)次(\d+)）/, "asHits", 1],
     [/依照任務中的獲得狀態圖示的次數再加重傷害（上限值：(\d+)次(\d+)）/, "statusIcons", 1],
   ];
-  for (const [re, counter, unit] of COUNTERS) take(c, new RegExp("，?" + re.source), (m) => {
+  for (const [re, counter, unit] of COUNTERS) take(c, new RegExp("，?並?" + re.source), (m) => {
     const d = last(fx, ["damage", "multiAttrDamage"]); if (!d) return false;
     (d.byCounter ||= []).push({ counter, cap: n(m[1]) * unit, max: n(m[2]) });
   });
@@ -310,9 +315,26 @@ export function parseAS(info) {
   take(c, /^(?:(\d+)連鎖時?可|連續答對(\d+)題可|剩餘HP在(\d+)%以上時，?可|剩餘HP在(\d+)%以下時，?可)/, (m) => {
     lead = m[1] || m[2] ? { chainAtLeast: n(m[1] || m[2]) } : m[3] ? { hpAbove: n(m[3]) } : { hpBelow: n(m[4]) };
   });
-  markConds(c);
   // 效果前面緊接的條件優先，其次是句首條件
   const push = (f) => { if (!f.cond && (c.cur || lead)) f.cond = c.cur || lead; fx.push(f); };
+  // 句子本身就含「N連鎖時」的分段寫法，要在 markConds 抽走條件之前比對
+  take(c, /提升給予敵方(單體|全體)的傷害（效果值：(\d+)）((?:，\d+連鎖時(?:傷害提升|再提升|又再提升)（效果值：\d+）)+)/, (m) => {
+    let acc = n(m[2]); const tiers = [[0, acc]];
+    for (const x of m[3].matchAll(/(\d+)連鎖時[^（]*（效果值：(\d+)）/g)) { acc += n(x[2]); tiers.push([n(x[1]), acc]); }
+    push({ type: "asDamage", target: T(m[1]), eff: { byChain: tiers } });
+  });
+  // 依結晶數（拉吉特、凱涅斯）：傷害／連擊、自己的答題倍率、右邊隊友的答題倍率、自己的技能充填
+  const byC = (a, b, c2) => ({ byCrystals: [Number(a), Number(b), Number(c2)] });
+  take(c, /依照裝備中的潛在結晶數量?(?:提升給予敵方單體的傷害|連續攻擊敵方單體(\d+)次)（0個：(\d+)，1個：(\d+)，2個：(\d+)）/, (m) => { push({ type: "asDamage", eff: byC(m[2], m[3], m[4]), ...(m[1] ? { hits: n(m[1]) } : {}) }); });
+  take(c, /，?依照裝備中的潛在結晶數量?提升自己的答題攻擊倍率（0個：([\d.]+)倍，1個：([\d.]+)倍，2個：([\d.]+)倍）/, (m) => { const d = last(fx, "asDamage"); if (!d) return false; d.selfMult = byC(m[1], m[2], m[3]); });
+  take(c, /，?並?降低右方相鄰隊友的答題攻擊倍率（0個：([\d.]+)倍，1個：([\d.]+)倍，2個：([\d.]+)倍）/, (m) => { push({ type: "asRightNeighborMult", value: byC(m[1], m[2], m[3]) }); });
+  take(c, /，?且再?賦予自身技能充填的效果（0個：(\d+)，1個：(\d+)，2個：(\d+)）/, (m) => { push({ type: "asSelfCharge", value: byC(m[1], m[2], m[3]) }); });
+  // 依 AS 給予傷害的次數分段（拉修莉）
+  take(c, /依照答題攻擊給予敵人傷害的次數連續攻擊敵方(單體|全體)(\d+)次（效果值：(\d+)((?:[、，]\d+次以上：\d+)*)）/, (m) => {
+    const tiers = [[0, n(m[3])], ...[...m[4].matchAll(/(\d+)次以上：(\d+)/g)].map((x) => [n(x[1]), n(x[2])])];
+    push({ type: "asDamage", target: T(m[1]), eff: { byAsHits: tiers }, hits: n(m[2]) });
+  });
+  markConds(c);
 
   // --- 句型變體（2026-11-30 第二批）---
   take(c, /，?(?:使用|消耗)(?:全體)?隊友MAXHP的(\d+)%，?/, (m) => { push({ type: "asTeamCost", pct: n(m[1]) }); });
@@ -418,7 +440,7 @@ export function parseAS(info) {
     const tiers = [[0, n(m[2])], ...[...m[3].matchAll(/(\d+)次以上：(\d+)/g)].map((x) => [n(x[1]), n(x[2])])];
     push({ type: "asDamage", target: T(m[1]), eff: { byHitsTaken: tiers } });
   });
-  take(c, /，?任務中的累計承受傷害次數為(\d+)次以上時再加重傷害（效果值：(\d+)）(?:，(\d+)次以上時又再加重（效果值：(\d+)）)?/, (m) => {
+  take(c, /，?任務中的累計承受傷害次數為(\d+)次以上時再(?:加重|提升)傷害（效果值：(\d+)）(?:，(\d+)次以上時又再加重（效果值：(\d+)）)?/, (m) => {
     const d = last(fx, "asDamage"); if (!d) return false;
     (d.extra ||= []).push({ cond: { hitsTakenAtLeast: n(m[1]) }, eff: n(m[2]) });
     if (m[3]) d.extra.push({ cond: { hitsTakenAtLeast: n(m[3]) }, eff: n(m[4]) });

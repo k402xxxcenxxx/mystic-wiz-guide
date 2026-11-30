@@ -337,7 +337,9 @@
               "type": "barrier",
               "mode": "amount",
               "value": 1500000,
-              "target": "all"
+              "target": "all",
+              "note": "全體共用的屬性多重結界：打破後對任一敵人都能造成傷害（玩家說明；天穹先打破，兩發神雷才收得掉上二 300 萬）",
+              "shared": true
             },
             {
               "type": "hpUp",
@@ -486,7 +488,9 @@
               "type": "barrier",
               "mode": "amount",
               "value": 1500000,
-              "target": "all"
+              "target": "all",
+              "note": "推定同第 2 戰是共用結界（天穹先打中間打破，左右各吃約 1084 萬，與實戰吻合）",
+              "shared": true
             }
           ],
           "cycle": [
@@ -880,7 +884,8 @@
               "type": "barrier",
               "mode": "amount",
               "value": 1500000,
-              "target": "all"
+              "target": "all",
+              "note": "玩家說是共用結界，但照共用算 T2 左右就會怒（實戰沒有）→ 暫時當成各自一個，待確認"
             }
           ],
           "cycle": [
