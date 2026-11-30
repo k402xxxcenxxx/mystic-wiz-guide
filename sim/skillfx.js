@@ -27,10 +27,10 @@ export function parseWho(s) {
 }
 
 // 條件片語（放在效果前面）
-const COND = "(?:(\\d+)連鎖(?:以上)?時(?:可)?|消耗(\\d+)連鎖時|剩餘HP在(\\d+)%以下時|(?:剩餘)?HP(?:在)?(\\d+)%(?:以上)?時|(?:處於)?詛咒(?:或異常)?狀態時|若為隊長時|問題類型擁有(\\d)種顏色以上時|連續答對(\\d+)題可)";
+const COND = "(?:(\\d+)連鎖(?:以上)?(?:時(?:可)?|可)|消耗(\\d+)連鎖時|剩餘HP在(\\d+)%以下時|(?:剩餘)?HP(?:在)?(\\d+)%(?:以上)?時|(?:處於)?詛咒(?:或異常)?狀態時|若為隊長時|問題類型擁有(\\d)種顏色以上時|連續答對(\\d+)題可)";
 function condOf(s) {
   let m;
-  if ((m = s.match(/(\d+)連鎖(?:以上)?時/)) && !/消耗/.test(s)) return { chainAtLeast: n(m[1]) };
+  if ((m = s.match(/(\d+)連鎖(?:以上)?[時可]/)) && !/消耗/.test(s)) return { chainAtLeast: n(m[1]) };
   if ((m = s.match(/消耗(\d+)連鎖時/))) return { consumeChain: n(m[1]) };
   if ((m = s.match(/剩餘HP在(\d+)%以下時/))) return { hpBelow: n(m[1]) };
   if ((m = s.match(/HP(?:在)?(\d+)%(?:以上)?時/))) return { hpAbove: n(m[1]) };
@@ -212,9 +212,15 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, R("給予敵方(全體|單體)(AT)屬性傷害(?=，(?:單.屬性的精靈越多|隊伍中精靈持有的))"), (m) => { fx.push({ type: "damage", target: T(m[1]), attrs: attrList(m[2]), pct: 0, ignoreReflect }); });
   take(c, /，?單(.)屬性的精靈越多則再加重傷害（上限值：(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByPure = { attr: m[1], max: n(m[2]) }; });
   take(c, /，?隊伍中精靈持有的屬性越多則再加重傷害（上限值：5屬性(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByAttrs = n(m[1]); });
+  // 上面的純傷害規則先吃掉「給予…傷害」，所以兩個上限值的加重句要單獨接在後面
+  take(c, R("，?隊伍中精靈持有的(AT)屬性越多則再加重傷害（上限值：(\\d+)、(\\d+)）"), (m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByUnify = { caps: [n(m[2]), n(m[3])] }; });
   take(c, R("給予敵方全體(AT)屬性傷害，隊伍中精靈持有的(AT)屬性越多則再加重傷害（上限值：(\\d+)、(\\d+)）"), (m) => {
     fx.push({ type: "damage", target: "all", attrs: attrList(m[1]), pct: 0, extraByUnify: { caps: [n(m[3]), n(m[4])] }, ignoreReflect });
   });
+  // 接在延遲／解除效果之後的傷害：「使…攻擊延遲1回合，並給予雷屬性傷害（效果值：800）」
+  take(c, R("，?並?給予(AT)屬性傷害（效果值：(\\d+)）"), (m) => { fx.push({ type: "damage", target: /全體/.test(type) ? "all" : "single", attrs: attrList(m[1]), pct: n(m[2]), hits: 1, ignoreReflect }); });
+  // 提昇(自身)：沒寫對象的「提升攻擊力N回合」就是自己
+  take(c, /提升攻擊力(\d+)回合（效果值：(\d+)）/, (m) => { if (!/\(自身\)/.test(type)) return false; fx.push({ type: "atkBuff", self: true, value: n(m[2]), turns: n(m[1]) }); });
   // 激化大魔術：每次發動效果值提升 N 倍（上限 K 階段）
   take(c, /，?每次發動效果值提升(\d+)倍（上限：(\d+)階段）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.escalate = { mult: n(m[1]), max: n(m[2]) }; });
   // 依任務中的累計數字加重（線性推到上限；推測）
