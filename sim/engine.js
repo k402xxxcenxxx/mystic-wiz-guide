@@ -753,7 +753,7 @@ function asEffect(st, u, f, ctx, target, mult) {
       break;
     }
     case "asSelfCharge": addCharge(st, u, pick(f.value, ctx)); break;
-    case "asPartyReduce": st.team.asReduce = Math.min(f.cap, pick(f.value, ctx) * Math.min(ctx.attrCount, f.stages)); break;
+    case "asPartyReduce": st.team.asReduce = Math.min(f.cap, pick(f.value, ctx) * Math.min(ctx.attrCount, f.stages)) + extraSum(st, u, f.extra, "eff", ctx.colors); break; // 隊長加成不受 cap 限制
     case "asAllyBlock": st.team.allyBlock = pick(f.value, ctx); st.team.allyBlockTurns = f.turns; st.team.allyBlockMode = "subtract"; break;
     case "asChain": st.team.chainTemp = (st.team.chainTemp || 0) + pick(f.value, ctx); break; // EX-AS「增加連鎖數（持續 1 回合）」：只加在當回合的 AS 傷害，不計入敵人看的連鎖數（5-1 實戰第 2 戰沒有被 C≥10 詛咒）
     case "asRightNeighborMult": break; // 由 answer() 對右邊隊友套用

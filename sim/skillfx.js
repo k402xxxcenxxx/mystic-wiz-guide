@@ -411,6 +411,7 @@ export function parseAS(info) {
   take(c, /依照隊伍中持有的屬性數，減輕全體隊友的全屬性傷害（效果值：(\d+)）（上限：(\d+)階段）/, (m) => { push({ type: "asPartyReduce", value: n(m[1]), stages: n(m[2]), cap: n(m[1]) * n(m[2]) }); });
   take(c, /減輕全體隊友的?全屬性傷害（效果值：(\d+)）/, (m) => { push({ type: "asPartyReduce", value: n(m[1]), stages: 1, cap: n(m[1]) }); });
   take(c, /(?:(\d+)連鎖時)?減輕(?:全體隊友)?(\d+)%全屬性傷害/, (m) => { push({ type: "asPartyReduce", value: n(m[2]), stages: 1, cap: n(m[2]), ...(m[1] ? { cond: { chainAtLeast: n(m[1]) } } : {}) }); });
+  take(c, /，?若為隊長時再減輕(\d+)%/, (m) => { const d = last(fx, "asPartyReduce"); if (!d) return false; (d.extra ||= []).push({ cond: { leader: true }, eff: n(m[1]) }); });
   take(c, /賦予自身技能充填的效果（效果值：(\d+)）/, (m) => { push({ type: "asSelfCharge", value: n(m[1]) }); });
 
   // --- 機制類（2026-11-30）---

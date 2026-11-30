@@ -182,3 +182,9 @@ test("AS 複屬性加成：擁有複屬性／指定複屬性／回復更多", ()
   assert.equal(c.status, "full");
   assert.deepEqual(c.fx[0].subBonus, { attrs: ["光"], except: false, value: 8 });
 });
+
+test("AS 減傷的隊長加成：若為隊長時再減輕5%", () => {
+  const r = parseAS("回復全體隊友的HP（效果值：11），並減輕5％全屬性傷害，若為隊長時再減輕5%");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[1], { type: "asPartyReduce", value: 5, stages: 1, cap: 5, extra: [{ cond: { leader: true }, eff: 5 }] });
+});
