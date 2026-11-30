@@ -12,7 +12,8 @@ export const DEFAULT_RULES = {
   rand: 1.0,                    // SS 亂數：0.95 最差／1.0 平均／1.08 最好
   crystalReleaseSlot: "first",  // 結晶彈解放每人第 1 個可解放的結晶
   centerFirst: true,            // 全體攻擊先結算中間那隻（由偷竊 ×0.75 推得）
-  assumeFastAnswer: true,
+  assumeFastAnswer: true,       // 關掉＝每題都答得慢（所有「回答快」效果都沒有）
+  answerTime: 4,                // 手順沒寫秒數時的回答時間：<4 秒（玩家說明）；「N秒內」效果要 N ≥ 回答秒數，手順可寫「2秒內」刻意答快
   critMult: 3,                  // 爆擊傷害 3 倍；爆擊無視鐵壁，黃金鐵壁不行（玩家提供）
   critPanel2: 20, critPanel3: 40, // 天然 2 色題 20%、天然 3 色以上（含 ALL）40% 爆擊；轉換出來的題目不附帶（玩家實測，部分關卡如此）
   lCheckInSS: false,
@@ -286,7 +287,7 @@ export function condOK(st, u, cond, colors = 1) {
   if (cond.colorsAtLeast != null && colors < cond.colorsAtLeast) return false;
   if (cond.colorsTotalAtLeast != null && (st.counters?.colorsTotal || 0) < cond.colorsTotalAtLeast) return false; // 任務中回答過的顏色累計（每題最多算 5）
   if (cond.hitsTakenAtLeast != null && (st.hitsTaken || 0) < cond.hitsTakenAtLeast) return false;
-  if (cond.fastAnswer && !st.rules.assumeFastAnswer) return false; // 「若回答快則…」：預設假設都答得快
+  if (cond.fastAnswer && !fastOK(st, cond.within)) return false; // 「若回答快則…」：預設假設都答得快
   if (cond.ssUsedAtLeast != null && (st.ssUsedTotal || 0) < cond.ssUsedAtLeast) return false;
   if (cond.counterAtLeast && (st.counters?.[cond.counterAtLeast.k] || 0) < cond.counterAtLeast.n) return false; // asCount＝已發動 AS 次數；swaps＝主複屬性反轉次數
   if (cond.statBoosted && !(u.swap || u.statUp.atk > 0 || u.statUp.hp > 0)) return false; // 基礎能力數值提升／強化反轉狀態
@@ -604,7 +605,7 @@ function ssEffect(st, u, f, ctx, meta) {
       let hits = pick(f.hits ?? 1, ctx) || 1;
       if (f.hitsByNeighbor) hits += f.hitsByNeighbor[sameNeighbors(st, u) - 1] ?? 0; // 鄰近同屬性隊友 1／2 名多幾連擊（總倍率不變）
       if (f.hitsByK) { hits = Math.max(1, Math.min(f.hitsByK, u.k ?? meta.ss.cd)); pct *= hits; } // 詠唱多重：連擊數＝答對數，效果值是每一擊
-      if (f.fastHits && st.rules.assumeFastAnswer) { pct *= (hits + f.fastHits) / hits; hits += f.fastHits; } // 回答快追加傷害：每擊權重同原本
+      if (f.fastHits && fastOK(st)) { pct *= (hits + f.fastHits) / hits; hits += f.fastHits; } // 回答快追加傷害：每擊權重同原本
       if (f.consumeEach) { // 每消耗 1 連鎖＝多 1 次攻擊，效果值線性推到上限
         const per = f.consumeEach.per || 1, k = Math.min(f.consumeEach.maxHits, Math.floor(st.chain / per)); st.chain -= k * per;
         hits = Math.max(1, k); pct += (f.consumeEach.max - (f.pct || 0)) * k / f.consumeEach.maxHits;
@@ -619,7 +620,7 @@ function ssEffect(st, u, f, ctx, meta) {
       for (const e of targets) {
         if (e.reflect && f.ignoreReflect === false && !reflectOK) { st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的 SS 會被 ${e.pos} 反彈（沒有無視技能反彈）`); continue; }
         // 特效：對符合屬性的敵人 +效果值，且倍率另加 100（維基實測）
-        const sp = f.special && (!f.special.fast || st.rules.assumeFastAnswer) && (f.special.except ? !f.special.attrs.includes(e.attr) : f.special.attrs.includes(e.attr)) ? pick(f.special.alt && condOK(st, u, f.special.alt.cond) ? f.special.alt.eff : f.special.eff, ctx) : 0;
+        const sp = f.special && (!f.special.fast || fastOK(st)) && (f.special.except ? !f.special.attrs.includes(e.attr) : f.special.attrs.includes(e.attr)) ? pick(f.special.alt && condOK(st, u, f.special.alt.cond) ? f.special.alt.eff : f.special.eff, ctx) : 0;
         const p = pct + sp + (f.plus100 ? 100 : 0);
         attrs.forEach((at, ai) => {
           // 統一大魔術：每個屬性依「持有該屬性的隊友數」各自取上限的比例
@@ -817,6 +818,8 @@ function answer(st, ans) {
   st.maxColors = Math.max(st.maxColors || 0, colors);
   count(st, "colorsTotal", Math.min(colors, 5));
   log(st, `　答題：${color}${colors > 1 ? `（${colors >= 6 ? "ALL" : colors + "色"}）` : ""}${ans.selfDmgPct ? `，自傷 ${ans.selfDmgPct}%` : ""}`);
+  st.answerTime = ans.time ?? null;
+  if (ans.wrong) { st.chain = 0; st.team.panelAtk = 0; st.team.panelAsMult = 0; log(st, "　答錯：連鎖歸零、AS 不發動、不加充能"); return; } // shortcut: 答錯不消耗轉換格、盤面特殊效果也不發動，有實測再改
   const selfDmg = () => { if (ans.selfDmgPct) alive().forEach((u) => { u.hp = Math.max(1, u.hp - maxHp(st, u) * ans.selfDmgPct / 100); }); };
   if (st.rules.selfDmgPanelBeforeAS) selfDmg();
   // 盤面特殊效果（特殊變換問題類型）：依題目顏色數取 c3／c2／c1，欄位 reduce／charge／chain／atk
@@ -824,7 +827,9 @@ function answer(st, ans) {
   st.team.panelAtk = 0; st.team.panelAsMult = 0;
   if (sp) {
     // fast＝「依據回答時間」的效果：assumeFastAnswer 關掉時（答不快）只付 HP 代價（slowHpCost）
-    let t = (sp.fast && !st.rules.assumeFastAnswer ? { hpCost: sp.slowHpCost } : colors >= 3 ? sp.c3 : colors >= 2 ? sp.c2 : sp.c1 || sp.c2) || {};
+    // byTime：[[秒, 累計效果]…]，取回答秒數以內最好的一段；沒有一段達標＝只付代價
+    const tier = sp.byTime && [...sp.byTime].reverse().find(([sec]) => fastOK(st, sec));
+    let t = (sp.fast && !(sp.byTime ? tier : fastOK(st)) ? { hpCost: sp.slowHpCost } : sp.byTime ? tier[1] : colors >= 3 ? sp.c3 : colors >= 2 ? sp.c2 : sp.c1 || sp.c2) || {};
     // shortcut: 低 HP 判斷取「任一存活隊友 HP 在門檻以下」，之後要更精確再改成隊伍總 HP
     if (sp.alt && alive().some((u) => condOK(st, u, sp.alt.cond))) t = { ...t, reduce: sp.alt.reduce };
     st.team.panelAsMult = t.asMult ? t.asMult - 1 : 0;
@@ -1001,14 +1006,24 @@ function asEffect(st, u, f, ctx, target, mult) {
 }
 
 // ---------- 回合 ----------
+// 敵人下一次行動（給手順編輯器預告用）；跟 enemyTurn 同一套索引
+function nextActs(e) {
+  if (e.dead || e.delay > 0) return [];
+  const cyc = e.angry ? e.anger.cycle : e.cycle;
+  if (!cyc || !cyc.length) return [];
+  const from = (e.angry ? e.anger.repeatFrom : e.repeatFrom) ?? 0;
+  return cyc[e.actIdx < cyc.length ? e.actIdx : from + ((e.actIdx - from) % (cyc.length - from))] || [];
+}
 function snapshot(st) {
   return {
     battle: st.battle, turn: st.turn,
-    allies: st.party.map((u) => ({ name: u.name, hp: Math.round(u.hp), max: maxHp(st, u), atk: atkOf(st, u), charge: u.charge, inL: u.inL, dead: u.dead })),
-    enemies: st.enemies.map((e) => ({ pos: e.pos, attr: e.attr, hp: Math.round(e.hp), max: e.maxHp, dead: e.dead, angry: e.angry, ironwall: e.ironwall })),
+    allies: st.party.map((u) => ({ name: u.name, attrs: u.attrs, hp: Math.round(u.hp), max: maxHp(st, u), atk: atkOf(st, u), charge: u.charge, need1: ssCd(u, u.card.ss1), need2: u.card.ss2 ? ssCd(u, u.card.ss2) : null, inL: u.inL, dead: u.dead, sealed: u.sealed > 0, poison: u.poison || 0 })),
+    enemies: st.enemies.map((e) => ({ pos: e.pos, name: e.name, attr: e.attr, hp: Math.round(e.hp), max: e.maxHp, dead: e.dead, angry: e.angry, ironwall: e.ironwall, barrier: Object.keys(e.barrier || {}).length > 0, next: nextActs(e) })),
     chain: st.chain,
+    panel: st.panel ? { colors: st.panel.colors, turns: st.panel.turns, cells: st.panel.cells } : null,
   };
 }
+const fastOK = (st, within = 4) => st.rules.assumeFastAnswer !== false && (st.answerTime ?? st.rules.answerTime) <= within;
 
 export function runTurn(st, t) {
   st.turn++;
@@ -1023,7 +1038,7 @@ export function runTurn(st, t) {
   if (!cleared && t.answer !== null) answer(st, t.answer || {});
   if (!st.enemies.every((e) => e.dead)) enemyTurn(st);
   // 回合結束
-  const answered = !cleared && t.answer !== null;
+  const answered = !cleared && t.answer !== null && !t.answer?.wrong;
   st.team.panelReduce = 0;
   st.team.chainTemp = 0;
   if (st.team.limitBreak > 0) st.team.limitBreak--;
@@ -1087,6 +1102,7 @@ export function simulate(run, db, quest, hands, opts = {}) {
       if (s0.fullStats) st.party.forEach((u) => { u.statUp = { hp: s0.fullStats, atk: s0.fullStats }; u.hp = maxHp(st, u); });
       applyStart(st, s0);
     }
+    const start = snapshot(st);
     const turns = hands[i] || [];
     if (!turns.length) st.warnings.push(`第${i + 1}戰：沒有手順`);
     const snaps = [];
@@ -1095,7 +1111,7 @@ export function simulate(run, db, quest, hands, opts = {}) {
       if (st.enemies.every((e) => e.dead) || st.party.every((u) => u.dead)) break;
     }
     const cleared = st.enemies.every((e) => e.dead);
-    result.battles.push({ index: i + 1, name: b.name, turns: snaps, cleared, dead: st.party.filter((u) => u.dead).map((u) => u.name) });
+    result.battles.push({ index: i + 1, name: b.name, start, turns: snaps, cleared, dead: st.party.filter((u) => u.dead).map((u) => u.name) });
     if (!cleared) st.warnings.push(`第${i + 1}戰：手順跑完敵人還沒死光`);
   });
   result.log = st.log; result.warnings = st.warnings;

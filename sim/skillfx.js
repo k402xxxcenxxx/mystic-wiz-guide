@@ -175,15 +175,16 @@ export function parseSS(info, { type = "" } = {}) {
   // 依據回答時間賦予特殊效果：假設都答最快（rules.assumeFastAnswer，取最高階段）；「又再」＝與前一階段同類累加，同類無「再」＝取較大
   // 非EXCELLENT 才付 HP 代價 → 都答最快時不付；assumeFastAnswer 關掉時（engine）只付代價、沒有效果
   take(c, /(?:(\d+)回合之內，?)?依據回答時間賦予特殊效果（((?:[^（）]|（[^（）]*）)*)）(?:，?非EXCELLENT回答時消耗(?:全體)?隊友MAXHP的(\d+)%)?/, (m) => {
-    const o = {}, KEY = (s) => (/連鎖/.test(s) ? "chain" : /異常/.test(s) ? null : /回復/.test(s) ? "heal" : /減輕|減傷/.test(s) ? "reduce" : /強化|提升/.test(s) ? "atk" : undefined);
-    for (const x of m[2].matchAll(/\d秒(?:內|未滿)：?(又再|再)?([^；，「（]*?)(?:[「（]效果值：(\d+)[」）])?(?=[；，）]|$)/g)) {
-      const k = KEY(x[2]);
-      if (k === null && x[3] == null) continue; // 回復異常狀態：沒有數值
-      if (!k || x[3] == null) return false;
-      o[k] = x[1] && o[k] != null ? o[k] + n(x[3]) : Math.max(o[k] ?? 0, n(x[3]));
+    const o = {}, byTime = [], KEY = (s) => (/連鎖/.test(s) ? "chain" : /異常/.test(s) ? null : /回復/.test(s) ? "heal" : /減輕|減傷/.test(s) ? "reduce" : /強化|提升/.test(s) ? "atk" : undefined);
+    for (const x of m[2].matchAll(/(\d)秒(?:內|未滿)：?(又再|再)?([^；，「（]*?)(?:[「（]效果值：(\d+)[」）])?(?=[；，）]|$)/g)) {
+      const k = KEY(x[3]);
+      if (k === null && x[4] == null) continue; // 回復異常狀態：沒有數值
+      if (!k || x[4] == null) return false;
+      o[k] = x[2] && o[k] != null ? o[k] + n(x[4]) : Math.max(o[k] ?? 0, n(x[4]));
+      byTime.push([n(x[1]), { ...o }]); // 每一段的累計效果：回答秒數 ≤ N 就拿到這段
     }
     const cost = m[3] || (m[2].match(/非EXCELLENT回答時消耗(?:全體)?隊友MAXHP的(\d+)%/) || [])[1];
-    fx.push({ type: "panelSpecial", c1: o, c2: o, c3: o, fast: true, ...(cost ? { slowHpCost: n(cost) } : {}), ...(m[1] ? { turns: n(m[1]) } : {}) });
+    fx.push({ type: "panelSpecial", c1: o, c2: o, c3: o, fast: true, byTime, ...(cost ? { slowHpCost: n(cost) } : {}), ...(m[1] ? { turns: n(m[1]) } : {}) });
   });
 
   // --- 代價 ---
@@ -930,7 +931,7 @@ export function parseAS(info) {
     const xtra = (kind, cond, eff) => { const d = /回復|恢復/.test(kind) ? lastHeal() : lastBuff(); if (!d || !cond) return false; (d.extra ||= []).push({ cond, eff }); };
     take(c, /不但(回復|恢復)更多（效果值：(\d+)），又可/, (m) => xtra(m[1], c.cur, n(m[2])));
     take(c, /若為隊長時?則?(回復|恢復|提升)更多（效果值：(\d+)）/, (m) => xtra(m[1], { leader: true }, n(m[2])));
-    take(c, /，?若(?:回答快|於\d+秒之內回答)則?(回復更多|又再提升|再提升|提升更多)（效果值：(\d+)）/, (m) => xtra(m[1], { fastAnswer: true }, n(m[2]))); // shortcut: 「上限N階段」的逐階段加成只算一次，要精確再依回答時間分段
+    take(c, /，?若(?:回答快|於(\d+)秒之內回答)則?(回復更多|又再提升|再提升|提升更多)（效果值：(\d+)）/, (m) => xtra(m[2], { fastAnswer: true, ...(m[1] ? { within: n(m[1]) } : {}) }, n(m[3]))); // shortcut: 「上限N階段」的逐階段加成只算一次，要精確再依回答時間分段
     take(c, /(回復|恢復|提升)更多（效果值：(\d+)）/, (m) => (c.cur ? xtra(m[1], c.cur, n(m[2])) : false));
     take(c, /，?(?:問題類型的顏色增加時)(回復|提升)更多（效果值：(\d+)、(\d+)）/, (m) => { const d = m[1] === "回復" ? lastHeal() : lastBuff(); if (!d) return false; (d.extra ||= []).push({ cond: { colorsAtLeast: 2 }, eff: n(m[2]) }, { cond: { colorsAtLeast: 3 }, eff: n(m[3]) - n(m[2]) }); });
     take(c, /，?(?:若處於)?(?:陷入)?詛咒狀態或異常狀態時又再提升（效果值：(\d+)、(\d+)）/, (m) => { const a = lastHeal() || last(fx, "asPartyReduce"), b = last(fx, "asTeamBuff"); if (!a || !b) return false; (a.extra ||= []).push({ cond: { cursed: true }, eff: n(m[1]) }); (b.extra ||= []).push({ cond: { cursed: true }, eff: n(m[2]) }); });
@@ -1413,7 +1414,7 @@ export function parseAS(info) {
   take(c, /(\d+)連鎖且問題類型擁有2種顏色，可提升給予敵方的傷害；擁有3種顏色時又再提升\[(\d+)%,(\d+)%,(\d+)%\]/, (m) => { push({ type: "asDamage", target: "single", eff: { byColors: [[1, n(m[2]) - 100], [2, n(m[3]) - 100], [3, n(m[4]) - 100]] }, cond: { chainAtLeast: n(m[1]) } }); });
   take(c, /提升給予敵方的傷害，(\d+)連鎖時(?:又)?再(?:加重傷害|提升)\[(\d+)%,(\d+)%\]/, (m) => { const L = c.cur || lead; if (!L?.chainAtLeast) return false; push({ type: "asDamage", target: "single", eff: { byChain: [[0, 0], [L.chainAtLeast, n(m[2]) - 100], [n(m[1]), n(m[3]) - 100]] } }); });
   take(c, /，?若回答快則(?:又)?再(?:加重傷害|提升傷害|提升)（效果值：(\d+)）(?:（上限值：(\d+)階段）|（上限值：(\d+)）)/, (m) => { const d = last(fx, ["asDamage", "asHeal", "asTeamBuff"]); if (!d) return false; (d.extra ||= []).push({ cond: { fastAnswer: true }, eff: m[3] ? n(m[3]) : n(m[1]) * n(m[2]) }); });
-  take(c, /，?若(?:回答快|於\d+秒之內回答)則(?:又)?再(?:加重傷害|提升傷害|提升)（效果值：(\d+)）/, (m) => addExtra({ fastAnswer: true }, n(m[1])));
+  take(c, /，?若(?:回答快|於(\d+)秒之內回答)則(?:又)?再(?:加重傷害|提升傷害|提升)（效果值：(\d+)）/, (m) => addExtra({ fastAnswer: true, ...(m[1] ? { within: n(m[1]) } : {}) }, n(m[2])));
   take(c, /，?問題類型擁有2種顏色時則可(\d+)連擊，3種顏色時則可(\d+)連擊/, (m) => { const d = last(fx, "asDamage"); if (!d || typeof d.hits !== "number") return false; d.hits = { byColors: [[1, d.hits], [2, n(m[1])], [3, n(m[2])]] }; });
   // shortcut: 「並改為10連擊」沒寫條件，猜成 3 種顏色時；有實測再改
   take(c, /，?並改為(\d+)連擊/, (m) => { const d = last(fx, "asDamage"); if (!d || typeof d.hits !== "number") return false; d.hits = { byColors: [[1, d.hits], [3, n(m[1])]] }; });

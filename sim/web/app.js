@@ -5,6 +5,7 @@ import { summaryText, logText } from "../report.js";
 import { createTeamBuilder } from "./team.js";
 import { searchCards } from "../wiki.js";
 import { createStageEditor, customStages } from "./stage-editor.js";
+import { createHandsEditor } from "./hands-editor.js";
 
 const $ = (id) => document.getElementById(id);
 const getJson = (p) => fetch(p, { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error(p + " " + r.status); return r.json(); });
@@ -33,6 +34,7 @@ async function loadStage(id) {
   const mine = customStages()[id];
   if (mine) stageCache[id] = mine; else stageCache[id] ||= await getJson(`../data/stages/${id}.json`);
   $("quest").innerHTML = Object.keys(stageCache[id].quests).map((q) => `<option>${q}</option>`).join("");
+  refreshHands();
 }
 $("stage").onchange = () => { $("start").value = ""; loadStage($("stage").value); }; // 中途狀態是別關的，換關就清掉
 
@@ -49,6 +51,19 @@ $("seDownload").onclick = () => {
   a.download = (s.name || "stage") + ".json"; a.click();
 };
 $("seLoad").onchange = async (e) => { const s = JSON.parse(await e.target.files[0].text()); s.id ||= "custom:" + Date.now().toString(36); editor.load(s); };
+
+// ---------- 手順編輯器（預設）／文字 ----------
+const hands = createHandsEditor({ root: $("handsEditor"), textarea: $("hands"), getCtx: () => {
+  const run = readRun(), stage = stageCache[run.stage];
+  if (!stage || !run.quest) return null;
+  let start = null; try { start = run.start ? JSON.parse(run.start) : null; } catch { /* 中途狀態 JSON 壞了就當沒有 */ }
+  return { run, db, quest: questOf(stage, run.quest), start };
+} });
+const showTab = (ed) => { $("tabEditor").classList.toggle("on", ed); $("tabText").classList.toggle("on", !ed); $("handsEditor").hidden = !ed; $("hands").hidden = ed; if (ed) hands.render(); };
+$("tabEditor").onclick = () => showTab(true);
+$("tabText").onclick = () => showTab(false);
+const refreshHands = () => { if (!$("handsEditor").hidden) hands.render(); };
+$("quest").onchange = refreshHands;
 
 // ---------- 規則開關 ----------
 const RULE_TEXT = {
@@ -67,6 +82,7 @@ function renderRules(r = {}) {
   $("rand").value = String(cur.rand);
 }
 function readRules() {
+  if (!$("rand")) return {}; // 規則開關還沒畫出來（載入中）
   const r = { rand: Number($("rand").value) };
   document.querySelectorAll("#rules input[data-k]").forEach((i) => { r[i.dataset.k] = i.checked; });
   return r;
@@ -92,6 +108,7 @@ $("import").onclick = async () => {
   await setTeam({ team: out, helper: team.read().helper });
   $("start").value = ""; // 中途狀態是舊隊伍的，換隊就清掉
   $("importMsg").textContent = notes.length ? notes.join("；") : "隊伍已匯入。";
+  refreshHands();
 };
 
 // ---------- 模擬 ----------
@@ -147,12 +164,13 @@ $("save").onclick = () => {
 $("load").onchange = async (e) => applyRun(JSON.parse(await e.target.files[0].text()));
 
 async function applyRun(run) {
-  setTeam(run);
+  await setTeam(run);
   if (run.stage) { $("stage").value = run.stage; await loadStage(run.stage); }
   if (run.quest) $("quest").value = run.quest;
   $("hands").value = run.hands || "";
   $("start").value = run.start || "";
   renderRules(run.rules);
+  refreshHands();
 }
 
 // ---------- 預設：k402x 的雷融合隊＋5-2 Boss 實戰 ----------

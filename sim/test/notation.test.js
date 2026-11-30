@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { parseStrategy, selectSections, formatTurn, matchCard, matchCrystal, parseTurn } from "../notation.js";
+import { parseStrategy, selectSections, formatTurn, matchCard, matchCrystal, parseTurn , replaceSectionTurns } from "../notation.js";
 import { loadDb, SIM_ROOT } from "../load-node.js";
 
 const text = fs.readFileSync(path.join(SIM_ROOT, "runs/sample-bahamut.txt"), "utf8");
@@ -38,4 +38,22 @@ test("ふて猫記法與明確指定 SS1／SS2", () => {
   assert.deepEqual(parseTurn("①→①→③→④→⑤→①→③").ss.map((s) => s.pos), [1, 1, 3, 4, 5, 1, 3]);
   assert.deepEqual(parseTurn("1PSS2、2PSS1→答ALL題 自傷50").ss, [{ pos: 1, which: 2 }, { pos: 2, which: 1 }]);
   assert.equal(parseTurn("1PSS2→答ALL題 自傷50").answer.selfDmgPct, 50);
+});
+
+test("手順：答錯、N色、回答秒數、實戰紀錄可以寫進文字再讀回來", () => {
+  const t = parseTurn("2PSS→答錯 ※實戰 中=2200萬 純粹夢魔=755");
+  assert.equal(t.answer.wrong, true);
+  assert.deepEqual(t.actual, { 中: 22000000, 純粹夢魔: 755 });
+  assert.equal(formatTurn(t), "2PSS→答錯 ※實戰 中=2200萬 純粹夢魔=755");
+  assert.deepEqual(parseTurn("答3色題 2秒內").answer, { colors: 3, time: 2 });
+  assert.equal(formatTurn(parseTurn("1PSS→答3色題 2秒內")), "1PSS→答3色題 2秒內");
+  assert.equal(formatTurn(parseTurn("答題 慢答")), "答題 慢答");
+});
+
+test("手順：只改寫一段的回合，保留隊伍組成與其他段落", () => {
+  const text = "隊伍組成\n1.甲\n\nR1\n1.1PSS→答題\n2.答題\n\nBoss\n1.答題";
+  const p = parseStrategy(text);
+  const out = replaceSectionTurns(text, p.sections[0], [parseTurn("2PSS"), parseTurn("答錯"), parseTurn("答題")]);
+  assert.equal(out, "隊伍組成\n1.甲\n\nR1\n1.2PSS\n2.答錯\n3.答題\n\nBoss\n1.答題");
+  assert.equal(replaceSectionTurns("R1\n1.答題", null, [parseTurn("答題")], "R2"), "R1\n1.答題\n\nR2\n1.答題");
 });

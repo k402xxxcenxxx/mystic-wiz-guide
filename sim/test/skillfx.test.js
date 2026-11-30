@@ -1150,15 +1150,17 @@ test("解析：消耗N連鎖時無視技能反彈再加重傷害", () => {
     assert.ok(run(sp, true) > run(sp, false));
   });
 
-  test("r8 解析＋引擎：依據回答時間賦予特殊效果——假設最快，不付 HP 代價；答不快時只付代價", () => {
+  test("r8 解析＋引擎：依據回答時間賦予特殊效果——依回答秒數取段（預設 4 秒）；沒有一段達標時只付代價", () => {
     const t = "3回合之內依據回答時間賦予特殊效果（3秒內連鎖數增加「效果值：2」；2秒內再減輕傷害「效果值：10」；1秒內再強化傷害「效果值：800」）非EXCELLENT回答時消耗隊友MAXHP的10%";
     const r = R8(t); assert.equal(r.status, "full");
     const o = { chain: 2, reduce: 10, atk: 800 };
-    assert.deepEqual(r.fx, [{ type: "panelSpecial", c1: o, c2: o, c3: o, fast: true, slowHpCost: 10, turns: 3 }]);
-    const run = (fast) => { const st = team([ss1of(t)]); st.rules.assumeFastAnswer = fast; runTurn(st, { ss: [{ pos: 1 }], answer: { color: "火" } }); return st; };
-    const a = run(true), b = run(false);
-    assert.equal(a.chain, 3, "答 1 題 +1，加上 +2"); assert.equal(a.party[0].hp, maxHp(a, a.party[0]));
-    assert.equal(b.chain, 1); assert.ok(b.party[0].hp < maxHp(b, b.party[0]), "慢：付 10% MAXHP");
+    assert.deepEqual(r.fx, [{ type: "panelSpecial", c1: o, c2: o, c3: o, fast: true, byTime: [[3, { chain: 2 }], [2, { chain: 2, reduce: 10 }], [1, o]], slowHpCost: 10, turns: 3 }]);
+    const run = (time, fast = true) => { const st = team([ss1of(t)]); st.rules.assumeFastAnswer = fast; runTurn(st, { ss: [{ pos: 1 }], answer: { color: "火", time } }); return st; };
+    const a = run(1), c = run(3), b = run(undefined), d = run(1, false);
+    assert.equal(a.chain, 3, "1 秒內：答 1 題 +1，加上 +2"); assert.equal(a.party[0].hp, maxHp(a, a.party[0]));
+    assert.equal(c.chain, 3, "3 秒內也有連鎖 +2");
+    assert.equal(b.chain, 1, "預設 4 秒：沒有一段達標"); assert.ok(b.party[0].hp < maxHp(b, b.party[0]), "慢：付 10% MAXHP");
+    assert.equal(d.chain, 1, "關掉「答得快」＝都慢");
     // 又再＝累加；不同種類各自算；回復異常狀態沒有數值
     const r2 = R8("3回合之內依據回答時間賦予特殊效果（4秒內減輕全屬性傷害「效果值：10」；3秒內又再減輕「效果值：15」；2秒內又再減輕「效果值：25」；1秒內又再減輕「效果值：25」）");
     assert.equal(r2.status, "full"); assert.equal(r2.fx[0].c1.reduce, 75);

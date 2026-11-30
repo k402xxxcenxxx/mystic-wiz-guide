@@ -13,7 +13,9 @@
   h1 { font-size:20px; margin:0; }
   header p { margin:4px 0 0; color:var(--muted); font-size:13px; }
   main { display:grid; grid-template-columns: minmax(480px, 680px) 1fr; gap:16px; padding:16px 24px 40px; }
-  @media (max-width: 960px) { main { grid-template-columns: 1fr; } }
+  @media (max-width: 960px) { main { grid-template-columns: minmax(0, 1fr); } }
+  main > div, section { min-width:0; }
+  #teamStats, #out { overflow-x:auto; }
   section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
   h2 { font-size:15px; margin:0 0 12px; }
   .member { border-top:1px solid var(--line); padding:10px 0; }
@@ -106,6 +108,31 @@
   .stagetable .sub { font-size:12px; color:var(--muted); margin-top:4px; }
   .stagetable .anger { color:var(--bad); }
   .attr { font-weight:700; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0; }
+  .chips button { padding:4px 10px; border-radius:999px; font-size:13px; }
+  .chips button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .chips button.w { border-color:var(--bad); }
+  .chips button.x { opacity:.45; }
+  .tabs button { font-size:13px; }
+  .side { font-weight:600; font-size:13px; margin:10px 0 4px; }
+  .cards { display:grid; gap:6px; }
+  .cards.foes { grid-template-columns:repeat(auto-fill, minmax(104px, 1fr)); }
+  .cards.allies { grid-template-columns:repeat(5, minmax(0, 1fr)); }
+  .card { position:relative; text-align:left; padding:6px; border-radius:10px; font-size:12px; line-height:1.35; min-width:0; }
+  .card .top { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .card .num { font-weight:700; }
+  .card .next { font-size:11px; color:var(--muted); }
+  .card.on { outline:2px solid var(--accent); }
+  .card.ready { box-shadow:0 0 0 2px #f2b705 inset; }
+  .card.dead { opacity:.4; }
+  .card .ord { position:absolute; right:-6px; top:-8px; background:var(--accent); color:#fff; border-radius:999px; padding:0 5px; font-weight:700; font-size:12px; }
+  .bar { height:5px; background:var(--line); border-radius:3px; overflow:hidden; margin:3px 0; }
+  .bar i { display:block; height:100%; background:var(--ok); }
+  .result { font-size:13px; background:var(--bg); border-radius:8px; padding:6px 8px; }
+  .ok { color:var(--ok); }
+  .actual .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:4px 10px; font-size:12px; }
+  .actual input { width:6em; padding:2px 4px; }
+  @media (max-width: 480px) { main { padding:8px 8px 32px; } section { padding:12px; } .cards.allies .card { padding:4px; font-size:11px; } }
   .attr.a火 { color:#d93025; } .attr.a水 { color:#1a73e8; } .attr.a雷 { color:#b8860b; } .attr.a光 { color:#c08a00; } .attr.a闇 { color:#8e44ad; }
 </style>
 </head>
@@ -142,8 +169,10 @@
   </div>
   <div>
     <section>
-      <h2>手順（可以直接貼巴哈／ふて猫的攻略原文）</h2>
-      <textarea id="hands"></textarea>
+      <h2>手順</h2>
+      <div class="chips tabs"><button id="tabEditor" class="on">編輯器（沙盤推演）</button><button id="tabText">文字（可以直接貼巴哈／ふて猫的攻略原文）</button></div>
+      <div id="handsEditor"></div>
+      <textarea id="hands" hidden></textarea>
       <div class="row">
         <button class="primary" id="run">模擬</button>
         <button id="import">從原文的「隊伍組成」匯入隊伍</button>

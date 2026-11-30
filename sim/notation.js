@@ -17,12 +17,12 @@ export function parseStrategy(text) {
   const rest = [];
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
-    if (/^(隊伍(組成|編成)|デッキ|【精霊】)/.test(line)) { inTeam = true; continue; }
-    if (/^大結晶/.test(line)) { bigCrystal = line.replace(/^大結晶[:：\s]*/, "") || null; inTeam = false; continue; }
+    if (/^(隊伍(組成|編成)|デッキ|【精霊】)/.test(line)) { inTeam = true; rest.push(""); continue; }
+    if (/^大結晶/.test(line)) { bigCrystal = line.replace(/^大結晶[:：\s]*/, "") || null; inTeam = false; rest.push(""); continue; }
     const m = inTeam ? line.match(/^(\d)\s*[.．、]\s*(.+)$/) : null;
-    if (m) { team[Number(m[1]) - 1] = parseMember(m[2]); continue; }
+    if (m) { team[Number(m[1]) - 1] = parseMember(m[2]); rest.push(""); continue; }
     if (inTeam && line && !line.startsWith("※")) inTeam = false;
-    if (inTeam) continue;
+    if (inTeam) { rest.push(""); continue; }
     rest.push(raw);
   }
   return { team, bigCrystal, sections: parseSections(rest.join("\n")) };
@@ -61,17 +61,19 @@ export function matchCrystal(name, crystals) {
 function parseSections(text) {
   const sections = [];
   let cur = null;
-  const header = (title) => { cur = { title: title.trim(), turns: [], notes: [] }; sections.push(cur); };
-  for (const raw of text.split(/\r?\n/)) {
+  // line／first／last：段落標題與第一、最後一個回合在原文的行號（手順編輯器改寫時用）
+  const header = (title, i) => { cur = { title: title.trim(), turns: [], notes: [], line: i }; sections.push(cur); };
+  const turnAt = (n, body, i) => { cur.turns[n - 1] = parseTurn(body); cur.first ??= i; cur.last = i; };
+  text.split(/\r?\n/).forEach((raw, i) => {
     const line = raw.trim();
-    if (!line) continue;
+    if (!line) return;
     const t = line.match(/^(\d+)\s*[.．、:：]\s*(.+)$/);
-    if (!t && /^(道中|隊伍|大結晶)/.test(line)) continue;
-    if (t && cur) { cur.turns[Number(t[1]) - 1] = parseTurn(t[2]); continue; }
-    if (/^(R\d|[【\[]?\d戰|第.戰|王|.*王關|.*Boss|.*ボス|【)/i.test(line)) { header(line); continue; }
-    if (t && !cur) { header("（未命名）"); cur.turns[Number(t[1]) - 1] = parseTurn(t[2]); continue; }
+    if (!t && /^(道中|隊伍|大結晶)/.test(line)) return;
+    if (t && cur) return turnAt(Number(t[1]), t[2], i);
+    if (/^(R\d|[【\[]?\d戰|第.戰|王|.*王關|.*Boss|.*ボス|【)/i.test(line)) return header(line, i);
+    if (t && !cur) { header("（未命名）", null); return turnAt(Number(t[1]), t[2], i); }
     if (cur) cur.notes.push(line);
-  }
+  });
   for (const s of sections) {
     // ふて猫式的回合數是整場接續編號（第 2 戰從「2.」開始）→ 去掉開頭的空位
     const first = s.turns.findIndex(Boolean);
@@ -99,12 +101,18 @@ export function parseTurn(body) {
       answered = used = true; const c = m[1].toUpperCase() === "ALL" ? "ALL" : m[1];
       Object.assign(turn.answer, { color: c, colors: c === "ALL" ? 6 : 1 });
     }
+    if ((m = seg.match(/答\s*([2-5])\s*色/))) { answered = used = true; turn.answer.colors = Number(m[1]); } // 天然複色題（附帶爆擊）
+    if (/答錯/.test(seg)) { answered = used = true; turn.answer.wrong = true; }
+    if ((m = seg.match(/(\d+(?:\.\d+)?)\s*秒內/))) { turn.answer.time = Number(m[1]); used = true; }
+    if (/慢答/.test(seg)) { turn.answer.time = 99; used = true; }
     if (/答\s*(轉換|變換)\s*題|答\s*SP\s*題/i.test(seg)) { answered = used = true; turn.answer.converted = true; } // 答轉換格（部分轉換盤面才有差）
     if ((m = seg.match(/自傷\s*(\d+)/))) { turn.answer.selfDmgPct = Number(m[1]); used = true; }
     if ((m = seg.match(/(集火|鎖定|對象|対象)\D*?(中央|中間|左上|右上|左下|右下|左|右|中)/))) { turn.answer.target = POS[m[2]]; used = true; }
     if (/答題|解答|^答$/.test(seg)) { answered = used = true; }
     if (!used) turn.notes.push(seg);
   }
+  const act = turn.notes.find((n) => /^※實戰/.test(n));
+  if (act) turn.actual = parseActual(act);
   if (!answered) turn.answer = { ...turn.answer, implicit: true }; // 沒寫答題：敵人還活著就照常答（顏色由盤面決定）
   return turn;
 }
@@ -127,12 +135,30 @@ export function formatTurn(t) {
   const a = t.answer;
   let ans = "";
   if (a && !a.implicit) {
-    ans = a.sp ? `答SP+${a.sp}題` : a.color ? `答${a.color}題` : a.converted ? "答轉換題" : "答題";
+    ans = a.wrong ? "答錯" : a.sp ? `答SP+${a.sp}題` : a.color ? `答${a.color}題` : a.colors > 1 ? `答${a.colors}色題` : a.converted ? "答轉換題" : "答題";
     if (a.selfDmgPct) ans += ` 自傷${a.selfDmgPct}`;
   }
+  if (a?.time != null) ans = [ans, a.time >= 99 ? "慢答" : `${a.time}秒內`].filter(Boolean).join(" ");
   const tgt = a && a.target ? `集火${a.target}` : "";
   const notes = (t.notes || []).filter((n) => !n.startsWith("※")).join("、");
   const tail = (t.notes || []).filter((n) => n.startsWith("※")).join(" ");
   return [notes, tgt, ss, ans].filter(Boolean).join("→") + (tail ? " " + tail : "");
 }
 export { COLORS };
+
+// 實戰紀錄：「※實戰 中=2200萬 左=0 純粹夢魔=755」→ { 中: 22000000, 左: 0, 純粹夢魔: 755 }（敵人用位置、我方用名字）
+export function parseActual(seg) {
+  const out = {};
+  for (const m of seg.matchAll(/([^\s=＝]+)\s*[=＝]\s*(\d+(?:\.\d+)?)(萬)?/g)) out[m[1]] = Math.round(Number(m[2]) * (m[3] ? 1e4 : 1));
+  return out;
+}
+export const formatActual = (o) => "※實戰 " + Object.entries(o).map(([k, v]) => `${k}=${v >= 1e4 ? +(v / 1e4).toFixed(1) + "萬" : v}`).join(" ");
+
+// 把某一段的回合換成新的（保留標題、隊伍組成與其他段落）；sec＝parseStrategy 的段落，沒有就在最後加一段 title
+export function replaceSectionTurns(text, sec, turns, title) {
+  const lines = text.split(/\r?\n/);
+  const body = turns.map((t, i) => `${i + 1}.${formatTurn(t) || "答題"}`); // 空回合寫「答題」，不然讀回來會變成缺回合
+  if (sec && sec.first != null) { lines.splice(sec.first, sec.last - sec.first + 1, ...body); return lines.join("\n"); }
+  if (sec && sec.line != null) { lines.splice(sec.line + 1, 0, ...body); return lines.join("\n"); }
+  return [...lines, ...(lines.at(-1)?.trim() ? [""] : []), title, ...body].join("\n");
+}

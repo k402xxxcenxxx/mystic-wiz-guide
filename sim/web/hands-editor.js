@@ -1,0 +1,141 @@
+// 手順編輯器（沙盤推演）：選一戰、一回合，點我方放 SS、選答題、點敵人集火，每改一下就整場重跑，馬上看到結果。
+// 手順文字仍是正本：每次改動都寫回文字框（replaceSectionTurns 只改那一段，隊伍組成與其他段落保留）。
+import { simulate } from "../engine.js";
+import { parseStrategy, selectSections, formatTurn, replaceSectionTurns, formatActual } from "../notation.js";
+import { fmtTurn } from "../stagewiki.js";
+
+const W = (n) => (n >= 1e4 ? (n / 1e4).toLocaleString("zh-TW", { maximumFractionDigits: n >= 1e6 ? 0 : 1 }) + "萬" : String(Math.round(n)));
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const ICON = { 火: "🔥", 水: "💧", 雷: "⚡", 光: "☀", 闇: "🌑", "?": "？" };
+const ANSWERS = [["", "自動"], ["火", "火"], ["水", "水"], ["雷", "雷"], ["光", "光"], ["闇", "闇"], ["2色", "天然2色"], ["3色", "天然3色"], ["ALL", "ALL"], ["轉換", "轉換格"], ["錯", "答錯"]];
+const TIMES = [[null, "<4秒"], [3, "3秒內"], [2, "2秒內"], [1, "1秒內"], [99, "慢答"]];
+const bar = (hp, max) => `<div class="bar"><i style="width:${max ? Math.max(0, Math.min(100, (hp / max) * 100)) : 0}%"></i></div>`;
+
+// getCtx() → { run, db, quest, start }；textarea：手順原文
+export function createHandsEditor({ root, textarea, getCtx }) {
+  let bi = 0, ti = 0, res = null, ctx = null;
+
+  function load() {
+    ctx = getCtx();
+    if (!ctx) return null;
+    const p = parseStrategy(textarea.value);
+    const secs = selectSections(p.sections, ctx.run.quest, ctx.quest.battles.length);
+    return { secs, hands: secs.map((s) => (s ? s.turns : [])) };
+  }
+  function rerun(h) {
+    const s = ctx.start;
+    res = simulate(ctx.run, ctx.db, ctx.quest, h.hands, { rules: ctx.run.rules, ...(s ? { onlyBattle: s.battle, start: { [s.battle]: s.state } } : {}) });
+  }
+  // 改寫第 bi 戰的回合 → 文字框
+  function writeTurns(h, turns) {
+    const n = ctx.quest.battles.length, tag = (ctx.run.quest.match(/\d+-\d+/) || [""])[0];
+    const title = bi === n - 1 ? (tag ? `${tag} Boss` : "Boss") : `R${bi + 1}`;
+    textarea.value = replaceSectionTurns(textarea.value, h.secs[bi], turns, title);
+    textarea.dispatchEvent(new Event("input"));
+  }
+  const turnsOf = (h) => h.hands[bi].map((t) => structuredClone(t));
+  function edit(fn) {
+    const h = load(); if (!h) return;
+    const turns = turnsOf(h);
+    while (turns.length <= ti) turns.push({ ss: [], answer: { implicit: true }, notes: [] });
+    fn(turns[ti], turns);
+    writeTurns(h, turns);
+    render();
+  }
+
+  function render() {
+    const h = load();
+    if (!h) { root.innerHTML = `<div class="muted">先選關卡與任務。</div>`; return; }
+    try { rerun(h); } catch (e) { root.innerHTML = `<div class="warn">${esc(e.message)}</div>`; return; }
+    const nB = ctx.quest.battles.length;
+    bi = Math.min(bi, nB - 1);
+    if (ctx.start && !res.battles.some((x) => x.index === bi + 1)) bi = ctx.start.battle - 1; // 從中途開始：直接跳到那一戰
+    const b = res.battles.find((x) => x.index === bi + 1);
+    const turns = h.hands[bi];
+    ti = Math.min(ti, turns.length);
+    let html = `<div class="chips">${ctx.quest.battles.map((x, i) => { const r = res.battles.find((y) => y.index === i + 1); return `<button data-b="${i}" class="${i === bi ? "on" : ""}">${i === nB - 1 ? "Boss" : "R" + (i + 1)}${r?.cleared ? " ✓" : ""}</button>`; }).join("")}</div>`;
+    if (!b) { root.innerHTML = html + `<div class="muted">「從實戰中途開始」只模擬第 ${ctx.start?.battle} 戰。</div>`; return; }
+    const warnT = (k) => res.warnings.filter((w) => w.startsWith(`第${bi + 1}戰 T${k} `) || w.startsWith(`第${bi + 1}戰 T${k}：`));
+    html += `<div class="chips">${turns.map((t, k) => `<button data-t="${k}" class="${k === ti ? "on" : ""}${warnT(k + 1).length ? " w" : ""}${k >= b.turns.length ? " x" : ""}">T${k + 1}</button>`).join("")}<button data-t="${turns.length}" class="${ti === turns.length ? "on" : ""}">＋</button></div>`;
+    const before = ti === 0 ? b.start : b.turns[ti - 1];
+    if (!before) { root.innerHTML = html + `<div class="muted">前面的回合已經結束這一戰。</div>`; return; }
+    const t = turns[ti] || { ss: [], answer: { implicit: true }, notes: [] };
+    const a = t.answer || {};
+    // 敵人
+    html += `<div class="side">敵人<span class="muted">（點一下＝集火）</span></div><div class="cards foes">${before.enemies.map((e) => `<button class="card ${e.dead ? "dead" : ""} ${a.target === e.pos ? "on" : ""}" data-foe="${esc(e.pos)}" ${e.dead ? "disabled" : ""}>
+      <div class="top"><span class="a${e.attr}">${ICON[e.attr] || ""}</span> ${esc(e.pos)}${e.angry ? ' <b class="anger">怒</b>' : ""}${e.ironwall ? " 🛡" : ""}${e.barrier ? " 🔰" : ""}</div>
+      ${bar(e.hp, e.max)}<div class="num">${e.dead ? "✗" : W(e.hp)}</div>
+      ${!e.dead && e.next?.length ? `<div class="next">下回合：${esc(fmtTurn(e.next))}</div>` : ""}</button>`).join("")}</div>`;
+    // 我方
+    html += `<div class="side">我方<span class="muted">（點一下＝放 SS，再點換 SS2／取消）</span></div><div class="cards allies">${before.allies.map((u, k) => {
+      const ord = t.ss.findIndex((s) => s.pos === k + 1), s = t.ss[ord];
+      const r1 = u.charge >= u.need1, r2 = u.need2 != null && u.charge >= u.need2;
+      return `<button class="card ${u.dead ? "dead" : ""} ${ord >= 0 ? "on" : ""} ${r1 || r2 ? "ready" : ""}" data-ally="${k + 1}" ${u.dead ? "disabled" : ""}>
+        ${ord >= 0 ? `<span class="ord">${"①②③④⑤"[ord]}${s.which === 2 ? "²" : ""}</span>` : ""}
+        <div class="top">${u.attrs.map((x) => ICON[x]).join("")} ${esc(u.name)}</div>
+        ${bar(u.hp, u.max)}<div class="num">${u.dead ? "倒" : W(u.hp)}</div>
+        <div class="muted">充 ${u.charge}${u.inL ? " L" : ""}${u.sealed ? " 封" : ""}</div><div class="muted">SS ${u.need1}${u.need2 != null ? `/${u.need2}` : ""}</div></button>`;
+    }).join("")}</div>`;
+    html += `<div class="muted">連鎖 ${before.chain}${before.panel ? `｜盤面 ${before.panel.colors === "ALL" ? "ALL" : before.panel.colors.join("")}（保留 ${before.panel.turns}、剩 ${before.panel.cells} 格）` : ""}</div>`;
+    // 答題
+    const cur = a.wrong ? "錯" : a.converted ? "轉換" : a.color === "ALL" ? "ALL" : a.color || (a.colors > 1 ? a.colors + "色" : "");
+    html += `<div class="side">答題</div><div class="chips">${ANSWERS.map(([k, l]) => `<button data-ans="${k}" class="${k === cur ? "on" : ""}">${l}</button>`).join("")}</div>`;
+    html += `<div class="chips">${TIMES.map(([k, l]) => `<button data-time="${k}" class="${(a.time ?? null) === k ? "on" : ""}">${l}</button>`).join("")}<label class="muted">自傷 <input data-self type="number" min="0" max="99" value="${a.selfDmgPct || ""}" style="width:4em">%</label></div>`;
+    html += `<div class="muted">文字：${esc(formatTurn(t)) || "（照常答題）"}</div>`;
+    // 結果
+    const after = b.turns[ti];
+    if (after) {
+      const dE = after.enemies.map((e, k) => `${esc(e.pos)} ${e.dead ? "✗" : W(e.hp)}${before.enemies[k] && !before.enemies[k].dead && before.enemies[k].hp > e.hp ? `<span class="muted">（−${W(before.enemies[k].hp - e.hp)}）</span>` : ""}`).join("　");
+      const low = after.allies.filter((u) => !u.dead).sort((x, y) => x.hp / x.max - y.hp / y.max)[0];
+      const dead = after.allies.filter((u) => u.dead).map((u) => u.name);
+      html += `<div class="side">這回合結果</div><div class="result">敵：${dE}<br>我方最低：${low ? `${esc(low.name)} ${W(low.hp)}/${W(low.max)}` : "—"}${dead.length ? `｜<span class="warn">倒下：${esc(dead.join("、"))}</span>` : ""}${after.enemies.every((e) => e.dead) ? '<br><b class="ok">這一戰結束 → 下一戰</b>' : ""}</div>`;
+      const ws = warnT(ti + 1);
+      if (ws.length) html += `<div class="warn">${ws.map((w) => "・" + esc(w.replace(/^第\d+戰 T\d+[：\s]*/, ""))).join("<br>")}</div>`;
+      // 實戰紀錄
+      const act = t.actual || {};
+      const field = (k, sim) => { const v = act[k]; const d = v != null ? v - sim : null; return `<label>${esc(k)} <input data-act="${esc(k)}" inputmode="decimal" value="${v != null ? (v >= 1e4 ? v / 1e4 + "萬" : v) : ""}" placeholder="${W(sim)}">${d != null && Math.abs(d) > Math.max(1, sim * 0.01) ? `<span class="warn">差 ${d > 0 ? "+" : "−"}${W(Math.abs(d))}</span>` : d != null ? '<span class="ok">✓</span>' : ""}</label>`; };
+      html += `<details class="actual" ${Object.keys(act).length ? "open" : ""}><summary class="muted">實戰紀錄（填這回合結束時看到的 HP，和模擬比較）</summary><div class="grid">${after.enemies.map((e) => field(e.pos, e.hp)).join("")}${after.allies.map((u) => field(u.name, u.hp)).join("")}</div></details>`;
+      html += `<details><summary class="muted">這回合的逐步紀錄</summary><pre>${esc(turnLog(bi + 1, ti + 1))}</pre></details>`;
+    } else if (ti < turns.length) html += `<div class="muted">這回合沒有跑到（這一戰已經結束）。</div>`;
+    html += `<div class="row">${ti < turns.length ? `<button data-op="ins">在前面插入一回合</button><button data-op="del">刪除這回合</button>` : `<span class="muted">點我方放 SS 或選答題，就會新增這一回合。</span>`}</div>`;
+    root.innerHTML = html;
+  }
+  // 第 k 戰第 n 回合的逐步紀錄（引擎的紀錄每行都帶 battle／turn）
+  const turnLog = (k, n) => res.log.filter((l) => l.battle === k && l.turn === n).map((l) => l.msg).join("\n");
+
+  root.addEventListener("click", (ev) => {
+    const x = ev.target.closest("button");
+    if (!x) return;
+    const d = x.dataset;
+    if (d.b != null) { bi = Number(d.b); ti = 0; return render(); }
+    if (d.t != null) { ti = Number(d.t); return render(); }
+    if (d.foe != null) return edit((t) => { t.answer = { ...t.answer }; if (t.answer.target === d.foe) delete t.answer.target; else t.answer.target = d.foe; });
+    if (d.ally != null) return edit((t) => {
+      const pos = Number(d.ally), i = t.ss.findIndex((s) => s.pos === pos);
+      const u = (ti === 0 ? res.battles.find((y) => y.index === bi + 1).start : res.battles.find((y) => y.index === bi + 1).turns[ti - 1])?.allies[pos - 1];
+      if (i < 0) t.ss.push({ pos });
+      else if (!t.ss[i].which && u?.need2 != null) t.ss[i].which = 2; // 有 SS2：第二下改放 SS2
+      else t.ss.splice(i, 1);
+    });
+    if (d.ans != null) return edit((t) => {
+      const keep = { ...(t.answer?.target ? { target: t.answer.target } : {}), ...(t.answer?.time != null ? { time: t.answer.time } : {}), ...(t.answer?.selfDmgPct ? { selfDmgPct: t.answer.selfDmgPct } : {}) };
+      const k = d.ans;
+      t.answer = k === "" ? { implicit: !Object.keys(keep).length, ...keep } : k === "錯" ? { wrong: true, ...keep } : k === "轉換" ? { converted: true, ...keep } : k === "ALL" ? { color: "ALL", colors: 6, ...keep } : /色$/.test(k) ? { colors: Number(k[0]), ...keep } : { color: k, colors: 1, ...keep };
+    });
+    if (d.time != null) return edit((t) => { t.answer = { ...t.answer }; delete t.answer.implicit; if (d.time === "null") delete t.answer.time; else t.answer.time = Number(d.time); });
+    if (d.op === "del") return edit((t, turns) => { turns.splice(ti, 1); ti = Math.max(0, ti - 1); });
+    if (d.op === "ins") return edit((t, turns) => { turns.splice(ti, 0, { ss: [], answer: { implicit: true }, notes: [] }); });
+  });
+  root.addEventListener("change", (ev) => {
+    const el = ev.target;
+    if (el.dataset.self != null) return edit((t) => { t.answer = { ...t.answer }; const v = Number(el.value); if (v > 0) t.answer.selfDmgPct = v; else delete t.answer.selfDmgPct; });
+    if (el.dataset.act != null) return edit((t) => {
+      const act = { ...(t.actual || {}) }, m = el.value.trim().match(/^(\d+(?:\.\d+)?)\s*(萬)?$/);
+      if (m) act[el.dataset.act] = Math.round(Number(m[1]) * (m[2] ? 1e4 : 1)); else delete act[el.dataset.act];
+      t.notes = (t.notes || []).filter((n) => !/^※實戰/.test(n));
+      if (Object.keys(act).length) t.notes.push(formatActual(act));
+      t.actual = act;
+    });
+  });
+  return { render, select(b, t = 0) { bi = b; ti = t; render(); } };
+}
