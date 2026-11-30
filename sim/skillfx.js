@@ -507,6 +507,20 @@ export function parseAS(info) {
   take(c, /給予敵方(單體|全體)(?:屬性)?傷害（效果值：(\d+)）/, (m) => { push({ type: "asDamage", target: T(m[1]), eff: n(m[2]) }); });
   take(c, R("(?:對|給予)(AT)屬性(以外)?敵方(單體|全體)(?:發動)?特(?:攻|效)(\\d+)連擊（效果值：(\\d+)）"), (m) => { push({ type: "asDamage", target: T(m[3]), eff: n(m[5]), hits: n(m[4]), onlyAttr: { attrs: attrList(m[1]), except: !!m[2] } }); });
   take(c, /對敵方全體發動分散攻擊（效果值：(\d+)）/, (m) => { push({ type: "asDamage", target: "spread", eff: n(m[1]) }); });
+  take(c, /對敵方全體發動分散攻擊\[(\d+)%平均分散\]/, (m) => { push({ type: "asDamage", target: "spread", eff: n(m[1]) - 100 }); });
+  // 連擊數與傷害隨條件升級：「15連鎖時可連續攻擊10次且再加重傷害」「15連鎖時則連續攻擊10次，並提升連擊傷害」「10連鎖時又再連續攻擊3次，且提升給予敵方的傷害」「HP20%以下時可連續攻擊10次且再加重傷害」
+  const hitsAt = (cond, hits, eff) => {
+    const d = last(fx, "asDamage"); if (!d || !cond?.chainAtLeast) return false;
+    const t = d.hits?.byChain || [[0, d.hits ?? 1]]; t.push([cond.chainAtLeast, hits]); d.hits = { byChain: t };
+    (d.extra ||= []).push({ cond, eff });
+  };
+  take(c, /連續攻擊(\d+)次且再加重傷害（效果值：(\d+)）/, (m) => (c.cur ? hitsAt(c.cur, n(m[1]), n(m[2])) : false));
+  take(c, /則連續攻擊(\d+)次，(?:並|再)提升連擊傷害（效果值：(\d+)）/, (m) => (c.cur ? hitsAt(c.cur, n(m[1]), n(m[2])) : false));
+  take(c, /再連續攻擊(\d+)次，且提升給予敵方的傷害（效果值：(\d+)）/, (m) => { const d = last(fx, "asDamage"); return c.cur && d ? hitsAt(c.cur, (d.hits?.byChain?.at(-1)[1] ?? d.hits ?? 1) + n(m[1]), n(m[2])) : false; });
+  take(c, /(?:剩餘)?HP(\d+)%以下時可連續攻擊(\d+)次且再加重傷害（效果值：(\d+)）/, (m) => {
+    const d = last(fx, "asDamage"); if (!d) return false;
+    const cond = { hpBelow: n(m[1]) }; d.hitsIf = { cond, hits: n(m[2]) }; (d.extra ||= []).push({ cond, eff: n(m[3]) });
+  });
   take(c, R("(?:提升)?給予(AT)屬性(以外)?敵方(單體|全體)的?特效傷害（效果值：(\\d+)）"), (m) => { push({ type: "asDamage", target: T(m[3]), eff: n(m[4]), onlyAttr: { attrs: attrList(m[1]), except: !!m[2] } }); });
   take(c, R("給予(AT)屬性敵方(單體|全體)[^，。；\\[]*?\\[(\\d+)%\\??\\]"), (m) => { push({ type: "asDamage", target: T(m[2]), eff: n(m[3]) - 100, onlyAttr: { attrs: attrList(m[1]) } }); });
   take(c, R("(?:並)?(?:提升)?給予(AT)屬性敵人?的?特效傷害（效果值：(\\d+)）"), (m) => {
@@ -582,6 +596,19 @@ export function parseAS(info) {
     const tiers = [[0, n(m[2])], ...[...m[3].matchAll(/(\d+)次以上：(\d+)/g)].map((x) => [n(x[1]), n(x[2])])];
     push({ type: "asDamage", target: T(m[1]), eff: { byHitsTaken: tiers } });
   });
+  // 依連鎖數分段加重：連鎖為20次以上時再加重傷害（效果值：700），40次以上時又再加重（效果值：700）（又再＝累加，同上）
+  take(c, /，?連鎖為(\d+)次以上時再加重傷害（效果值：(\d+)），(\d+)次以上時又再加重（效果值：(\d+)）/, (m) => {
+    const d = last(fx, "asDamage"); if (!d) return false;
+    (d.extra ||= []).push({ cond: { chainAtLeast: n(m[1]) }, eff: n(m[2]) }, { cond: { chainAtLeast: n(m[3]) }, eff: n(m[4]) });
+  });
+  // 依累計承受傷害次數線性提升（上限值：40次1700；shortcut: 線性是推測，有實測再改）；N次以上對象變全體
+  take(c, /依照累計承受傷害次數提升給予敵方單體的傷害（上限值：(\d+)次(?:為)?(\d+)）(?:，(\d+)次以上則(?:對象變為|目標變化為)敵方全體)?/, (m) => {
+    push({ type: "asDamage", target: "single", eff: 0, byCounter: [{ counter: "hitsTaken", cap: n(m[1]), max: n(m[2]) }], ...(m[3] ? { allAt: { hitsTakenAtLeast: n(m[3]) } } : {}) });
+  });
+  // 依累計承受傷害次數賦予增加連鎖數的效果（效果值：2，40次以上：6，80次以上：12）
+  take(c, /依照累計承受傷害次數賦予增加連鎖數的效果（效果值：(\d+)((?:，\d+次以上：\d+)*)）/, (m) => {
+    push({ type: "asChainAdd", value: { byHitsTaken: [[0, n(m[1])], ...[...m[2].matchAll(/(\d+)次以上：(\d+)/g)].map((x) => [n(x[1]), n(x[2])])] } });
+  });
   take(c, /，?任務中的累計承受傷害次數為(\d+)次以上時再(?:加重|提升)傷害（效果值：(\d+)）(?:，(\d+)次以上時又再加重（效果值：(\d+)）)?/, (m) => {
     const d = last(fx, "asDamage"); if (!d) return false;
     (d.extra ||= []).push({ cond: { hitsTakenAtLeast: n(m[1]) }, eff: n(m[2]) });
@@ -609,6 +636,9 @@ export function parseAS(info) {
   take(c, /，?「純屬性：(.)」時又再提升（效果值：(\d+)）/, (m) => { const b = last(fx, "asTeamBuff"); if (!b) return false; b.subBonus = { pure: m[1], value: n(m[2]) }; });
   take(c, /，?(?:問題類型的顏色增加時|依照問題類型的顏色數量)(?:再|又再|又)?(?:加重傷害|提升|回復更多)（效果值：(\d+)、(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.extra ||= []).push({ cond: { colorsAtLeast: 2 }, eff: n(m[1]) }, { cond: { colorsAtLeast: 3 }, eff: n(m[2]) - n(m[1]) }); });
   take(c, /，?擁有(\d)種顏色時(?:又再提升|追加回復)（效果值：(\d+)）/, (m) => addExtra({ colorsAtLeast: n(m[1]) }, n(m[2])));
+  // 複屬性封印・詛咒：shortcut: 模擬器沒有複屬性封印，只看詛咒，加入封印時再補
+  take(c, /，?若處於複屬性封印・詛咒狀態則再加重連擊傷害（效果值：(\d+)）/, (m) => { const d = fx.find((f) => f.type === "asDamage" && f.hits); if (!d) return false; (d.extra ||= []).push({ cond: { cursed: true }, eff: n(m[1]) }); });
+  take(c, /，?問題類型擁有(\d)種顏色，則再提升特效傷害（效果值：(\d+)）/, (m) => addExtra({ colorsAtLeast: n(m[1]) }, n(m[2]), "asDamage"));
   // 顏色數決定連擊數：連續攻擊3次（效果值：100），問題類型擁有2種以上的顏色時則連續攻擊5次，並提升連擊傷害（效果值：1500）
   take(c, /，?問題類型擁有(\d)種以上的顏色時則連續攻擊(\d+)次，並提升(?:連擊|特效)傷害（效果值：(\d+)）/, (m) => {
     const d = last(fx, "asDamage"); if (!d) return false;
@@ -632,12 +662,16 @@ export function parseAS(info) {
     const t = d.hits?.byChain || [[0, d.hits ?? 1]]; t.push([c.cur.chainAtLeast, hits]); d.hits = { byChain: t };
     (d.extra ||= []).push({ cond: c.cur, eff: n(m[2]) });
   };
-  take(c, /(\d+)連擊，並加重(?:特效)?傷害（效果值：(\d+)）/, (m) => hitsTier([0, 0, m[2]], n(m[1])));
+  take(c, /(\d+)連擊，並(?:加重|提升)(?:特效|連擊)?傷害（效果值：(\d+)）/, (m) => hitsTier([0, 0, m[2]], n(m[1])));
   take(c, /提升為(\d+)次(?:並|再)加重傷害（效果值：(\d+)）/, (m) => hitsTier([0, 0, m[2]], n(m[1])));
   take(c, /提升為(\d+)次(?:並|再)加重傷害（效果值：(\d+)）/, (m) => hitsTier([0, 0, m[2]], n(m[1])));
   take(c, /恢復更多（效果值：(\d+)）/, (m) => { if (!c.cur) return false; return addExtra(c.cur, n(m[1]), ["asHeal"]); });
   // 條件已被 markConds 抽走時剩下的「提升連擊傷害（效果值）」「又再提升（效果值）」→ 接到前一個 AS 效果
-  take(c, /(?:提升連擊傷害|(?:傷害)?(?:又再|再)?(?:進一步)?(?:提升|加重)(?:連擊|特效)?(?:傷害)?|再?進一步|回復更多)（效果值：(\d+)）/, (m) => { if (!c.cur) return false; return addExtra(c.cur, n(m[1])); });
+  take(c, /(?:提升連擊傷害|連擊傷害提升|(?:傷害)?(?:又再|再)?(?:進一步)?(?:提升|加重)(?:連擊|特效)?(?:傷害)?|再?進一步|回復更多)（效果值：(\d+)）/, (m) => {
+    if (!c.cur) return false;
+    const mh = fx.find((f) => f.type === "asDamage" && f.hits && !f.onlyAttr); // 連擊段與特效段並存時，連鎖分段接在連擊段
+    if (mh && lastAS()?.onlyAttr) (mh.extra ||= []).push({ cond: c.cur, eff: n(m[1]) }); else return addExtra(c.cur, n(m[1]));
+  });
 
   // 有條件的加成（最後）
   take(c, R(COND + "[^（，。；]*?(?:再|又再)?(?:加重傷害|提升(?:連擊)?傷害|提升|回復更多)（效果值：(\\d+)）"), (m) => {

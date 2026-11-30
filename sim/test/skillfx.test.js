@@ -781,3 +781,63 @@ test("引擎：爆擊率＝盤面（複色20／全色40）＋強化，期望值 
   assert.ok(Math.abs(run("提升隊友的攻擊力5回合（效果值：1200），並有20%機率發動爆擊", { color: "火" }) / b0 - 1.1) < 1e-9);
   assert.ok(Math.abs(run("提升隊友的攻擊力5回合（效果值：1200），並有80%機率發動爆擊", { color: "ALL" }) / b0 - 1.5) < 1e-9); // 80+40 → 上限 100%
 });
+// ---- r6：連擊／分散／累計承受傷害次數 ----
+test("AS：連擊段升級（7連擊並提升、則連續攻擊N次、又再連續攻擊N次、HP以下連續攻擊）與連鎖分段", () => {
+  let r = parseAS("對敵方單體進行6次連續攻擊（效果值：250），15連鎖時可7連擊，並提升連擊傷害（效果值：800），30連鎖時可8連擊，並提升連擊傷害（效果值：1000）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].hits, { byChain: [[0, 6], [15, 7], [30, 8]] });
+  assert.deepEqual(r.fx[0].extra, [{ cond: { chainAtLeast: 15 }, eff: 800 }, { cond: { chainAtLeast: 30 }, eff: 1000 }]);
+  r = parseAS("對敵方單體進行4次連續攻擊（效果值：100），15連鎖時連擊傷害提升（效果值：1000），30連鎖時又再提升（效果值：1000）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].extra, [{ cond: { chainAtLeast: 15 }, eff: 1000 }, { cond: { chainAtLeast: 30 }, eff: 1000 }]);
+  r = parseAS("4連鎖時連續攻擊敵方單體6次（效果值：350），15連鎖時則連續攻擊10次，並提升連擊傷害（效果值：800），30連鎖時則連續攻擊15次，再提升連擊傷害（效果值：1150）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].hits, { byChain: [[0, 6], [15, 10], [30, 15]] });
+  r = parseAS("4連鎖時連續攻擊敵方單體6次（效果值：300），15連鎖時可連續攻擊10次且再加重傷害（效果值：700）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].hits, { byChain: [[0, 6], [15, 10]] });
+  r = parseAS("連續攻擊敵方單體3次（效果值：200），10連鎖時又再連續攻擊3次，且提升給予敵方的傷害（效果值：550）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "asDamage", target: "single", eff: 200, hits: { byChain: [[0, 3], [10, 6]] }, extra: [{ cond: { chainAtLeast: 10 }, eff: 550 }] }]);
+  r = parseAS("連續攻擊敵方單體3次（效果值：50），HP20%以下時可連續攻擊10次且再加重傷害（效果值：1000）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].hitsIf, { cond: { hpBelow: 20 }, hits: 10 });
+});
+test("引擎：hitsIf 在 HP 夠低時改打 10 連擊並加重", () => {
+  const fx = parseAS("連續攻擊敵方單體3次（效果值：50），HP20%以下時可連續攻擊10次且再加重傷害（效果值：1000）").fx;
+  const run = (hp) => { const st = team([{ as1: { fx } }]); st.party[0].hp = hp; runTurn(st, { ss: [], answer: { color: "火" } }); return dealt(st); };
+  assert.ok(run(1000) > run(10000) * 10); // 10 連擊 × (100+1000+50)% 對 3 連擊 × 150%
+});
+test("AS：分散攻擊[300%平均分散]＝全體平分的 200% 加成", () => {
+  const r = parseAS("3連鎖時可對敵方全體發動分散攻擊 [300% 平均分散]");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "asDamage", target: "spread", eff: 200, cond: { chainAtLeast: 3 } }]);
+});
+test("AS：連鎖為20次以上再加重、複屬性封印・詛咒再加重連擊、2種顏色再提升特效傷害", () => {
+  let r = parseAS("提升給予敵方全體的傷害（效果值：500），連鎖為20次以上時再加重傷害（效果值：700），40次以上時又再加重（效果值：700）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].extra, [{ cond: { chainAtLeast: 20 }, eff: 700 }, { cond: { chainAtLeast: 40 }, eff: 700 }]);
+  r = parseAS("對敵方單體進行5次連續攻擊（效果值：300），若處於複屬性封印・詛咒狀態則再加重連擊傷害（效果值：1000），20連鎖時連擊傷害提升（效果值：1500），40連鎖時又再提升（效果值：2000）；並提升給予水屬性以外敵方單體的特效傷害（效果值：800）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].extra, [{ cond: { cursed: true }, eff: 1000 }, { cond: { chainAtLeast: 20 }, eff: 1500 }, { cond: { chainAtLeast: 40 }, eff: 2000 }]);
+  assert.equal(r.fx[1].extra, undefined);
+  r = parseAS("提升給予火、水、雷屬性敵方單體的特效傷害（效果值：600），問題類型擁有2種顏色，則再提升特效傷害（效果值：300），擁有3種顏色時又再提升（效果值：750）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].extra, [{ cond: { colorsAtLeast: 3 }, eff: 750 }, { cond: { colorsAtLeast: 2 }, eff: 300 }]);
+});
+test("AS：依照累計承受傷害次數（上限值）線性提升、N次以上對象變全體；賦予增加連鎖數", () => {
+  const r = parseAS("消耗全體隊友MAXHP的5％，依照累計承受傷害次數提升給予敵方單體的傷害（上限值：40次1700），50次以上則對象變為敵方全體，100次以上則再賦予自己起死回生效果（效果值：20）");
+  assert.equal(r.status, "partial"); // 起死回生未模擬
+  assert.deepEqual(r.fx[1], { type: "asDamage", target: "single", eff: 0, byCounter: [{ counter: "hitsTaken", cap: 40, max: 1700 }], allAt: { hitsTakenAtLeast: 50 } });
+  const run = (hits, enemies) => { const st = team([{ as1: { fx: [r.fx[1]] } }], enemies); st.counters = { hitsTaken: hits }; st.hitsTaken = hits; runTurn(st, { ss: [], answer: { color: "火" } }); return st; };
+  assert.ok(dealt(run(40)) > dealt(run(20)) * 1.5);
+  const two = [{ pos: "左", attr: "雷", hp: 1e9 }, { pos: "右", attr: "雷", hp: 1e9 }];
+  assert.equal(run(49, two).enemies[1].hp, 1e9); // 不到 50 次：只打單體
+  assert.ok(run(50, two).enemies[1].hp < 1e9);
+  const c = parseAS("依照累計承受傷害次數賦予增加連鎖數的效果（效果值：2，40次以上：6，80次以上：12）");
+  assert.equal(c.status, "full");
+  assert.deepEqual(c.fx, [{ type: "asChainAdd", value: { byHitsTaken: [[0, 2], [40, 6], [80, 12]] } }]);
+  const st = team([{ as1: { fx: c.fx } }]); st.hitsTaken = 45; const ch0 = st.chain;
+  runTurn(st, { ss: [], answer: { color: "火" } });
+  assert.equal(st.chain, ch0 + 1 + 6); // 答題 +1，再 +6
+});
