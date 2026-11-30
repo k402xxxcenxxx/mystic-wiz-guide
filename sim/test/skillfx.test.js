@@ -171,3 +171,22 @@ test("引擎：AS 句型變體——句中連鎖條件、擁有複屬性再提�
   const base = team([{ as1: { fx: parseAS("提升給予敵方單體的傷害（效果值：100）").fx } }, {}, {}]); base.chain = 0; runTurn(base, { ss: [], answer: { color: "火" } });
   assert.ok(Math.abs(dealt(p) / dealt(base) - 350 / 200) < 1e-9); // 3 隻單屬性 × 50
 });
+
+test("解析：AS 句子碎片（進一步提升／敵方若為／提升給予屬性特效／給予種族為）整句吃掉", () => {
+  let r = parseAS("提升給予敵方單體的傷害（效果值：500），10連鎖時又再提升（效果值：500），20連鎖時又再進一步提升（效果值：500）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].eff, { byChain: [[0, 500], [10, 1000], [20, 1500]] });
+  r = parseAS("3連鎖時可提升給予敵方的傷害（效果值：250），敵方若為闇屬性時又再提升（效果值：200）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].special, { attrs: ["闇"], eff: 200 });
+  assert.deepEqual(r.fx[0].cond, { chainAtLeast: 3 });
+  r = parseAS("4連鎖時提升給予火屬性敵方單體特效傷害（效果值：500）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].cond, { chainAtLeast: 4 });
+  r = parseAS("給予種族為魔法生物的敵方單體傷害（效果值：250）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].raceSpecial, { races: ["魔法生物"], eff: 250 });
+  r = parseAS("提升給予敵方單體的傷害 [150%]");
+  assert.equal(r.status, "full");
+  assert.equal(r.fx[0].eff, 50);
+});
