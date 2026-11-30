@@ -66,7 +66,7 @@ function skillBlock(doc, ...classes) {
 
 // 一張卡：一般頁＋傳奇型態頁 → 跟 cards.json 同格式（技能只有文字，fx 留空，由模擬器標成「未建模」）
 export function fetchCard(id) {
-  return cached(`wiki:card:v2:${id}`, async () => {
+  return cached(`wiki:card:v3:${id}`, async () => {
     const p = await parsePage(`卡片資料/${id}`);
     const d = p.doc;
     const attr = [];
@@ -93,7 +93,7 @@ export function fetchCard(id) {
       skillCats: p.cats.filter((c) => /^(答題技能|特殊技能)\//.test(c)),
     };
     card.short = card.name.split(/\s+/).pop();
-    if (p.cats.includes("L")) {
+    if (p.cats.includes("L") || p.cats.includes("LtoL")) { // LtoL 卡（例：普莉菲卡）分類是「LtoL」，一樣有傳奇型態頁
       try {
         const L = await parsePage(`卡片資料/${id}/L`);
         const as2 = skillBlock(L.doc, ".cardBoxAS2", ".cardBoxAS"), ss2 = skillBlock(L.doc, ".cardBoxSS2", ".cardBoxSS"), exL = skillBlock(L.doc, ".cardBoxEXAS2", ".cardBoxEXAS");
@@ -119,6 +119,8 @@ export function modelSkills(card) {
     const r = parse(sk.text, { type: sk.type });
     sk.fx = r.fx; sk.parse = { status: r.status, rest: r.rest, note: r.note };
   }
+  // 維基卡的潛能也每次重新解析（快取或匯出的舊卡吃得到新規則）；手建卡的潛能是人工寫的 fx，不動
+  if (card.source === "wiki") for (const [k, isL] of [["potentials", false], ["lPotentials", true]]) if (card[k]) card[k] = card[k].map((p) => (p.text ? { ...parsePotential(p.text, { isL }), icon: p.icon } : p));
   return card;
 }
 

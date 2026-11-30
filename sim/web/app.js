@@ -3,7 +3,7 @@ import { simulate, questOf, DEFAULT_RULES } from "../engine.js";
 import { parseStrategy, selectSections, matchCard, matchCrystal, formatTurn } from "../notation.js";
 import { summaryText, logText, teamText } from "../report.js";
 import { createTeamBuilder } from "./team.js";
-import { searchCards } from "../wiki.js";
+import { searchCards, modelSkills } from "../wiki.js";
 import { createStageEditor, customStages } from "./stage-editor.js";
 import { createHandsEditor } from "./hands-editor.js";
 import { createPlans } from "./plans.js";
@@ -106,7 +106,8 @@ $("teamImport").onclick = async () => {
   if (i < 0) { $("teamIO").open = true; $("teamMsg").textContent = "把匯出的內容貼進下面的框，再按一次「匯入隊伍」。"; return; }
   try {
     const t = JSON.parse(s.slice(i, j + 1));
-    for (const [id, c] of Object.entries(t.cards || {})) if (c) db.cards[id] ||= c;
+    // 卡片先照常讀維基（拿最新資料）；讀不到才用匯出時附上的，並用現在的規則重新解析
+    for (const [id, c] of Object.entries(t.cards || {})) if (c && !db.cards[id]) await team.ensureCard(Number(id)).catch(() => { db.cards[id] = modelSkills(c); });
     for (const [k, c] of Object.entries(t.crystals || {})) if (c) db.crystals[k] ||= c;
     await setTeam({ team: t.team || [], helper: t.helper });
     $("start").value = "";
