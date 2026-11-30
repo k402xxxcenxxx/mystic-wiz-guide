@@ -1,7 +1,7 @@
 // 網頁編輯器：資料用 fetch 讀，引擎與 node 版共用。
 import { simulate, questOf, DEFAULT_RULES } from "../engine.js";
 import { parseStrategy, selectSections, matchCard, matchCrystal, formatTurn } from "../notation.js";
-import { summaryText, logText } from "../report.js";
+import { summaryText, logText, teamText } from "../report.js";
 import { createTeamBuilder } from "./team.js";
 import { searchCards } from "../wiki.js";
 import { createStageEditor, customStages } from "./stage-editor.js";
@@ -89,6 +89,31 @@ function readRules() {
   document.querySelectorAll("#rules input[data-k]").forEach((i) => { r[i.dataset.k] = i.checked; });
   return r;
 }
+
+// ---------- 匯出／匯入隊伍：文字（給人看）＋ JSON（卡片與結晶資料一起附上，別人或模擬器 cli 不用再查維基）----------
+$("teamExport").onclick = async () => {
+  const t = team.read(), all = [...t.team, t.helper].filter(Boolean);
+  const out = { ...t, cards: Object.fromEntries(all.map((x) => [x.card, db.cards[x.card]])), crystals: Object.fromEntries(all.flatMap((x) => x.crystals || []).map((k) => [k, db.crystals[k]])) };
+  $("teamText").value = teamText(t, db) + "\n\n" + JSON.stringify(out);
+  $("teamIO").open = true;
+  try { await navigator.clipboard.writeText($("teamText").value); $("teamMsg").textContent = "已複製到剪貼簿。"; } catch { $("teamMsg").textContent = "請手動複製下面的內容。"; }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: "application/json" }));
+  a.download = "wiz-team.json"; a.click();
+};
+$("teamImport").onclick = async () => {
+  const s = $("teamText").value, i = s.indexOf("{"), j = s.lastIndexOf("}");
+  if (i < 0) { $("teamIO").open = true; $("teamMsg").textContent = "把匯出的內容貼進下面的框，再按一次「匯入隊伍」。"; return; }
+  try {
+    const t = JSON.parse(s.slice(i, j + 1));
+    for (const [id, c] of Object.entries(t.cards || {})) if (c) db.cards[id] ||= c;
+    for (const [k, c] of Object.entries(t.crystals || {})) if (c) db.crystals[k] ||= c;
+    await setTeam({ team: t.team || [], helper: t.helper });
+    $("start").value = "";
+    refreshHands();
+    $("teamMsg").textContent = "隊伍已匯入。";
+  } catch (e) { $("teamMsg").textContent = "匯入失敗：" + e.message; }
+};
 
 // ---------- 匯入原文的隊伍（資料庫沒有的卡會去維基搜尋）----------
 $("import").onclick = async () => {
