@@ -231,6 +231,8 @@ export function parseSS(info, { type = "" } = {}) {
   });
   take(c, /（並不會因使用特殊技能而重置次數）/, () => {});
   take(c, /，?消耗全部連鎖並依照消耗數再加重傷害（上限值：(\d+)連鎖(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.consumeAllChain = { cap: n(m[1]), max: n(m[2]) }; });
+  // 捕食大魔術：吃掉隊友全部充能，依吃掉的量線性加重（吃到 cap 點 → +max）；自己的充能發動時已歸零，所以「隊中隊友」與「全體隊友」結果相同
+  take(c, /[，；]?消耗隊伍中(?:全體)?隊友的全部回答正確數（可累積至特殊技能的所需答對數上限），並依照消耗數再加重傷害（上限值：(\d+)回答正確數(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.drainCharge = { cap: n(m[1]), max: n(m[2]) }; });
   // 一閃斬擊：攻擊的敵方數越多，連鎖數增加越多
   take(c, /，?(?:且)?攻擊的敵方數越多，連鎖數增加越多（每多1張卡片增加連鎖數：([\d、]+)）/, (m) => { fx.push({ type: "chainByTargets", list: m[1].split("、").map(n) }); });
   take(c, /，?再依照攻擊的敵方數增加或減少連鎖數（([^）]+)）/, (m) => { fx.push({ type: "chainByTargets", list: [...m[1].matchAll(/(\d+)張：(-?\d+)/g)].map((x) => n(x[2])) }); });

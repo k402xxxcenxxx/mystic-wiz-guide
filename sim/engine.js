@@ -515,6 +515,7 @@ function ssEffect(st, u, f, ctx, meta) {
       if (f.perAlive) pct += f.perAlive * st.party.filter((x) => !x.dead).length;                     // 犧牲魔術：精靈數×N
       for (const b of f.byCounter || []) pct += b.max * Math.min(1, (st.counters?.[b.counter] || 0) / b.cap); // 依任務累計數字（線性；推測）
       if (f.consumeAllChain) { pct += f.consumeAllChain.max * Math.min(1, st.chain / f.consumeAllChain.cap); st.chain = 0; }
+      if (f.drainCharge) { const got = st.party.filter((x) => x !== u && !x.dead).reduce((a, x) => { const c = x.charge; x.charge = 0; x.inL = false; return a + c; }, 0); pct += f.drainCharge.max * Math.min(1, got / f.drainCharge.cap); log(st, `　　吃掉隊友充能 ${got}`); }
       if (f.escalate) { u.escalate = (u.escalate ?? -1) + 1; pct *= f.escalate.mult ** Math.min(u.escalate, f.escalate.max); } // 激化：每用一次 ×N
       const leaveOne = f.leaveOneUnder && meta.totalBefore < f.leaveOneUnder;
       const attrs = (f.attrs || [f.attr]).map((a) => (a === "self" ? u.attrs[0] : a === "sub" ? u.attrs[1] : a)).filter(Boolean);

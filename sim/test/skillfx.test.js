@@ -213,3 +213,17 @@ test("最後一擊追加：隊友給予敵方最後一擊時又再提升 → atk
   runTurn(st, { ss: [{ pos: 1 }], answer: { color: "火" } });
   assert.equal(st.team.buffs[0].value, 120);
 });
+test("捕食大魔術：消耗隊友全部充能 → damage.drainCharge，引擎吃掉隊友充能並線性加重", () => {
+  const r = parseSS("無視技能反彈給予敵方單體火屬性傷害（效果值：100），消耗隊伍中隊友的全部回答正確數（可累積至特殊技能的所需答對數上限），並依照消耗數再加重傷害（上限值：40回答正確數9000）", { type: "捕食大魔術(單體)" });
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].drainCharge, { cap: 40, max: 9000 });
+  const hit = (mate) => {
+    const st = team([{ ss1: { name: "捕食", cd: 1, fx: r.fx } }, {}]);
+    st.party[1].charge = mate;
+    runTurn(st, { ss: [{ pos: 1 }], answer: null });
+    return [dealt(st), st.party[1].charge];
+  };
+  const [d0] = hit(0), [d1, left] = hit(20);
+  assert.equal(left, 0);
+  assert.ok(Math.abs(d1 / d0 - 46) < 0.01); // (100 + 9000×20/40) ÷ 100
+});
