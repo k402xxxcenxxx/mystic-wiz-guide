@@ -171,3 +171,14 @@ test("引擎：AS 句型變體——句中連鎖條件、擁有複屬性再提�
   const base = team([{ as1: { fx: parseAS("提升給予敵方單體的傷害（效果值：100）").fx } }, {}, {}]); base.chain = 0; runTurn(base, { ss: [], answer: { color: "火" } });
   assert.ok(Math.abs(dealt(p) / dealt(base) - 350 / 200) < 1e-9); // 3 隻單屬性 × 50
 });
+
+test("AS 複屬性加成：擁有複屬性／指定複屬性／回復更多", () => {
+  const a = parseAS("回復火、雷屬性全體隊友的HP（效果值：10），並提升攻擊力（效果值：30），擁有複屬性的精靈又再提升（效果值：50）");
+  assert.equal(a.status, "full");
+  assert.deepEqual(a.fx.find((f) => f.type === "asTeamBuff"), { type: "asTeamBuff", value: 30, subBonus: { any: true, value: 50 } });
+  const b = parseAS("回復火屬性隊友的HP（效果值：13），並提升攻擊力（效果值：30）；複屬性為光屬性時又再提升（效果值：30）");
+  assert.deepEqual(b.fx.find((f) => f.type === "asTeamBuff").subBonus, { attr: "光", except: false, value: 30 });
+  const c = parseAS("回復水屬性隊友的HP（效果值：9），複屬性為光屬性時回復更多（效果值：8）");
+  assert.equal(c.status, "full");
+  assert.deepEqual(c.fx[0].subBonus, { attrs: ["光"], except: false, value: 8 });
+});

@@ -344,7 +344,7 @@ export function parseAS(info) {
   });
   take(c, /對敵方(單體|全體)進行(\d+)次連續攻擊（效果值：(\d+)）/, (m) => { push({ type: "asDamage", target: T(m[1]), eff: n(m[3]), hits: n(m[2]) }); });
   take(c, R("提升(?:全屬性|(AT)屬性)?(?:全體)?隊友的攻擊力（效果值：(\\d+)）"), (m) => { push({ type: "asTeamBuff", value: n(m[2]), ...(m[1] ? { filter: { attrs: attrList(m[1]) } } : {}) }); });
-  take(c, /(?:^|，|。|；)\s*提升攻擊力（效果值：(\d+)）/, (m) => { push({ type: "asTeamBuff", value: n(m[1]) }); });
+  take(c, /(?:^|，|。|；)\s*並?提升攻擊力（效果值：(\d+)）/, (m) => { push({ type: "asTeamBuff", value: n(m[1]) }); });
   take(c, R("回復(?:全屬性|(AT)屬性)?(?:全體)?隊友的HP（效果值：(\\d+)）"), (m) => { push({ type: "asHeal", pct: n(m[2]), ...(m[1] ? { filter: { attrs: attrList(m[1]) } } : {}) }); });
   // 種族數攻擊要比一般的「提升給予敵方的傷害」先比對
   take(c, /依照(.+?)夥伴數[^（\[]*?提升給予敵方的傷害（效果[值値]：(\d+)）(?:，若為隊長時提升更多（效果值：(\d+)）)?/, (m) => {
@@ -450,8 +450,9 @@ export function parseAS(info) {
   // --- 加成的變體（接在前一個 AS 效果後面）---
   const lastAS = () => last(fx, ["asDamage", "asHeal", "asTeamBuff"]);
   const addExtra = (cond, eff, types = ["asDamage", "asHeal", "asTeamBuff"]) => { const d = last(fx, types); if (!d) return false; (d.extra ||= []).push({ cond, eff }); };
-  take(c, /，?擁有複屬性的精靈又再提升（效果值：(\d+)）/, (m) => { const b = last(fx, "asTeamBuff"); if (!b) return false; b.subBonus = { any: true, value: n(m[1]) }; });
+  take(c, /[；，]?擁有複屬性的精靈又再提升(?:攻擊力)?（效果值：(\d+)）/, (m) => { const b = last(fx, "asTeamBuff"); if (!b) return false; b.subBonus = { any: true, value: n(m[1]) }; });
   take(c, R("[；，]?複屬性為(AT)屬性(以外)?時又再提升（效果值：(\\d+)）"), (m) => { const b = last(fx, "asTeamBuff"); if (!b) return false; b.subBonus = { attrs: attrList(m[1]), except: !!m[2], value: n(m[3]) }; });
+  take(c, R("[；，]?複屬性為(AT)屬性(以外)?時回復更多（效果值：(\\d+)）"), (m) => { const h = last(fx, "asHeal"); if (!h) return false; h.subBonus = { attrs: attrList(m[1]), except: !!m[2], value: n(m[3]) }; });
   take(c, /，?隊伍中(單屬性|純屬性)的精靈越多(?:，則|則|，)?(?:再加重傷害|又再提升|提升越多攻擊力)（效果值：(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.perCount ||= []).push({ who: { anyPure: true }, eff: n(m[2]) }); });
   take(c, /，?隊伍中精靈持有的屬性越多則(?:再加重傷害|又再提升)（效果值：(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.perCount ||= []).push({ attrs: true, eff: n(m[1]) }); });
   take(c, /，?隊伍中的?([「＜][^」＞]+[」＞])精靈越多則(?:再加重傷害|又再提升)（效果值：(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.perCount ||= []).push({ who: parseWho(m[1]), eff: n(m[2]) }); });

@@ -566,7 +566,7 @@ function ssEffect(st, u, f, ctx, meta) {
     case "chargePerKill": break; // 由 useSS 結算
     case "heal": {
       const pct = (f.pct + extraSum(st, u, f.extra, "value")) * advFor(st, u).heal;
-      (f.self ? [u] : st.party.filter((x) => !x.dead && attrMatch(f.filter, x))).forEach((x) => healUnit(st, x, maxHp(st, x) * pct / 100));
+      (f.self ? [u] : st.party.filter((x) => !x.dead && attrMatch(f.filter, x))).forEach((x) => healUnit(st, x, maxHp(st, x) * (pct + (f.subBonus && subBonusOK(x, f.subBonus) ? f.subBonus.value * advFor(st, u).heal : 0)) / 100));
       log(st, `　　回復 ${pct.toFixed(0)}%`);
       break;
     }
@@ -720,7 +720,7 @@ function asEffect(st, u, f, ctx, target, mult) {
   switch (f.type) {
     case "asHeal": {
       const pct = (pick(f.pct, ctx) + extraSum(st, u, f.extra, "eff", ctx.colors)) * advFor(st, u).heal;
-      st.party.filter((x) => !x.dead && matches(st, f.filter, x) && attrMatch(f.filter, x)).forEach((x) => healUnit(st, x, maxHp(st, x) * pct / 100));
+      st.party.filter((x) => !x.dead && matches(st, f.filter, x) && attrMatch(f.filter, x)).forEach((x) => healUnit(st, x, maxHp(st, x) * (pct + (f.subBonus && subBonusOK(x, f.subBonus) ? f.subBonus.value * advFor(st, u).heal : 0)) / 100));
       log(st, `　　${u.name} 回復 ${pct.toFixed(1)}%`);
       break;
     }
