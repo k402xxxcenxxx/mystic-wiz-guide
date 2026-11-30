@@ -565,3 +565,43 @@ test("引擎：鐵壁‧極讓敵方攻擊 0 傷害；使一位隊友只充右�
   runTurn(s3, { ss: [{ pos: 1 }], answer: null });
   assert.ok(s3.party[0].charge >= 9 && s3.party[0].ssReuse.uses === 0); // 充能沒歸零，次數用掉
 });
+
+// ---- q5：隊伍組成加成（perCount / who / subBonus）----
+test("解析：隊伍組成加成的各種寫法", () => {
+  let r = parseAS("減輕10％全屬性傷害，隊伍中單屬性的精靈越多，提升越多攻擊力（效果值：15）（上限：5階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[1], { type: "asTeamBuff", value: 0, perCount: [{ who: { anyPure: true }, eff: 15 }] });
+  r = parseAS("3連鎖時減輕10%全屬性傷害，且隊伍中單屬性的精靈越多，雷屬性隊友提升越多攻擊力（效果值：20）（上限：5階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[1].filter, { attrs: ["雷"] }); assert.deepEqual(r.fx[1].cond, { chainAtLeast: 3 });
+  r = parseAS("提升火屬性隊友的攻擊力（效果值：130），隊伍中純屬性的精靈越多時再提升攻擊力（效果值：20）（上限：5階段）。減輕全體隊友的全屬性傷害（效果值：10）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].perCount, [{ who: { anyPure: true }, eff: 20 }]);
+  r = parseAS("提升給予敵方單體的傷害（效果值：100），隊伍中「主屬性：雷、複屬性：水」的精靈越多則再加重傷害（效果值：140）（上限：5階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].perCount, [{ who: { main: "雷", sub: "水" }, eff: 140 }]);
+  r = parseAS("回復全屬性隊友的HP（效果值：10）；提升全屬性隊友的攻擊力（效果值：100），擁有複屬性的精靈又再依照隊伍中的「主屬性：水、複屬性：光・闇」與「主屬性：光・闇、複屬性：水」的精靈愈多提升愈多（效果值：40）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx.find((f) => f.type === "asTeamBuff").perCount, [{ who: { or: [{ main: "水", sub: "光" }, { main: "水", sub: "闇" }, { main: "光", sub: "水" }, { main: "闇", sub: "水" }] }, eff: 40, forSub: true }]);
+  r = parseAS("提升雷屬性全體隊友的攻擊力（效果值：90），「純屬性：雷」時又再提升（效果值：180）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].subBonus, { pure: "雷", value: 180 });
+  r = parseAS("回復火、雷屬性隊友的HP（效果值：4），隊伍中精靈持有的屬性越多則回復更多（效果值：2）（上限：5階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].perCount, [{ attrs: true, eff: 2 }]);
+  r = parseAS("回復全體隊友的HP（效果值：10），隊伍中單屬性的精靈越多則回復更多（效果值：1）（上限：5階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].perCount, [{ who: { anyPure: true }, eff: 1 }]);
+  r = parseAS("提升全體隊友的攻擊力（效果值：30），隊伍中持有的屬性越多則又再提升（效果值：20）（上限：5階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].perCount, [{ attrs: true, eff: 20 }]);
+});
+test("引擎：AS 回復依單屬性精靈數加成", () => {
+  const heal = { as1: { fx: parseAS("回復全體隊友的HP（效果值：10），隊伍中單屬性的精靈越多則回復更多（效果值：1）（上限：5階段）").fx } };
+  const st = team([heal, { attr: ["火"] }, { attr: ["火", "水"] }]);
+  st.party.forEach((u) => { u.hp = 1000; });
+  runTurn(st, { ss: [], answer: { color: "火" } });
+  assert.ok(Math.abs(st.party[1].hp - (1000 + maxHp(st, st.party[1]) * 0.12)) < 1e-6); // 單屬性 2 隻 → 10+2
+});
+test("引擎：forSub 的 perCount 只給複屬性精靈、subBonus.pure 只給純屬性精靈", () => {
+  const run = (text, attr) => { const s = team([{ as1: { fx: parseAS(text).fx } }, { attr, ...asOnly }]); runTurn(s, { ss: [], answer: { color: "火" } }); return dealt(s); };
+  const t1 = "提升全體隊友的攻擊力（效果值：0），擁有複屬性的精靈又再依照隊伍中的「主屬性：火、複屬性：水」的精靈愈多提升愈多（效果值：100）";
+  const t0 = "提升全體隊友的攻擊力（效果值：0）"; // 對照：同一張卡不加成
+  assert.ok(Math.abs(run(t1, ["火", "水"]) / run(t0, ["火", "水"]) - 1.5) < 1e-9);
+  assert.equal(run(t1, ["火"]), run(t0, ["火"]));
+  const t2 = "提升全體隊友的攻擊力（效果值：0），「純屬性：火」時又再提升（效果值：100）";
+  assert.ok(Math.abs(run(t2, ["火"]) / run(t0, ["火"]) - 1.5) < 1e-9);
+  assert.equal(run(t2, ["火", "水"]), run(t0, ["火", "水"]));
+});

@@ -741,7 +741,7 @@ function asBuffFor(st, u) {
     if (b.owner && b.owner !== u) continue;
     if (b.units && !b.units.includes(u)) continue;
     if (!attrMatch(b.filter, u) || (b.filter?.attr && !u.attrs.includes(b.filter.attr)) || !whoMatch(u, b.who)) continue;
-    v += b.value + perCountSum(st, b.perCount);
+    v += b.value + perCountSum(st, b.perCount, u);
     for (const bc of b.byCounter || []) v += bc.max * Math.min(1, counterVal(st, bc) / bc.cap); // 任務累計（回復量）
     if (b.subBonus && subBonusOK(u, b.subBonus)) v += b.subBonus.value;
     if (b.raceBonus && b.raceBonus.races.includes(u.card.race)) v += b.raceBonus.eff;
@@ -751,14 +751,16 @@ function asBuffFor(st, u) {
 // 「擁有複屬性的精靈又再提升」／「複屬性為 X 屬性（以外）時」
 function subBonusOK(u, sb) {
   const sub = u.attrs[1];
+  if (sb.pure) return u.attrs.length === 1 && u.attrs[0] === sb.pure;
   if (sb.any) return !!sub;
   const list = sb.attrs || [sb.attr];
   return sb.except ? !!sub && !list.includes(sub) : list.includes(sub);
 }
 // 「隊伍中單屬性／純屬性／某組合的精靈越多」「持有的屬性越多」：每多一隻（種）加一次，上限 5 階段
-function perCountSum(st, list) {
+function perCountSum(st, list, u) {
   let v = 0;
   for (const p of list || []) {
+    if (p.forSub && u && u.attrs.length < 2) continue; // 「擁有複屬性的精靈」才吃
     const k = p.attrs ? attrCount(st) : st.party.filter((x) => !x.dead && (p.who?.anyPure ? x.attrs.length === 1 : whoMatch(x, p.who))).length;
     v += p.eff * Math.min(5, k);
   }
@@ -769,14 +771,14 @@ function asEffect(st, u, f, ctx, target, mult) {
   if (!condOK(st, u, f.cond, ctx.colors)) return;
   switch (f.type) {
     case "asHeal": {
-      const pct = (pick(f.pct, ctx) + extraSum(st, u, f.extra, "eff", ctx.colors)) * advFor(st, u).heal;
+      const pct = (pick(f.pct, ctx) + extraSum(st, u, f.extra, "eff", ctx.colors) + perCountSum(st, f.perCount, u)) * advFor(st, u).heal;
       st.party.filter((x) => !x.dead && matches(st, f.filter, x) && attrMatch(f.filter, x)).forEach((x) => healUnit(st, x, maxHp(st, x) * (pct + (f.subBonus && subBonusOK(x, f.subBonus) ? f.subBonus.value * advFor(st, u).heal : 0)) / 100));
       log(st, `　　${u.name} 回復 ${pct.toFixed(1)}%`);
       break;
     }
     case "asDamage": {
       let eff = pick(f.eff, ctx) + (f.lowHpBonus && u.hp / maxHp(st, u) <= (f.lowHpAt ?? 50) / 100 ? f.lowHpBonus : 0) + extraSum(st, u, f.extra, "eff", ctx.colors) + asBuffFor(st, u) + (ctx.extraEff || 0);
-      eff += perCountSum(st, f.perCount);
+      eff += perCountSum(st, f.perCount, u);
       if (f.raceBonus && f.raceBonus.races.includes(u.card.race)) eff += f.raceBonus.eff;
       if (f.perDead) eff += f.perDead * st.party.filter((x) => x.dead).length;            // 悲嘆的憤怒
       if (f.perRace) eff += (f.perRace.leaderEff && u.slot === 0 ? f.perRace.leaderEff : f.perRace.eff) * st.party.filter((x) => !x.dead && f.perRace.races.includes(x.card.race)).length; // 種族數攻擊

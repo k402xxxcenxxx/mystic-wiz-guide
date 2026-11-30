@@ -18,7 +18,8 @@ export const UNIFY_SCALE = [[1, 0.1], [2, 0.15], [3, 0.2], [4, 0.25], [5, 1]];
 
 // 「對象」：＜主屬性：水、複屬性：闇＞／「主屬性：火、複屬性：雷」或「主屬性：雷、複屬性：火」／「純屬性：光」／單水屬性
 export function parseWho(s) {
-  const combos = [...s.matchAll(/[＜「<]主屬性：(.)、複屬性：(不限|.)[＞」>]/g)].map((m) => ({ main: m[1], sub: m[2] === "不限" ? "any" : m[2] }));
+  // 「・」＝或：主屬性：光・闇／複屬性：光・闇 展開成多組
+  const combos = [...s.matchAll(/[＜「<]主屬性：([^、＞」>]+)、複屬性：([^＞」>]+)[＞」>]/g)].flatMap((m) => m[1].split("・").flatMap((a) => m[2].split("・").map((b) => ({ main: a, sub: b === "不限" ? "any" : b }))));
   if (combos.length) return combos.length === 1 ? combos[0] : { or: combos };
   let m;
   if ((m = s.match(/[「＜]純屬性：(.)[」＞]/)) || (m = s.match(/單(.)屬性/))) return { pure: m[1] };
@@ -533,9 +534,18 @@ export function parseAS(info) {
   take(c, /[；，]?擁有複屬性的精靈又再提升(?:攻擊力)?（效果值：(\d+)）/, (m) => { const b = last(fx, "asTeamBuff"); if (!b) return false; b.subBonus = { any: true, value: n(m[1]) }; });
   take(c, R("[；，]?複屬性為(AT)屬性(以外)?時又再提升（效果值：(\\d+)）"), (m) => { const b = last(fx, "asTeamBuff"); if (!b) return false; b.subBonus = { attrs: attrList(m[1]), except: !!m[2], value: n(m[3]) }; });
   take(c, R("[；，]?複屬性為(AT)屬性(以外)?時回復更多（效果值：(\\d+)）"), (m) => { const h = last(fx, "asHeal"); if (!h) return false; h.subBonus = { attrs: attrList(m[1]), except: !!m[2], value: n(m[3]) }; });
-  take(c, /，?隊伍中(單屬性|純屬性)的精靈越多(?:，則|則|，)?(?:再加重傷害|又再提升|提升越多攻擊力)（效果值：(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.perCount ||= []).push({ who: { anyPure: true }, eff: n(m[2]) }); });
-  take(c, /，?隊伍中精靈持有的屬性越多則(?:再加重傷害|又再提升)（效果值：(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.perCount ||= []).push({ attrs: true, eff: n(m[1]) }); });
-  take(c, /，?隊伍中的?([「＜][^」＞]+[」＞])精靈越多則(?:再加重傷害|又再提升)（效果值：(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.perCount ||= []).push({ who: parseWho(m[1]), eff: n(m[2]) }); });
+  // 「單屬性越多，（雷屬性隊友）提升越多攻擊力」＝攻擊力加成：接到前面的傷害／攻擊提升；前面沒有就自成一個 0 基礎的攻擊提升（對象：指定屬性，否則沿用前面回復的對象）
+  take(c, R("，?隊伍中(單屬性|純屬性)的精靈越多，(?:(AT)屬性隊友)?提升越多攻擊力（效果值：(\\d+)）"), (m) => {
+    const pc = { who: { anyPure: true }, eff: n(m[3]) }, d = last(fx, ["asDamage", "asTeamBuff"]);
+    if (d) (d.perCount ||= []).push(pc);
+    else { const h = last(fx, "asHeal"), pv = fx.at(-1); push({ type: "asTeamBuff", value: 0, ...(!c.cur && pv?.cond ? { cond: pv.cond } : {}), ...(m[2] ? { filter: { attrs: attrList(m[2]) } } : h?.filter ? { filter: h.filter } : {}), perCount: [pc] }); }
+  });
+  take(c, /，?隊伍中(單屬性|純屬性)的精靈越多(?:，則|則|，|時)?(?:再加重傷害|又再提升|再提升攻擊力|回復更多)（效果值：(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.perCount ||= []).push({ who: { anyPure: true }, eff: n(m[2]) }); });
+  take(c, /，?隊伍中(?:精靈)?持有的屬性越多則(?:再加重傷害|又再提升|回復更多)（效果值：(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.perCount ||= []).push({ attrs: true, eff: n(m[1]) }); });
+  take(c, /，?隊伍中的?((?:[「＜][^」＞]+[」＞]與?)+)的?精靈越多則(?:再加重傷害|又再提升)（效果值：(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.perCount ||= []).push({ who: parseWho(m[1]), eff: n(m[2]) }); });
+  // 擁有複屬性的精靈（才吃）：依照隊伍中「A」與「B」的精靈愈多提升愈多
+  take(c, /[；，]?擁有複屬性的精靈又再依照隊伍中的((?:[「＜][^」＞]+[」＞]與?)+)的?精靈[愈越]多提升[愈越]多（效果值：(\d+)）/, (m) => { const b = last(fx, "asTeamBuff"); if (!b) return false; (b.perCount ||= []).push({ who: parseWho(m[1]), eff: n(m[2]), forSub: true }); });
+  take(c, /，?「純屬性：(.)」時又再提升（效果值：(\d+)）/, (m) => { const b = last(fx, "asTeamBuff"); if (!b) return false; b.subBonus = { pure: m[1], value: n(m[2]) }; });
   take(c, /，?(?:問題類型的顏色增加時|依照問題類型的顏色數量)(?:再|又再|又)?(?:加重傷害|提升|回復更多)（效果值：(\d+)、(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.extra ||= []).push({ cond: { colorsAtLeast: 2 }, eff: n(m[1]) }, { cond: { colorsAtLeast: 3 }, eff: n(m[2]) - n(m[1]) }); });
   take(c, /，?擁有(\d)種顏色時(?:又再提升|追加回復)（效果值：(\d+)）/, (m) => addExtra({ colorsAtLeast: n(m[1]) }, n(m[2])));
   // 顏色數決定連擊數：連續攻擊3次（效果值：100），問題類型擁有2種以上的顏色時則連續攻擊5次，並提升連擊傷害（效果值：1500）
