@@ -308,3 +308,132 @@ test("敵方防禦類行動：文字格式互逆、維基招式對應", () => {
   assert.deepEqual(sk("能力數值重置"), { type: "statReset" });
   assert.deepEqual(sk("復甦", ["50"]), { type: "resurrect", pct: 50 });
 });
+
+// ---------- 敵技 e1：我方狀態類（強制前進、死亡秒針、時間跳躍、回復反轉、封印三種、毒、反轉屬性、重新開始、恐慌吶喊、恐怖、詛咒、法則反轉）----------
+const e1Unit = (id, attr, extra = {}) => ({ id, name: "甲乙"[id - 1], short: "甲乙"[id - 1], attr, race: "戰士", base: { hp: 10000, atk: 1000 }, potentials: [], as1: { fx: [{ type: "asDamage", target: "single", eff: 100 }] }, ss1: { name: "s", cd: 5, fx: [] }, ...extra });
+// 甲＝火光雙屬性，乙＝水單色；敵人：preemptive（開場先制）／cycle（每回合一組，答題後行動）
+function e1St(enemy, units = [e1Unit(1, ["火", "光"]), e1Unit(2, ["水"])], pos = ["中"]) {
+  const db = { cards: Object.fromEntries(units.map((c) => [c.id, c])), crystals: {} };
+  const st = buildParty({ team: units.map((c) => ({ card: c.id, pots: 0 })) }, db);
+  startBattle(st, { name: "t", enemies: pos.map((p) => ({ pos: p, attr: "雷", hp: 1e9, cycle: [[]], ...enemy })) }, 1);
+  return st;
+}
+const e1Turn = (st, t = {}) => runTurn(st, { ss: [], answer: { color: "火" }, ...t });
+const maxHpOf = (st, i) => st.party[i].cardHp;
+
+test("敵技：封印／特殊技能封印／答題技能封印 三種各自封對東西", () => {
+  const sealed = (what) => { const st = e1St({ cycle: [[{ type: "seal", ...(what ? { what } : {}), turns: 1 }]] }); e1Turn(st); st.party[0].charge = 9; const hp0 = st.enemies[0].hp; e1Turn(st, { ss: [{ pos: 1 }] }); return { ssUsed: st.party[0].charge <= 1, asHit: st.enemies[0].hp < hp0 }; }; // 放過 SS＝充能歸零（再加答對的 1）
+  assert.deepEqual(sealed("ss"), { ssUsed: false, asHit: true });
+  assert.deepEqual(sealed("as"), { ssUsed: true, asHit: false });
+  assert.deepEqual(sealed(), { ssUsed: false, asHit: false });
+});
+
+test("敵技：毒有回合數，到期自動解除", () => {
+  const st = e1St({ preemptive: [{ type: "allyPoison", value: 100, turns: 2 }] });
+  const hp0 = st.party[1].hp;
+  e1Turn(st); e1Turn(st); e1Turn(st);
+  assert.equal(hp0 - st.party[1].hp, 200); assert.equal(st.party[1].poison, 0);
+});
+
+test("敵技：強制前進（效果回合 −N、SS 充能 +N、死亡秒針倒數）與死亡秒針", () => {
+  const st = e1St({ preemptive: [{ type: "seal", turns: 3 }, { type: "deathClock", turns: 3, targets: 1 }, { type: "forceAdvance", turns: 2 }] });
+  assert.equal(st.party[0].sealed, 2); assert.equal(st.party[0].charge, 2); assert.equal(st.party[0].doom, 1);
+  e1Turn(st); // 死亡秒針剩 1 → 這回合結束倒下
+  assert.equal(st.party[0].dead, true); assert.equal(st.party[1].dead, false);
+  const st2 = e1St({ preemptive: [{ type: "deathClock", turns: 2, targets: 1 }, { type: "forceAdvance", turns: 2 }] });
+  assert.equal(st2.party[0].dead, true); // 強制前進讓死亡秒針立刻到
+});
+
+test("敵技：時間跳躍推進敵人（毒 5 回合 → 跳 2 加回合經過 → 剩 2）與隊友效果", () => {
+  const st = e1St({ cycle: [[{ type: "timeJump", turns: 2, targets: ["enemy", "ally"] }]] });
+  st.enemies[0].poison = 1; st.enemies[0].poisonTurns = 5; st.party[1].poison = 1; st.party[1].poisonTurns = 5;
+  e1Turn(st);
+  assert.equal(st.enemies[0].poisonTurns, 2); assert.equal(st.party[1].poisonTurns, 2);
+  const st2 = e1St({ cycle: [[{ type: "timeJump", turns: 2, targets: ["enemy"] }]] }); // 只推敵人：隊友的毒只經過 1 回合
+  st2.party[1].poison = 1; st2.party[1].poisonTurns = 5; e1Turn(st2);
+  assert.equal(st2.party[1].poisonTurns, 4);
+});
+
+test("敵技：回復反轉把回復變傷害，複屬性光／闇不受影響，發動的敵人倒下就停", () => {
+  const st = e1St({ preemptive: [{ type: "healReverse" }] });
+  st.team.regen = { pct: 10, turns: 9 };
+  st.party[0].hp = 5000; st.party[1].hp = 5000;
+  e1Turn(st);
+  assert.ok(st.party[0].hp > 5000); assert.ok(st.party[1].hp < 5000);
+  st.enemies[0].dead = true; const hp = st.party[1].hp;
+  st.enemies.push({ ...st.enemies[0], dead: false, pos: "左", hp: 1e9 }); e1Turn(st);
+  assert.ok(st.party[1].hp > hp);
+});
+
+test("敵技：恐怖依屬性封 SS／AS，直到敵人倒下", () => {
+  const st = e1St({ preemptive: [{ type: "fear", attrs: ["水"], seal: "ss" }, { type: "fear", attrs: ["火"], seal: "as" }, { type: "fear", attrs: ["雷"], seal: "ss", hpBelow: 1 }] });
+  st.party.forEach((u) => { u.charge = 9; });
+  const hp0 = st.enemies[0].hp;
+  e1Turn(st, { ss: [{ pos: 1 }, { pos: 2 }] });
+  assert.equal(st.party[1].charge, 5); // 乙 SS 被封：沒放成（充能維持滿）
+  assert.ok(st.party[0].charge <= 1); // 甲 SS 沒被封：放了
+  assert.equal(st.enemies[0].hp, hp0); // 答題色火：甲 AS 被封
+  st.enemies[0].dead = true; assert.equal(st.party[1].fearSS.dead, true);
+});
+
+test("敵技：反轉屬性互換主複屬性，單色不受影響，到期還原", () => {
+  const st = e1St({ preemptive: [{ type: "swapAttr", turns: 2 }] });
+  assert.deepEqual(st.party[0].attrs, ["光", "火"]); assert.deepEqual(st.party[1].attrs, ["水"]);
+  e1Turn(st); assert.deepEqual(st.party[0].attrs, ["光", "火"]);
+  e1Turn(st); e1Turn(st); assert.deepEqual(st.party[0].attrs, ["火", "光"]);
+});
+
+test("敵技：重新開始＝復活、HP 全滿、效果清除、充能回開場，連鎖不變", () => {
+  const st = e1St({ cycle: [[{ type: "restart" }]] });
+  st.party[1].dead = true; st.party[0].poison = 50; st.party[0].statUp = { hp: 9, atk: 9 }; st.party[0].hp = 1; st.party[0].charge = 3;
+  e1Turn(st);
+  assert.equal(st.party[1].dead, false); assert.equal(st.party[1].hp, maxHpOf(st, 1));
+  assert.equal(st.party[0].poison, 0); assert.deepEqual(st.party[0].statUp, { hp: 0, atk: 0 }); assert.equal(st.party[0].hp, maxHpOf(st, 0)); assert.equal(st.party[0].charge, 1); // 開場 0＋回合結束答對 +1
+  assert.equal(st.chain, 1);
+});
+
+test("敵技：恐慌吶喊不能放 SS，答題攻擊目標輪流", () => {
+  const st = e1St({ cycle: [[{ type: "panicShout" }]] }, undefined, ["左", "右"]);
+  e1Turn(st);
+  st.party[0].charge = 9; const [l, r] = st.enemies.map((e) => e.hp);
+  e1Turn(st, { ss: [{ pos: 1 }] });
+  assert.ok(st.warnings.some((w) => /恐慌吶喊中/.test(w)));
+  assert.ok(st.enemies[0].hp < l && st.enemies[1].hp === r);
+  const l2 = st.enemies[0].hp; e1Turn(st);
+  assert.ok(st.enemies[1].hp < r && st.enemies[0].hp === l2);
+});
+
+test("敵技：詛咒【能力數值】只降能力值，詛咒【解除效果】只解除效果", () => {
+  const run = (mode) => { const st = e1St({ cycle: [[{ type: "curse", mode, statDown: 300 }]] }); st.party[0].statUp = { hp: 500, atk: 500 }; e1Turn(st); return st.party[0]; };
+  const s = run("stat"), d = run("dispel"), both = run(undefined);
+  assert.equal(s.curse, 300); assert.equal(s.statUp.atk, 500);
+  assert.equal(d.curse, 0); assert.equal(d.statUp.atk, 0);
+  assert.equal(both.curse, 300); assert.equal(both.statUp.atk, 0);
+});
+
+test("敵技：法則反轉【能力數值】讓提升變下降、【連鎖】讓連鎖增減逆轉", () => {
+  const ss = { ss1: { name: "強化", cd: 1, fx: [{ type: "statUp", atk: 100, hp: 100 }] } };
+  const st = e1St({ cycle: [[{ type: "lawReverse", what: "stat" }]] }, [e1Unit(1, ["火"], ss)]);
+  e1Turn(st); st.party[0].charge = 9; e1Turn(st, { ss: [{ pos: 1 }] });
+  assert.equal(st.party[0].statUp.atk, -100);
+  const st2 = e1St({ cycle: [[{ type: "lawReverse", what: "chain" }]] });
+  e1Turn(st2); assert.equal(st2.chain, 1); e1Turn(st2); assert.equal(st2.chain, 0); // 答對 +1 變 −1
+});
+
+test("敵技：e1 行動的編輯器文字互逆，維基招式名對得上", async () => {
+  for (const line of ["中毒 1000 回合3", "特殊技能封印 回合2", "答題技能封印 回合3 對象2", "封印 回合1", "強制前進 2", "死亡秒針 回合3 對象2", "時間跳躍 2", "時間跳躍 3 敵人 領域", "回復反轉", "恐怖 火水 特殊 HP以下5000", "恐怖 答題 HP以上100", "反轉屬性 回合3", "重新開始", "恐慌吶喊 回合2", "法則反轉 能力數值 回合2", "法則反轉 連鎖", "詛咒 能力數值 500", "詛咒 解除效果", "詛咒 500"]) assert.equal(fmtTurn(parseTurn(line)), line);
+  const { skillToAction, templates } = await import("../stagewiki.js");
+  const sk = (s) => skillToAction(templates(s).list[0]);
+  assert.deepEqual(sk("{{Monster/Skill|答題技能封印|target=5|buff_round=3}}"), { type: "seal", what: "as", turns: 3 });
+  assert.deepEqual(sk("{{Monster/Skill|技能封印|target=5|buff_round=2}}"), { type: "seal", what: "ss", turns: 2 });
+  assert.deepEqual(sk("{{Monster/Skill|封印|target=5|buff_round=2}}"), { type: "seal", turns: 2 });
+  assert.deepEqual(sk("{{Monster/Skill|死亡秒針|target=5|buff_round=3}}"), { type: "deathClock", turns: 3 });
+  assert.deepEqual(sk("{{Monster/Skill|強制進行|2}}"), { type: "forceAdvance", turns: 2 });
+  assert.deepEqual(sk("{{Monster/Skill|時間跳躍|2}}"), { type: "timeJump", turns: 2 });
+  assert.deepEqual(sk("{{Monster/Skill|詛咒【解除效果】}}"), { type: "curse", mode: "dispel" });
+  assert.deepEqual(sk("{{Monster/Skill|詛咒【能力數值】|800}}"), { type: "curse", mode: "stat", statDown: 800 });
+  assert.deepEqual(sk("{{Monster/Skill|法則反轉【連鎖】|buff_round=2}}"), { type: "lawReverse", what: "chain", turns: 2 });
+  assert.deepEqual(sk("{{Monster/Skill|反轉法則【數值】|buff_round=2}}"), { type: "lawReverse", what: "stat", turns: 2 });
+  assert.deepEqual(["回復翻轉", "反轉屬性", "重新開始", "恐慌吶喊"].map((n) => sk(`{{Monster/Skill|${n}}}`).type), ["healReverse", "swapAttr", "restart", "panicShout"]);
+  assert.deepEqual(sk("{{Monster/Skill|恐怖|火|答題技能封印}}"), { type: "fear", seal: "as", attrs: ["火"] });
+});
