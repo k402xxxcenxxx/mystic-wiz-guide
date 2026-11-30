@@ -275,6 +275,7 @@ export function condOK(st, u, cond, colors = 1) {
   if (cond.hpAbove != null && hpPct < cond.hpAbove) return false;
   if (cond.cursed && !(u.curse > 0)) return false;
   if (cond.leader && u.slot !== 0) return false;
+  if (cond.poisoned && !(u.poison > 0)) return false; // 「自身處於中毒狀態時」
   if (cond.colorsAtLeast != null && colors < cond.colorsAtLeast) return false;
   if (cond.colorsTotalAtLeast != null && (st.counters?.colorsTotal || 0) < cond.colorsTotalAtLeast) return false; // 任務中回答過的顏色累計（每題最多算 5）
   if (cond.hitsTakenAtLeast != null && (st.hitsTaken || 0) < cond.hitsTakenAtLeast) return false;

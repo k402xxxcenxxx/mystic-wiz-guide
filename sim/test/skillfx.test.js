@@ -1327,3 +1327,52 @@ test("AS 解析＋引擎：任務中回答的問題類型的顏色數量（累�
   assert.ok(Math.abs(d[1] / k(1) / (d[0] / k(0)) - 1200 / 700) < 1e-6); // (100＋100＋累計加成) 的比例
   assert.ok(Math.abs(d[2] / k(2) / (d[1] / k(1)) - 1) < 1e-6); // 之後都到頂
 });
+
+// ---- s4：AS 傷害類型（連擊／攻擊／連鎖攻擊／分散攻擊／顏色數攻擊／賭博攻擊／精神抖擻攻擊）舊式括號與條件加成 ----
+test("解析 s4：[A%,B%] 括號寫法（HP、顏色、吸收、連鎖）", () => {
+  let r = parseAS("連續答對3題可提升給予敵方的傷害，剩餘HP在80%以上時再加重傷害[200%,300%]");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0], { type: "asDamage", target: "single", eff: 100, extra: [{ cond: { hpAbove: 80 }, eff: 100 }], cond: { chainAtLeast: 3 } });
+  r = parseAS("5連鎖時可連續攻擊敵方單體3次，剩餘HP在50%以下時可連續攻擊5次且再加重傷害[共300%,500%]");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].hitsIf, { cond: { hpBelow: 50 }, hits: 5 }); assert.equal(r.fx[0].eff, 200);
+  r = parseAS("6連鎖時可連續攻擊敵方單體3次，問題類型的顏色增加時再加重傷害[共250%,350%,500%]");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].extra, [{ cond: { colorsAtLeast: 2 }, eff: 100 }, { cond: { colorsAtLeast: 3 }, eff: 150 }]);
+  r = parseAS("3連鎖時可提升給予敵方的傷害，並吸收敵人的HP，7連鎖時再加重傷害[300%,450%,5%]");
+  assert.equal(r.status, "full"); assert.equal(r.fx[0].lifesteal, 5); assert.deepEqual(r.fx[0].extra, [{ cond: { chainAtLeast: 7 }, eff: 150 }]);
+  r = parseAS("3連鎖時可提升給予敵方的傷害，7連鎖時又再提升[200%,300%]");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].eff, { byChain: [[0, 0], [3, 100], [7, 200]] });
+});
+test("解析 s4：分散攻擊、賭博、形容詞、連續答對＋顏色數", () => {
+  let r = parseAS("發動分散攻擊以給予敵方全體大量傷害[150%平均分散]");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0], { type: "asDamage", target: "spread", eff: 50 });
+  r = parseAS("依照連鎖數對敵方全體發動分散攻擊（效果值：400，10ch以上：1000，20ch以上：1600）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].eff, { byChain: [[0, 400], [10, 1000], [20, 1600]] });
+  r = parseAS("憑運氣提升給予敵方的傷害[100~250%]");
+  assert.equal(r.status, "full"); assert.equal(r.fx[0].eff, 75);
+  r = parseAS("15連鎖且問題類型擁有2種顏色或3種顏色時，可憑運氣提升給予敵方的傷害（效果值：-100～2000、-100～3000）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].eff, { byColors: [[2, 950], [3, 1450]] });
+  r = parseAS("大幅提升給予敵方單體的傷害[120%]");
+  assert.equal(r.status, "full"); assert.equal(r.fx[0].eff, 20);
+  r = parseAS("連續答對3題且問題類型擁有2種顏色，可提升給予敵方的傷害；擁有3種顏色時又再提升[100%,400%,550%]");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].eff, { byColors: [[1, 0], [2, 300], [3, 450]] });
+  r = parseAS("HP全滿時，可提升給予敵方的傷害[300%]");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].cond, { hpAbove: 100 });
+});
+test("解析 s4：條件加成（連鎖追加段、隊長、中毒、HP、回答快上限、顏色總數）", () => {
+  let r = parseAS("提升給予敵方單體的傷害（效果值：250，若為隊長時：1000）。依照連鎖數提升給予敵方的傷害（15ch以上：1150，30ch以上：2300）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].extra, [{ cond: { leader: true }, eff: 750 }, { cond: { chainAtLeast: 15 }, eff: 1150 }, { cond: { chainAtLeast: 30 }, eff: 1150 }]);
+  r = parseAS("對敵方全體發動分散攻擊（效果值：150），自身處於中毒狀態時再加重傷害（效果值：500）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].extra, [{ cond: { poisoned: true }, eff: 500 }]);
+  r = parseAS("10連鎖時可連續攻擊敵方單體3次（效果值：100），HP20%以下時再加重傷害（效果值：900）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].extra, [{ cond: { hpBelow: 20 }, eff: 900 }]);
+  r = parseAS("連續攻擊敵方單體4次（效果值：100），若回答快則再提升連擊傷害（效果值：70）（上限：4階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].extra, [{ cond: { fastAnswer: true }, eff: 280 }]);
+  r = parseAS("連續攻擊敵方單體5次（效果值：100），15連鎖時再加重傷害並改為連續攻擊10次（效果值：900）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].hits, { byChain: [[0, 5], [15, 10]] });
+  r = parseAS("依照回答的問題類型的顏色總數量連續攻擊敵方單體4次（效果值：100，7種顏色以上：1000，15種顏色以上：1750）。減輕全體隊友的全屬性傷害（效果值：10、處於詛咒或複屬性封印狀態時：15）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.find((f) => f.hits).extra, [{ cond: { colorsTotalAtLeast: 7 }, eff: 900 }, { cond: { colorsTotalAtLeast: 15 }, eff: 750 }]);
+});
+test("引擎 s4：中毒條件（poisoned）只在自己中毒時加成", () => {
+  const r = parseAS("對敵方全體發動分散攻擊（效果值：100），自身處於中毒狀態時再加重傷害（效果值：500）");
+  const base = (poison) => { const s = team([{ as1: { fx: r.fx } }]); s.party[0].poison = poison; runTurn(s, { ss: [], answer: { color: "火" } }); return dealt(s); };
+  assert.ok(Math.abs(base(5) / base(0) - 700 / 200) < 1e-6);
+});
