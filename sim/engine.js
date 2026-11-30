@@ -13,6 +13,8 @@ export const DEFAULT_RULES = {
   crystalReleaseSlot: "first",  // 結晶彈解放每人第 1 個可解放的結晶
   centerFirst: true,            // 全體攻擊先結算中間那隻（由偷竊 ×0.75 推得）
   assumeFastAnswer: true,
+  critMult: 1.5,                // 爆擊傷害倍率。shortcut: 維基與 MECHANICS 都沒寫倍率，暫用 1.5；有實測再改
+  critPanel2: 20, critPanelAll: 40, // 自然複色題 20%、全色題 40% 爆擊（玩家提供）。shortcut: 3～5 色沒給數字，先按 20%
   lCheckInSS: false,
   lAfterAS: true,               // 答題時「進 L」在 AS 之前（5-2：純粹夢魔這題就用 AS2 的阻隔），但神雷在 AS 之後才打（5-1：中間 222 萬時神雷先打會在回血前殺掉，實戰全員存活）            // SS 階段充滿 SS2 時不會立刻進 L（5-1 實戰中間的血量推得）；要到答題／回合開始才判定       // 「若回答快／2 秒內回答則加重」：假設每題都答得快
 };
@@ -432,6 +434,7 @@ function checkL(st, when, defer = false) {
 // 同一題一起進 L 的神雷全部打完才判定怒（5-1 第 2 戰實測：兩發神雷收掉上二，右上的詛咒沒發動）
 function flushL(st, when) { const q = st.pendingL || []; st.pendingL = []; for (const u of q) if (!u.dead) onLEnter(st, u, when, true); if (q.length) afterDamage(st, when); }
 function onLEnter(st, u, when, batch = false) {
+  for (const c of u.crystals.filter((x) => x.active)) for (const f of c.fx) if (f.type === "lCrit") { (st.team.buffs ||= []).push({ value: 0, crit: f.p, turns: f.turns, owner: u }); log(st, `　　${u.name} 進 L：爆擊率 ${f.p}%（${f.turns} 回合）`); }
   {
     {
       for (const p of u.card.lPotentials) for (const f of p.fx) if (f.type === "onLEnter") {
@@ -618,7 +621,7 @@ function ssEffect(st, u, f, ctx, meta) {
     case "chargeNeighbors": [st.party[u.slot - 1], st.party[u.slot + 1]].filter(Boolean).forEach((x) => addCharge(st, x, f.value)); break;
     case "atkBuff": {
       const v = (f.value + extraSum(st, u, f.extra, "value")) * scaleOf(st, f);
-      (st.team.buffs ||= []).push({ units: f.to ? drainUnits(st, u, f.to) : null, value: v, turns: f.turns, filter: f.filter, who: f.who, owner: f.self ? u : null, subBonus: f.subBonus, drain: f.drain, perKill: f.perKill, perHit: f.perHit, byCounter: f.byCounter });
+      (st.team.buffs ||= []).push({ units: f.to ? drainUnits(st, u, f.to) : null, value: v, turns: f.turns, filter: f.filter, who: f.who, owner: f.self ? u : null, subBonus: f.subBonus, crit: f.crit, drain: f.drain, perKill: f.perKill, perHit: f.perHit, byCounter: f.byCounter });
       log(st, `　　攻擊提升 +${fmt(v)}（${f.turns} 回合）`);
       break;
     }
@@ -757,6 +760,16 @@ function asBuffFor(st, u) {
   }
   return v;
 }
+// 爆擊機率（%）：盤面（複色／全色）＋強化附帶的爆擊率，相加、上限 100；答題攻擊用期望值 ×(1＋p×(倍率−1))
+function critOf(st, u, colors) {
+  let p = colors >= 6 ? st.rules.critPanelAll : colors >= 2 ? st.rules.critPanel2 : 0;
+  for (const b of [...(st.team.buffs || []), ...(st.team.asTeamBuff || [])]) {
+    if (!b.crit || (b.owner && b.owner !== u) || (b.units && !b.units.includes(u)) || !attrMatch(b.filter, u) || !whoMatch(u, b.who)) continue;
+    p += b.crit;
+  }
+  for (const x of [...openPots(u.card, u.spec), ...u.crystals.filter((c) => c.active)]) for (const f of x.fx) if (f.type === "selfCrit") p += f.value;
+  return Math.min(100, p);
+}
 // 「擁有複屬性的精靈又再提升」／「複屬性為 X 屬性（以外）時」
 function subBonusOK(u, sb) {
   const sub = u.attrs[1];
@@ -800,10 +813,13 @@ function asEffect(st, u, f, ctx, target, mult) {
       let tot = 0;
       for (const e of targets) {
         const sp = (f.special && f.special.attrs.includes(e.attr) ? f.special.eff : 0) + (f.raceSpecial && f.raceSpecial.races.includes(e.race) ? f.raceSpecial.eff : 0);
-        const raw = atkOf(st, u) * (100 + eff + sp) / 100 * (1 + (st.chain + (st.team.chainTemp || 0)) / 100) * advFor(st, u).dealt * u.dmgMult * selfMult * mult / split;
+        const cp = critOf(st, u, ctx.colors);
+        const raw = (1 + cp / 100 * (st.rules.critMult - 1)) * atkOf(st, u) * (100 + eff + sp) / 100 * (1 + (st.chain + (st.team.chainTemp || 0)) / 100) * advFor(st, u).dealt * u.dmgMult * selfMult * mult / split;
         // AS 連擊：每一下都是完整效果值（沿用 5-1 校驗過的算法）；SS 多重魔術才是平分
         for (let i = 0; i < hits; i++) { const d = hitEnemy(st, e, raw, u.attrs[0], "as", { pierceBarrier: f.pierceBarrier, phase: "answer" }); tot += d; if (d > 0) count(st, "asHits", 1); for (const t of [1e5, 1.5e5, 2e5, 2.5e5]) if (d >= t) count(st, "big" + t, 1); }
       }
+      const cpl = critOf(st, u, ctx.colors);
+      if (targets.length && cpl) log(st, `　　${u.name} 爆擊率 ${cpl}%（期望值 ×${(1 + cpl / 100 * (st.rules.critMult - 1)).toFixed(3)}）`);
       if (f.lifesteal && tot > 0) u.hp = Math.min(maxHp(st, u), u.hp + tot * f.lifesteal / 100); // 吸收（假設依造成的傷害回復）
       log(st, `　　${u.name} AS ${fmt(tot)}（未校驗）${f.lifesteal ? `，吸收 ${f.lifesteal}%` : ""}`);
       break;

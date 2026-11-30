@@ -49,3 +49,11 @@ test("傳奇型態條件", () => {
   assert.deepEqual(parseLCondition("達成「連鎖數達20次以上」"), { type: "chain", n: 20 });
   assert.deepEqual(parseLCondition("達成「正確答題2次、正確回答2色以上的問題類型1次」任何一個"), { any: [{ type: "answers", n: 2 }, { type: "colorsAnswered", n: 2 }] });
 });
+
+test("爆擊類潛能：命運之刃 20%、進 L 必定／機率爆擊", () => {
+  assert.deepEqual(parsePotential("命運之刃【冥冥中的致命一擊】：有20％的機率發動爆擊（提升爆擊機率的效果可重複）").fx, [{ type: "selfCrit", value: 20 }]);
+  assert.deepEqual(parsePotential("冰劍結晶【夕水】：傳奇型態時必定爆擊5回合（僅自己）").fx, [{ type: "lCrit", p: 100, turns: 5 }]);
+  const r = parsePotential("困獸結晶【籠中鳥】：傳奇型態時僅自己有80%的機率發動爆擊1回合");
+  assert.deepEqual(r.fx, [{ type: "lCrit", p: 80, turns: 1 }]); assert.equal(r.applied, true);
+  assert.equal(parsePotential("聖劍：傳奇型態時僅自己有極低機率發動爆擊5回合").applied, false);
+});
