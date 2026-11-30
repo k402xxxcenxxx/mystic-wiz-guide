@@ -490,3 +490,31 @@ test("盤面：notation 答轉換題／答SP題＝converted；不寫顏色就不
   assert.equal(parseTurn("答SP題").answer.converted, true);
   assert.equal(parseTurn("1PSS→答題").answer.color, undefined);
 });
+
+test("解析：任務累積回復量／解答給予傷害／追加傷害量／計量表", () => {
+  const h = parseSS("提升全體隊友的攻擊力10回合（效果值：350），任務中的累積回復量越多則又再提升（上限值：25萬回復1650）");
+  assert.equal(h.status, "full");
+  assert.deepEqual(h.fx[0].byCounter, [{ counter: "healed", cap: 250000, max: 1650 }]);
+  const p = parseSS("提升全體隊友的攻擊力50回合（效果值：50），於任務中解答給予傷害時又再提升（效果值：10；上限值：1800）");
+  assert.equal(p.status, "full");
+  assert.deepEqual(p.fx[0].perHit, { value: 10, cap: 1800 });
+  const x = parseSS("給予敵方全體雷屬性傷害（效果值：100），並依照任務中的解答所給予的累積追加傷害量，再加重傷害（上限值：60萬追加傷害，即為7000）");
+  assert.deepEqual(x.fx[0].byCounter, [{ counter: "extraDmg", cap: 600000, max: 7000 }]);
+  const m = parseSS("無視技能反彈給予敵方單體水、雷屬性傷害（效果值：100），並依照任務中的解答隊友給予敵方最後一擊的次數（每達一次計量表：6），或一次給予25萬以上傷害的次數（每達一次計量表：3），再加重傷害（上限值：計量表100時11000）");
+  assert.equal(m.status, "full");
+  assert.deepEqual(m.fx[0].byCounter, [{ counter: "meter", cap: 100, max: 11000, parts: [{ counter: "asKills", per: 6 }, { counter: "big250000", per: 3 }] }]);
+});
+test("引擎：解答給予傷害時強化攻擊逐題 +N；計量表加重傷害", () => {
+  const st = team([{ ...asOnly, ss1: { name: "強化", cd: 1, fx: parseSS("提升全體隊友的攻擊力50回合（效果值：50），於任務中解答給予傷害時又再提升（效果值：10；上限值：60）").fx } }]);
+  runTurn(st, { ss: [{ pos: 1 }], answer: { color: "火" } });
+  runTurn(st, { ss: [], answer: { color: "火" } });
+  runTurn(st, { ss: [], answer: { color: "火" } });
+  assert.equal(st.team.buffs[0].value, 60); // 50→60（上限）
+  const b = { byCounter: [{ counter: "meter", cap: 100, max: 1000, parts: [{ counter: "asKills", per: 6 }, { counter: "big100000", per: 3 }] }] };
+  const s2 = team([{ ss1: { name: "d", cd: 1, fx: [{ type: "damage", target: "all", attrs: ["火"], pct: 0, hits: 1, ...b }] } }]);
+  s2.counters = { asKills: 5, big100000: 10 }; // 計量表 60
+  runTurn(s2, { ss: [{ pos: 1 }], answer: {} });
+  const s3 = team([{ ss1: { name: "d", cd: 1, fx: [{ type: "damage", target: "all", attrs: ["火"], pct: 600, hits: 1 }] } }]);
+  runTurn(s3, { ss: [{ pos: 1 }], answer: {} });
+  assert.ok(Math.abs(dealt(s2) / dealt(s3) - 1) < 1e-6); // pct 0 + 1000*0.6 = 600
+});
