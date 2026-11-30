@@ -58,9 +58,9 @@ test("手順：只改寫一段的回合，保留隊伍組成與其他段落", ()
   assert.equal(replaceSectionTurns("R1\n1.答題", null, [parseTurn("答題")], "R2"), "R1\n1.答題\n\nR2\n1.答題");
 });
 
-test("手順：NP換幫手／吃蛋糕", () => {
+test("手順：NP換人／換幫手／吃蛋糕", () => {
   const t = parseTurn("1P換幫手、1PSS2→答題");
   assert.deepEqual(t.ss, [{ pos: 1, swap: true }, { pos: 1, which: 2 }]);
-  assert.equal(formatTurn(t), "1P換幫手、1PSS2→答題");
+  assert.equal(formatTurn(t), "1P換人、1PSS2→答題");
   assert.deepEqual(parseTurn("2P吃蛋糕").ss, [{ pos: 2, swap: true }]);
 });

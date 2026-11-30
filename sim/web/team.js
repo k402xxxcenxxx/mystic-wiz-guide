@@ -229,7 +229,7 @@ export function createTeamBuilder({ db, root, statsRoot, statusEl, onChange }) {
     st.party.forEach((u) => { u.inL = !!u.card.lPotentials; });
     statsRoot.innerHTML = `<table><tr><th>上場</th><th>卡面 HP／攻</th><th>戰鬥 HP／攻（能力提升 +${stats.statup}）</th><th>全隊傳奇型態中 攻</th><th>首次 SS 縮短</th></tr>` +
       st.party.map((u, i) => `<tr><td>${i + 1}. ${esc(u.name)}</td><td>${u.cardHp}／${u.cardAtk}</td><td>${plain[i][0]}／${plain[i][1]}</td><td>${atkOf(st, u)}</td><td>${u.quick}</td></tr>`).join("") +
-      `</table><div class="muted">隊伍屬性數 ${ac}${st.party.filter((u) => st.helper && u.crystals.some((c) => c.fx.some((f) => f.type === "swapToHelper"))).map((u) => `；${st.party.indexOf(u) + 1}P ${esc(u.name)} 帶蛋糕，手順寫「${st.party.indexOf(u) + 1}P換幫手」就換上幫手（換下場的潛能仍有效）`).join("")}</div>`;
+      `</table><div class="muted">隊伍屬性數 ${ac}${st.party.filter((u) => st.helper && u.crystals.some((c) => c.fx.some((f) => f.type === "swapToHelper"))).map((u) => `；${st.party.indexOf(u) + 1}P ${esc(u.name)} 帶蛋糕，手順寫「${st.party.indexOf(u) + 1}P換人」就換上幫手（幫手也帶蛋糕的話可以再換回來；候補中不充能、不被打）`).join("")}</div>`;
   }
   function changed() { render(); onChange?.(); }
 

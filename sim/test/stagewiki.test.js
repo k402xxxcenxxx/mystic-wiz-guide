@@ -83,3 +83,22 @@ test("方案比較：每戰回合數、合計、最低 HP、倒下", async () =>
   assert.deepEqual(s.battles, [{ index: 1, turns: 2, cleared: true }, { index: 2, turns: 1, cleared: false }]);
   assert.equal(s.total, 3); assert.equal(s.ok, false); assert.deepEqual(s.low, { name: "甲", hp: 20, max: 100 }); assert.deepEqual(s.dead, ["乙"]);
 });
+
+test("蛋糕換人：換上幫手、幫手帶蛋糕可換回；候補中不充能、不被打、狀態保留", async () => {
+  const { swapToHelper } = await import("../engine.js");
+  const cake = { name: "蛋糕", fx: [{ type: "swapToHelper" }], active: true };
+  const mk = (id, name) => ({ id, name, short: name, attr: ["火"], race: "戰士", base: { hp: 10000, atk: 1000 }, potentials: [] });
+  const db = { cards: { 1: mk(1, "甲"), 2: mk(2, "乙"), 9: mk(9, "幫") }, crystals: { 蛋糕: cake } };
+  const st = buildParty({ team: [{ card: 1, pots: 0, crystals: ["蛋糕"] }, { card: 2, pots: 0 }], helper: { card: 9, pots: 0, crystals: ["蛋糕"] } }, db);
+  startBattle(st, { name: "t", enemies: [{ pos: "中", attr: "水", hp: 1e9, cycle: [[{ type: "attackAll", dmg: 1000 }]] }] }, 1);
+  const a = st.party[0];
+  runTurn(st, { ss: [{ pos: 1, swap: true }], answer: { color: "火" } });
+  assert.equal(st.party[0].name, "幫");
+  const hpA = a.hp, chA = a.charge;
+  runTurn(st, { ss: [], answer: { color: "火" } });
+  assert.equal(a.hp, hpA); assert.equal(a.charge, chA); // 候補中：沒被打、沒充能
+  runTurn(st, { ss: [{ pos: 1, swap: true }], answer: { color: "火" } }); // 幫手也帶蛋糕 → 換回
+  assert.equal(st.party[0], a);
+  runTurn(st, { ss: [{ pos: 2, swap: true }], answer: { color: "火" } }); // 乙沒帶蛋糕
+  assert.ok(st.warnings.some((w) => /乙 沒帶換人的結晶/.test(w)));
+});

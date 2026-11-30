@@ -119,14 +119,21 @@ export function buildParty(run, db, rules = DEFAULT_RULES) {
   return st;
 }
 
-// 蛋糕結晶「換成候補清單中的精靈」：第 pos 位換成幫手，換下場的精靈潛能仍有效
+// 蛋糕結晶「換成候補清單中的精靈」：場上第 pos 位（要帶蛋糕）和候補互換——還沒換過＝換上幫手；幫手也帶蛋糕＝可以換回原本那位
+// 候補中的精靈不吃答題充能、不會被打、不受敵人效果影響（不在 party 裡就自然如此），HP 與充能保留到再上場；換下場的潛能仍有效
+const hasCake = (u) => u.crystals.some((c) => c.fx.some((f) => f.type === "swapToHelper"));
+export function swapPartner(st, pos) {
+  const u = st.party[pos - 1];
+  if (!u || u.dead || !hasCake(u)) return null;
+  return st.benched.find((b) => b.slot === pos - 1) || (st.helper && !st.party.includes(st.helper) && !st.benched.includes(st.helper) ? st.helper : null);
+}
 export function swapToHelper(st, pos) {
-  const u = st.party[pos - 1], h = st.helper;
-  const why = !u ? `沒有第 ${pos} 位` : !h ? "沒有設定幫手" : st.party.includes(h) ? "幫手已經上場" : !u.crystals.some((c) => c.fx.some((f) => f.type === "swapToHelper")) ? `${u.name} 沒帶換人的結晶（蛋糕）` : u.dead ? `${u.name} 已倒下` : null;
-  if (why) { st.warnings.push(`第${st.battle}戰 T${st.turn}：不能換幫手（${why}）`); return; }
-  st.benched.push(u); h.slot = pos - 1; st.party[pos - 1] = h; st.all = [...st.party, ...st.benched];
-  h.hp = maxHp(st, h); h.charge = Math.min(h.quick, maxCd(h)); // shortcut: 上場時滿血、充能＝開場值（含加速潛能；候補期間不充能），有實測再改
-  log(st, `　${u.name} 吃蛋糕，換上幫手 ${h.name}`);
+  const u = st.party[pos - 1], v = swapPartner(st, pos);
+  if (!v) { st.warnings.push(`第${st.battle}戰 T${st.turn}：不能換人（${!u ? `沒有第 ${pos} 位` : u.dead ? `${u.name} 已倒下` : !hasCake(u) ? `${u.name} 沒帶換人的結晶（蛋糕）` : "沒有可以換上場的精靈（沒設定幫手，或幫手已用過）"}）`); return; }
+  if (v === st.helper && !v.joined) { v.joined = true; v.hp = maxHp(st, v); v.charge = Math.min(v.quick, maxCd(v)); } // shortcut: 幫手第一次上場滿血、充能＝開場值（含加速潛能），有實測再改
+  st.benched = st.benched.filter((b) => b !== v); u.slot = pos - 1; st.benched.push(u);
+  v.slot = pos - 1; st.party[pos - 1] = v; st.all = [...st.party, ...st.benched];
+  log(st, `　${u.name} 吃蛋糕，換上 ${v.name}`);
 }
 
 // ---------- 數值 ----------
@@ -1022,7 +1029,7 @@ function nextActs(e) {
 function snapshot(st) {
   return {
     battle: st.battle, turn: st.turn,
-    allies: st.party.map((u) => ({ name: u.name, attrs: u.attrs, canSwap: !!st.helper && !st.party.includes(st.helper) && u.crystals.some((c) => c.fx.some((f) => f.type === "swapToHelper")), hp: Math.round(u.hp), max: maxHp(st, u), atk: atkOf(st, u), charge: u.charge, need1: ssCd(u, u.card.ss1), need2: u.card.ss2 ? ssCd(u, u.card.ss2) : null, inL: u.inL, dead: u.dead, sealed: u.sealed > 0, poison: u.poison || 0 })),
+    allies: st.party.map((u) => ({ name: u.name, attrs: u.attrs, swapTo: swapPartner(st, st.party.indexOf(u) + 1)?.name ?? null, hp: Math.round(u.hp), max: maxHp(st, u), atk: atkOf(st, u), charge: u.charge, need1: ssCd(u, u.card.ss1), need2: u.card.ss2 ? ssCd(u, u.card.ss2) : null, inL: u.inL, dead: u.dead, sealed: u.sealed > 0, poison: u.poison || 0 })),
     enemies: st.enemies.map((e) => ({ pos: e.pos, name: e.name, attr: e.attr, hp: Math.round(e.hp), max: e.maxHp, dead: e.dead, angry: e.angry, ironwall: e.ironwall, barrier: Object.keys(e.barrier || {}).length > 0, next: nextActs(e) })),
     chain: st.chain,
     panel: st.panel ? { colors: st.panel.colors, turns: st.panel.turns, cells: st.panel.cells } : null,

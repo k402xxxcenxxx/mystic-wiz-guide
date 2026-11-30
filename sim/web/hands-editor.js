@@ -80,8 +80,8 @@ export function createHandsEditor({ root, textarea, getCtx }) {
         ${bar(u.hp, u.max)}<div class="num">${u.dead ? "倒" : W(u.hp)}</div>
         <div class="muted">充 ${u.charge}${u.inL ? " L" : ""}${u.sealed ? " 封" : ""}</div><div class="muted">SS ${u.need1}${u.need2 != null ? `/${u.need2}` : ""}</div></button>`;
     }).join("")}</div>`;
-    const swaps = before.allies.map((u, k) => (u.canSwap || t.ss.some((s) => s.swap && s.pos === k + 1) ? k + 1 : 0)).filter(Boolean);
-    if (swaps.length) html += `<div class="chips">${swaps.map((k) => `<button data-swap="${k}" class="${t.ss.some((s) => s.swap && s.pos === k) ? "on" : ""}">${k}P 吃蛋糕換幫手</button>`).join("")}</div>`;
+    const swaps = before.allies.map((u, k) => (u.swapTo || t.ss.some((s) => s.swap && s.pos === k + 1) ? k + 1 : 0)).filter(Boolean);
+    if (swaps.length) html += `<div class="chips">${swaps.map((k) => `<button data-swap="${k}" class="${t.ss.some((s) => s.swap && s.pos === k) ? "on" : ""}">${k}P 吃蛋糕 → ${esc(before.allies[k - 1].swapTo || "換人")}</button>`).join("")}</div>`;
     html += `<div class="muted">連鎖 ${before.chain}${before.panel ? `｜盤面 ${before.panel.colors === "ALL" ? "ALL" : before.panel.colors.join("")}（保留 ${before.panel.turns}、剩 ${before.panel.cells} 格）` : ""}</div>`;
     // 答題
     const cur = a.wrong ? "錯" : a.converted ? "轉換" : a.color === "ALL" ? "ALL" : a.color || (a.colors > 1 ? a.colors + "色" : "");
