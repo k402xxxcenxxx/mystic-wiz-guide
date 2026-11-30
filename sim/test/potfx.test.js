@@ -74,7 +74,7 @@ test("潛能：答題技能效果值上升、連擊數增加", () => {
   assert.deepEqual(P("答題技能「回復」的效果值上升4點").fx, [{ type: "asBoost", skills: ["回復"], value: 4 }]);
   assert.deepEqual(P("答題技能「連擊」的效果值上升200點，並增加2連擊數").fx, [{ type: "asBoost", skills: ["連擊"], value: 200, hits: 2 }]);
   assert.deepEqual(P("答題技能「連擊」的連擊數增加3").fx, [{ type: "asBoost", skills: ["連擊"], value: 0, hits: 3 }]);
-  assert.equal(P("答題技能「回復」、「防禦」的效果值上升5點").applied, false); // 防禦沒模擬
+  assert.equal(P("答題技能「回復」、「防禦」的效果值上升5點").applied, "partial"); // 防禦沒模擬，回復有
 });
 test("潛能：縮短 SS 回合數（指定類型／第二次之後）", () => {
   assert.deepEqual(P("縮短特殊技能「比例削減」發動回合數1回合").fx, [{ type: "ssCdCut", skills: ["比例削減"], value: 1 }]);
@@ -154,4 +154,42 @@ test("引擎：特殊技能型態隊友／隊長加成、種族隊友能力值",
   assert.deepEqual(hpOf([], { potentials: [{ fx: [{ type: "teamStat", stat: "hp", value: 100, bonusLeader: 300 }] }] }), [10100, 10100], "擁有者不是隊長就沒加成");
   assert.deepEqual(hpOf([{ type: "teamStat", stat: "hp", value: 100, bonusSS: 50 }]), [10150, 10150], "擁有者在特殊技能型態（未進 L）時加成");
   assert.deepEqual(hpOf([{ type: "teamStat", stat: "hp", value: 100, formSS: true }]), [10100, 10100]);
+});
+test("潛能：特殊技能「X」的效果值／持續回合／上限／精靈數／自傷 → ssBoost", () => {
+  const f = (t) => P(t);
+  assert.deepEqual(f("特殊技能「毒」的傷害上升6000點，持續回合數增加1回合").fx, [{ type: "ssBoost", skills: ["毒"], value: 6000, turns: 1 }]);
+  assert.deepEqual(f("特殊技能「強化傷害」、「強化複屬性傷害」、「強化種族傷害」的效果值上升60點，持續回合數增加1").fx, [{ type: "ssBoost", skills: ["強化傷害", "強化複屬性傷害", "強化種族傷害"], value: 60, turns: 1 }]);
+  assert.equal(f("特殊技能「強化傷害」、「強化複屬性傷害」、「強化種族傷害」的持續回合數增加2").applied, true);
+  assert.deepEqual(f("特殊技能「提昇」的傷害上升效果值上升10點，自傷傷害值上升10%").fx, [{ type: "ssBoost", skills: ["提昇"], value: 10, selfDmg: 10 }]);
+  assert.deepEqual(f("特殊技能「犧牲魔術」的自傷傷害值下降5%").fx, [{ type: "ssBoost", skills: ["犧牲魔術"], selfDmg: -5 }]);
+  assert.deepEqual(f("特殊技能「特效大魔術」的特效傷害效果值上升300點，裝備此結晶之精靈的主屬性若為水屬性，則效果值上升1200點").fx, [{ type: "ssBoost", skills: ["特效大魔術"], value: 300, special: true }, { type: "ssBoost", skills: ["特效大魔術"], mainAttr: ["水"], value: 1200 }]);
+  assert.deepEqual(f("特殊技能「反動大魔術‧蝕」的封印延長1回合，效果值上升精靈數x80點").fx, [{ type: "ssBoost", skills: ["反動大魔術‧蝕"], perAlive: 80, turns: 1 }]);
+  assert.deepEqual(f("特殊技能「比例削減」的效果值上升9%").fx, [{ type: "ssBoost", skills: ["比例削減"], value: 9 }]);
+  assert.deepEqual(f("特殊技能「殘滅大魔術」的持續傷害效果值上升150點").fx, [{ type: "ssBoost", skills: ["殘滅大魔術"], value: 150, part: "dot" }]);
+  assert.deepEqual(f("特殊技能「融合強化」的強化傷害上限值上升500點，持續回合數增加1").fx, [{ type: "ssBoost", skills: ["融合強化"], cap: 500, turns: 1 }]);
+  assert.deepEqual(f("特殊技能「阻隔傷害」的阻隔效果提升300，持續回合數增加1").fx, [{ type: "ssBoost", skills: ["阻隔傷害"], value: 300, turns: 1 }]);
+  assert.equal(f("特殊技能「提昇」的傷害上升效果值上升200點，爆擊率些微增加").applied, "partial");
+  assert.equal(f("特殊技能「L次數大魔術」的效果上限值上升500點").applied, "partial", "L 次數大魔術沒建模");
+  assert.deepEqual(f("在特殊技能「賦予雙重AS」的效果中，再賦予提升攻擊力的效果（效果值：25）").fx, [{ type: "ssBoost", skills: ["賦予雙重AS"], asAtk: 25 }]);
+  assert.deepEqual(f("縮短特殊技能「賦予雙重技能」發動所需的蓄力回合數1回合").fx, [{ type: "ssCdCut", skills: ["賦予雙重技能"], value: 1 }]);
+  assert.equal(f("答題技能「種族數攻擊」、「強化種族數攻擊」的效果值上升10點").applied, true);
+});
+test("引擎：ssBoost 依 SS 效果類型加成（毒／特效傷害／主屬性條件／賦予雙重AS 攻擊力）", () => {
+  const cast = (ss, boosts) => {
+    const st = buildParty({ team: [{ card: 1, mana: 0 }] }, pdb({ ss1: { name: "S", cd: 1, ...ss }, potentials: [{ fx: boosts }] }));
+    startBattle(st, { name: "t", enemies: [{ pos: "中", attr: "雷", hp: 1e9 }] }, 1);
+    st.party[0].charge = 1; runTurn(st, { ss: [{ pos: 1 }], answer: null });
+    return st;
+  };
+  const poison = { type: "毒", fx: [{ type: "enemyPoison", target: "all", value: 30000, turns: 4 }] };
+  assert.notEqual(JSON.stringify(cast(poison, []).enemies[0]), JSON.stringify(cast(poison, [{ type: "ssBoost", skills: ["毒"], value: 6000, turns: 1 }]).enemies[0]), "毒加成後狀態不同");
+  const eff = { type: "特效大魔術(全體)", fx: [{ type: "damage", target: "all", attrs: ["火"], pct: 100, hits: 1, special: { attrs: ["雷"], except: false, eff: 1000 } }] };
+  const lost = (st) => 1e9 - st.enemies[0].hp;
+  const b = lost(cast(eff, []));
+  assert.ok(lost(cast(eff, [{ type: "ssBoost", skills: ["特效大魔術"], value: 600, special: true }])) > b, "特效傷害效果值 +600");
+  assert.equal(lost(cast(eff, [{ type: "ssBoost", skills: ["特效大魔術"], mainAttr: ["水"], value: 1200 }])), b, "主屬性不符（火）不加");
+  assert.equal(lost(cast(eff, [{ type: "ssBoost", skills: ["比例削減"], value: 600 }])), b, "類型不符不加");
+  const dbl = { type: "賦予雙重AS", fx: [{ type: "asExtra", who: null, times: 1, turns: 3 }] };
+  const st = cast(dbl, [{ type: "ssBoost", skills: ["賦予雙重AS"], asAtk: 25, turns: 1 }]);
+  assert.ok((st.team.buffs || []).some((x) => x.value === 25 && x.turns >= 3), "雙重AS 另賦予攻擊力 +25");
 });

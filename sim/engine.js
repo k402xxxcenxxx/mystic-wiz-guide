@@ -520,11 +520,11 @@ function useSS(st, u, want) {
   log(st, `　${u.name}：${ss.name}`);
   const ctx = ctxOf(st, u);
   // 秘技結晶：SS 類型對得上就加效果值（類型名去掉「(全體)」「(單體)」後比對）
-  const base = (t) => (t || "").replace(/\((全體|單體|自身|指定屬性)\)/g, "");
-  const boost = u.crystals.filter((c) => c.active).flatMap((c) => c.fx).filter((g) => g.type === "ssBoost" && g.skills.some((k) => base(k) === base(ss.type))).reduce((a, g) => a + g.value, 0);
-  if (boost) log(st, `　　秘技結晶：效果值 +${boost}`);
+  const base = (t) => (t || "").replace(/\([^)]*\)/g, "");
+  const bs = [...openPots(u.card, u.spec), ...u.crystals.filter((c) => c.active)].flatMap((c) => c.fx).filter((g) => g.type === "ssBoost" && g.skills.some((k) => base(k) === base(ss.type)) && (!g.mainAttr || g.mainAttr.includes(u.attrs[0])));
+  if (bs.length) log(st, `　　潛能／結晶強化 SS：${bs.map((g) => ["value", "turns", "cap", "perAlive", "selfDmg", "asAtk"].filter((k) => g[k]).map((k) => `${k} ${g[k]}`).join("、")).join("；")}`);
   const dead0 = st.enemies.filter((e) => e.dead).length;
-  for (const f of ss.fx) ssEffect(st, u, boost && f.pct != null && typeof f.pct === "number" ? { ...f, pct: f.pct + boost } : f, ctx, { wasLB, totalBefore, ss });
+  for (const f of bs.length ? ss.fx.flatMap((f) => boostSS(f, bs)) : ss.fx) ssEffect(st, u, f, ctx, { wasLB, totalBefore, ss });
   for (const f of ss.fx) if (f.type === "chainPerKill") { const k = Math.min(f.max ?? 99, st.enemies.filter((e) => e.dead).length - dead0); if (k > 0) { st.chain += f.value * k; log(st, `　　擊殺 ${k} 隻 → 連鎖 +${f.value * k}`); } } // 擊殺才加連鎖
   for (const f of ss.fx) if (f.type === "chargePerKill") { // 逆襲大魔術：依這次的擊殺數給全體隊友充填
     const kills = Math.min(f.max, st.enemies.filter((e) => e.dead).length - dead0);
@@ -537,6 +537,24 @@ function useSS(st, u, want) {
   afterDamage(st, "ss");
   for (const e of st.enemies) checkAnger(st, e); // 「本戰第 N 次 SS」
   if (st.rules.lCheckInSS) checkL(st, "SS 階段");
+}
+
+// 潛能／結晶的 ssBoost 套到單一 SS 效果上（回傳 fx 陣列：賦予雙重AS 會多出一個攻擊力強化）
+// shortcut: 依 fx 類型猜「效果值」是哪個欄位（傷害類→pct，強化／毒／弱化／阻隔／減傷→value）；cap 只處理 statUp／連鎖解放，其餘 SS 沒對應就不加
+function boostSS(f, bs) {
+  const PCT = ["damage", "dot", "ratioDamage"], VAL = ["enemyPoison", "atkBuff", "attrWeaken", "allyBlock", "teamReduce"], TURN = [...VAL, "dot", "asMult", "asExtra", "guts", "selfSeal"];
+  const out = [];
+  for (const g of bs) {
+    const add = (k, d) => { if (typeof f[k] === "number") f = { ...f, [k]: Math.max(0, f[k] + d) }; };
+    const partOK = !g.part || (g.part === "dot") === (f.type === "dot"); // 殘滅大魔術：初期傷害（damage）／持續傷害（dot）分開加
+    if (g.value && partOK) { if (g.special && f.special) f = { ...f, special: { ...f.special, eff: f.special.eff + g.value } }; else if (!g.special) { if (PCT.includes(f.type)) add("pct", g.value); else if (VAL.includes(f.type)) add("value", g.value); } }
+    if (g.turns && TURN.includes(f.type)) add("turns", g.turns);
+    if (g.perAlive && f.type === "damage") add("perAlive", g.perAlive);
+    if (g.selfDmg && (f.type === "hpDrain" || f.type === "teamDamagePct")) add("pct", g.selfDmg);
+    if (g.cap) { if (f.type === "statUp") for (const k of ["atk", "hp", "cap", "value"]) add(k, g.cap); else if (f.consumeAllChain) f = { ...f, consumeAllChain: { ...f.consumeAllChain, max: f.consumeAllChain.max + g.cap } }; }
+    if (g.asAtk && f.type === "asExtra") out.push({ type: "atkBuff", who: f.who, value: g.asAtk, turns: f.turns + bs.reduce((a, x) => a + (x.turns || 0), 0) });
+  }
+  return [f, ...out];
 }
 
 function ssEffect(st, u, f, ctx, meta) {
