@@ -390,3 +390,25 @@ test("AS 顏色數：多種措辭轉 byColors 階層", () => {
   r = A("回復全體隊友的HP（效果值：10），問題類型的顏色增加時又提升（效果值：50、80）");
   assert.equal(r.fx[0].extra?.length, 2);
 });
+test("解析：AS 多段連鎖（byChain／連擊數隨連鎖）", () => {
+  const A = (t) => parseAS(t);
+  let r = A("減輕10%全屬性傷害，4連鎖時消耗全體隊友MAXHP的10%提升給予敵方單體的傷害（效果值：450），15連鎖時又再提升（效果值：1200），30連鎖時又再提升（效果值：1500）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.find((f) => f.type === "asDamage").eff, { byChain: [[0, 0], [4, 450], [15, 1650], [30, 3150]] });
+  assert.deepEqual(r.fx.find((f) => f.type === "asTeamCost").cond, { chainAtLeast: 4 });
+  r = A("提升水屬性全體隊友的攻擊力（效果值：90），擁有複屬性的精靈又再提升（效果值：60）。4連鎖時可提升給予敵方單體的傷害（效果值：350），10連鎖時又再提升（效果值：450），20連鎖時又再進一步提升（效果值：700）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].eff, { byChain: [[0, 0], [4, 350], [10, 800], [20, 1500]] });
+  r = A("給予火、水屬性敵方單體特效3連擊（效果值：200），20連鎖時可4連擊，並加重特效傷害（效果值：1700）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].hits, { byChain: [[0, 3], [20, 4]] }); assert.deepEqual(r.fx[0].extra, [{ cond: { chainAtLeast: 20 }, eff: 1700 }]);
+  r = A("連續攻擊敵方單體3次（效果值：50），10連鎖時再加重連擊傷害（效果值：700）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].extra, [{ cond: { chainAtLeast: 10 }, eff: 700 }]);
+  r = A("提升火、雷屬性全體隊友的攻擊力（效果值：50），7連鎖時又再提升（效果值：70），15連鎖時又再進一步（效果值：150）");
+  assert.equal(r.status, "full"); assert.equal(r.fx[0].extra.length, 2);
+  r = A("連續攻擊敵方單體3次，4連鎖時再加重傷害 [共 200%, 300%]");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].eff, { byChain: [[0, 100], [4, 200]] }); assert.equal(r.fx[0].hits, 3);
+  r = A("回復全屬性隊友的HP（效果值：20）。連續攻擊敵方單體3次（效果值：400），10連鎖時提升為5次並加重傷害（效果值：1500），20連鎖時提升為7次再加重傷害（效果值：2000）。40連鎖時提升給予敵方單體的傷害（效果值：1500），60連鎖時再提升（效果值：1700），80連鎖時又再提升（效果值：2000）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[2].hits, { byChain: [[0, 3], [10, 5], [20, 7]] }); assert.deepEqual(r.fx[0].eff, { byChain: [[0, 0], [40, 1500], [60, 3200], [80, 5200]] });
+  r = A("提升雷屬性全體隊友的攻擊力（效果值：90），6連鎖時可對雷屬性以外敵方單體發動特效4連擊（效果值：800），15連鎖時再加重特效傷害（效果值：750）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[1].extra, [{ cond: { chainAtLeast: 15 }, eff: 750 }]);
+  r = A("連續攻擊敵方單體3次（效果值：100），並回復全體隊友的HP（效果值：10），6連鎖時恢復更多（效果值：4）");
+  assert.deepEqual(r.fx.find((f) => f.type === "asHeal").extra, [{ cond: { chainAtLeast: 6 }, eff: 4 }]);
+});
