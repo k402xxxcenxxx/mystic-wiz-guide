@@ -53,9 +53,23 @@ export function skillToAction(t, ctx = {}) {
     case "阻隔": case "全體阻隔": return { type: "damageBlock", value: num(n.const ?? a2) ?? 0 };
     case "屬性特效": return { type: "attackAll", dmg: num(t.pos[2]) ?? 0, note: `${a2}屬性特效` }; // shortcut: 當成全體攻擊（對該屬性的加倍沒算），要精準再加屬性判斷
     case "變換問題類型": { const at = [a2, t.pos[2], t.pos[3]].filter((x) => ATTRS.includes(x)); return at.length ? { type: "panelChange", colors: at, ...(turns ? { turns } : {}) } : note(); }
+    // --- e3 批：分裂／蓄力／亡者的怨念／盜取／貫穿防禦攻擊／奪取結晶／AS 特殊變化／類型變化／反轉力場／暴亂／AD。參數名多半是猜的（維基沒範例），對不上就用編輯器改
+    case "分裂": return { type: "split", ...(num(n.hp) ? { hp: num(n.hp) } : {}) };
+    case "蓄力": return { type: "charge", mult: num(a2) ?? 200 };
+    case "亡者的怨念": return { type: "attackAll", dmg: num(n.attack) ?? ctx.attack ?? 0, ...(num(n.dead_up ?? a2) ? { perDead: num(n.dead_up ?? a2) } : {}) }; // shortcut: 每倒一隻 +N 的參數位置是猜的；單體版沒有
+    case "盜取": return { type: "ssSteal", dmg: num(n.attack) ?? ctx.attack ?? 0, ...tgtOf(n) };
+    case "貫穿防禦攻擊": return targetsOf(n.target) || !n.target ? { type: "pierceAttack", dmg: num(n.attack) ?? ctx.attack ?? 0, ...(num(n.atks) > 1 ? { hits: num(n.atks) } : {}), ...(targetsOf(n.target) > 1 ? { targets: targetsOf(n.target) } : {}) } : { type: "pierceAttackAll", dmg: num(n.attack) ?? ctx.attack ?? 0 };
+    case "強制奪取潛在結晶": return { type: "crystalSteal", dmg: num(n.attack) ?? ctx.attack ?? 0, count: num(a2) || 1, ...tgtOf(n) };
+    case "AS特殊變化": return { type: "asSpecial", turns: turns || 1, tiers: [] }; // shortcut: 秒數／效果的參數格式不明，只留空殼，要在編輯器補「4秒:傷害-100」
+    case "類型變化": return { type: "typeChange", ...(turns ? { turns } : {}), ...(a2 ? { text: a2 } : {}) };
+    case "反轉力場": return { type: "reverseField", attrs: t.pos.slice(1).filter((x) => ATTRS.includes(x)), right: 1, wrong: 2, turns: turns || 1 };
+    case "暴亂": return { type: "riot", enemyDmg: num(n.attack) ?? 0, allyDmg: num(n.attack) ?? 0, ...(num(a2) ? { atkUp: num(a2) } : {}), ...(turns ? { turns } : {}) };
+    case "AD計量表上升": case "AD計量表下降": return { type: "adGauge", value: (name.endsWith("下降") ? -1 : 1) * Math.abs(num(n.value ?? a2) ?? 0) };
+    case "AD上升率提升": case "AD上升率下降": return { type: "adRate", pct: (name.endsWith("下降") ? -1 : 1) * Math.abs(num(n.value ?? a2) ?? 0), ...(turns ? { turns } : {}) };
     default: return note();
   }
 }
+const tgtOf = (n) => (targetsOf(n.target) ? { targets: targetsOf(n.target) } : { all: true });
 export function wikiSkillText(t) {
   const n = t.named;
   const extra = [...t.pos.slice(1).filter((x) => x && !x.startsWith("{{")), n.attack && `傷害 ${n.attack}`, n.atks && `${n.atks} 次`, n.target && `對 ${n.target} 張`, n.buff_round && `${n.buff_round} 回合`, n.hp && `HP 低於 ${n.hp}`, n.down && `${n.down} 名被擊倒`].filter(Boolean);
@@ -182,14 +196,14 @@ export function cardDataInfo(src) {
 
 // ---------- 編輯器用的行動文字格式 ----------
 // 一行＝一組行動，用「＋」串；例：「全體攻擊 1500＋中毒 1000」「攻擊 2000 連擊3 對象2」「（待機）」
-const LABEL = { attackAll: "全體攻擊", pierceAttackAll: "貫穿全體攻擊", attack: "攻擊", allyPoison: "中毒", ironwall: "鐵壁", ratioAttack: "比例攻擊", skillDischarge: "技能釋放", seal: "封印", reflect: "技能反擊", reviveAll: "全體復活", healAll: "全體回復", healSelf: "自身回復", barrier: "結界", damageBlock: "阻隔", panelChange: "變換盤面", curse: "詛咒", steal: "偷取", hpUp: "HP提升", chargeAllies: "我方充能", note: "備註" };
+const LABEL = { attackAll: "全體攻擊", pierceAttackAll: "貫穿全體攻擊", attack: "攻擊", allyPoison: "中毒", ironwall: "鐵壁", ratioAttack: "比例攻擊", skillDischarge: "技能釋放", seal: "封印", reflect: "技能反擊", reviveAll: "全體復活", healAll: "全體回復", healSelf: "自身回復", barrier: "結界", damageBlock: "阻隔", panelChange: "變換盤面", curse: "詛咒", steal: "偷取", hpUp: "HP提升", chargeAllies: "我方充能", pierceAttack: "貫穿攻擊", split: "分裂", charge: "蓄力", ssSteal: "盜取", crystalSteal: "奪取結晶", adGauge: "AD計量表", adRate: "AD上升率", asSpecial: "AS特殊變化", typeChange: "類型變化", reverseField: "反轉力場", riot: "暴亂", note: "備註" };
 const TYPE = Object.fromEntries(Object.entries(LABEL).map(([k, v]) => [v, k]));
-export const ACTION_HELP = "全體攻擊 N｜貫穿全體攻擊 N｜攻擊 N 連擊K 對象K｜中毒 N｜鐵壁（黃金／全體）｜比例攻擊 N%｜技能釋放 [N]｜封印 回合N [對象K]｜技能反擊｜全體復活 N%｜全體回復 N%｜自身回復 N%｜結界 數值N／層數N [自身]｜阻隔 N｜變換盤面 火水 [回合N]｜詛咒 N｜偷取 N｜HP提升 N｜我方充能 N｜備註 文字";
+export const ACTION_HELP = "全體攻擊 N｜貫穿全體攻擊 N｜攻擊 N 連擊K 對象K｜中毒 N｜鐵壁（黃金／全體）｜比例攻擊 N%｜技能釋放 [N]｜封印 回合N [對象K]｜技能反擊｜全體復活 N%｜全體回復 N%｜自身回復 N%｜結界 數值N／層數N [自身]｜阻隔 N｜變換盤面 火水 [回合N]｜詛咒 N｜偷取 N｜HP提升 N｜我方充能 N｜貫穿攻擊 N 連擊K 對象K｜分裂 [HP]｜蓄力 200%｜盜取 N [對象K|全體]｜奪取結晶 N 數量K [對象K]｜AD計量表 N（負數＝下降）｜AD上升率 N%（負數＝下降） 回合K｜AS特殊變化 回合K 4秒:傷害-100,連鎖-2,HP-10%｜類型變化 [回合K] [說明]｜反轉力場 火水 回合K 答對-1 答錯-2｜暴亂 敵N 我N [攻擊上升K%] [回合K]｜備註 文字";
 export function fmtAction(a) {
   const L = LABEL[a.type] || a.type;
   switch (a.type) {
     case "attackAll": case "pierceAttackAll": return `${L} ${a.dmg}${a.perDead ? ` 每倒一隻+${a.perDead}` : ""}`;
-    case "attack": return `${L} ${a.dmg}${a.hits > 1 ? ` 連擊${a.hits}` : ""}${a.all ? " 全體" : a.targets > 1 ? ` 對象${a.targets}` : ""}`;
+    case "attack": case "pierceAttack": return `${L} ${a.dmg}${a.hits > 1 ? ` 連擊${a.hits}` : ""}${a.all ? " 全體" : a.targets > 1 ? ` 對象${a.targets}` : ""}`;
     case "allyPoison": case "damageBlock": case "hpUp": case "chargeAllies": return `${L} ${a.value}`;
     case "ironwall": return L + (a.gold ? " 黃金" : "") + (a.all ? " 全體" : "");
     case "ratioAttack": case "reviveAll": case "healAll": case "healSelf": return `${L} ${a.pct}%`;
@@ -199,6 +213,15 @@ export function fmtAction(a) {
     case "panelChange": return `${L} ${(a.colors || [a.attr]).join("")}${a.turns ? ` 回合${a.turns}` : ""}`;
     case "curse": return `${L} ${a.statDown}`;
     case "steal": return `${L} ${a.dmg}`;
+    case "split": return L + (a.hp ? ` ${a.hp}` : "");
+    case "charge": return `${L} ${a.mult ?? 200}%`;
+    case "ssSteal": case "crystalSteal": return `${L} ${a.dmg ?? 0}${a.count > 1 ? ` 數量${a.count}` : ""}${a.all ? " 全體" : a.targets > 1 ? ` 對象${a.targets}` : ""}`;
+    case "adGauge": return `${L} ${a.value}`;
+    case "adRate": return `${L} ${a.pct}%${a.turns ? ` 回合${a.turns}` : ""}`;
+    case "asSpecial": return `${L} 回合${a.turns}${(a.tiers || []).map((t) => ` ${t.sec}秒:${[t.effDown && `傷害-${t.effDown}`, t.chainDown && `連鎖-${t.chainDown}`, t.hpPct && `HP-${t.hpPct}%`].filter(Boolean).join(",")}`).join("")}`;
+    case "typeChange": return L + (a.turns ? ` 回合${a.turns}` : "") + (a.text ? ` ${a.text}` : "");
+    case "reverseField": return `${L} ${(a.attrs || []).join("")} 回合${a.turns} 答對-${a.right ?? 1} 答錯-${a.wrong ?? 2}`;
+    case "riot": return `${L} 敵${a.enemyDmg ?? 0} 我${a.allyDmg ?? 0}${a.atkUp ? ` 攻擊上升${a.atkUp}%` : ""}${a.turns ? ` 回合${a.turns}` : ""}`;
     case "note": return `${L} ${a.text}`;
     default: return Object.keys(a).length === 1 ? L : `${L} ${JSON.stringify(a)}`;
   }
@@ -210,7 +233,7 @@ export function parseAction(s) {
   switch (type) {
     case undefined: if (rest.length === 0 && head.startsWith("{")) return JSON.parse(head); throw new Error(`看不懂的行動「${s}」（可用：${ACTION_HELP}）`);
     case "attackAll": case "pierceAttackAll": return { type, dmg: N ?? 0, ...(kv("每倒一隻\\+") ? { perDead: kv("每倒一隻\\+") } : {}) };
-    case "attack": return { type, dmg: N ?? 0, ...(kv("連擊") > 1 ? { hits: kv("連擊") } : {}), ...(/全體/.test(arg) ? { all: true } : kv("對象") ? { targets: kv("對象") } : {}) };
+    case "attack": case "pierceAttack": return { type, dmg: N ?? 0, ...(kv("連擊") > 1 ? { hits: kv("連擊") } : {}), ...(/全體/.test(arg) ? { all: true } : kv("對象") ? { targets: kv("對象") } : {}) };
     case "allyPoison": case "damageBlock": case "hpUp": case "chargeAllies": return { type, value: N ?? 0 };
     case "ironwall": return { type, ...(/黃金/.test(arg) ? { gold: true } : {}), ...(/全體/.test(arg) ? { all: true } : {}) };
     case "ratioAttack": case "reviveAll": case "healAll": case "healSelf": return { type, pct: N ?? 0 };
@@ -220,6 +243,15 @@ export function parseAction(s) {
     case "panelChange": return { type, colors: [...arg.split(/\s/)[0]].filter((c) => ATTRS.includes(c)), ...(kv("回合") ? { turns: kv("回合") } : {}) };
     case "curse": return { type, statDown: N ?? 0 };
     case "steal": return { type, dmg: N ?? 0 };
+    case "split": return { type, ...(N ? { hp: N } : {}) };
+    case "charge": return { type, mult: N ?? 200 };
+    case "ssSteal": case "crystalSteal": return { type, dmg: N ?? 0, ...(kv("數量") > 1 ? { count: kv("數量") } : {}), ...(/全體/.test(arg) ? { all: true } : kv("對象") > 1 ? { targets: kv("對象") } : {}) };
+    case "adGauge": return { type, value: N ?? 0 };
+    case "adRate": return { type, pct: N ?? 0, ...(kv("回合") ? { turns: kv("回合") } : {}) };
+    case "asSpecial": return { type, turns: kv("回合") || 1, tiers: arg.split(/\s+/).filter((x) => /^\d+秒:/.test(x)).map((x) => { const [sec, rest] = x.split("秒:"), g = (re) => num((rest.match(re) || [])[1]); return { sec: Number(sec), ...(g(/傷害-(\d+)/) ? { effDown: g(/傷害-(\d+)/) } : {}), ...(g(/連鎖-(\d+)/) ? { chainDown: g(/連鎖-(\d+)/) } : {}), ...(g(/HP-(\d+)/) ? { hpPct: g(/HP-(\d+)/) } : {}) }; }) };
+    case "typeChange": { const text = arg.replace(/回合\s*\d+\s*/, "").trim(); return { type, ...(kv("回合") ? { turns: kv("回合") } : {}), ...(text ? { text } : {}) }; }
+    case "reverseField": return { type, attrs: [...arg.split(/\s/)[0]].filter((c) => ATTRS.includes(c)), right: kv("答對-") ?? 1, wrong: kv("答錯-") ?? 2, turns: kv("回合") || 1 };
+    case "riot": return { type, enemyDmg: kv("敵") ?? 0, allyDmg: kv("我") ?? 0, ...(kv("攻擊上升") ? { atkUp: kv("攻擊上升") } : {}), ...(kv("回合") ? { turns: kv("回合") } : {}) };
     case "note": return { type, text: arg };
     default: return { type };
   }
