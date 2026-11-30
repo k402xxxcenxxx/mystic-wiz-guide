@@ -841,3 +841,95 @@ test("AS：依照累計承受傷害次數（上限值）線性提升、N次以�
   runTurn(st, { ss: [], answer: { color: "火" } });
   assert.equal(st.chain, ch0 + 1 + 6); // 答題 +1，再 +6
 });
+
+// ---------- r3：HP 門檻分段與被切斷的句子 ----------
+test("SS：剩餘HP在X%以下時又再賦予減輕Y%傷害＝盤面減傷的低 HP 替代值", () => {
+  let r = parseSS("將問題類型化為水屬性，並賦予減輕25%傷害的效果；剩餘HP在35%以下時又再賦予減輕45%傷害的效果");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[1], { type: "panelSpecial", c1: { reduce: 25 }, c2: { reduce: 25 }, c3: { reduce: 25 }, alt: { cond: { hpBelow: 35 }, reduce: 45 } });
+  r = parseSS("將問題類型化為火、水、雷屬性，並賦予回復HP的效果（效果值：25）；剩餘HP在35%以下時又再賦予減輕50%傷害的效果");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx.find((f) => f.type === "panelSpecial").alt, { cond: { hpBelow: 35 }, reduce: 50 });
+});
+test("引擎：低 HP 時盤面減傷改用替代值", () => {
+  const fx = parseSS("將問題類型化為水屬性，並賦予減輕25%傷害的效果；剩餘HP在35%以下時又再賦予減輕45%傷害的效果").fx;
+  const reduceAt = (hpFrac) => {
+    const st = team([{ ss1: { name: "護壁", cd: 1, fx } }]);
+    st.party[0].hp = maxHp(st, st.party[0]) * hpFrac;
+    runTurn(st, { ss: [{ pos: 1 }], answer: { color: "水" } });
+    return st.log.map((x) => x.msg).join("\n").match(/減傷 (\d+)%/)?.[1];
+  };
+  assert.equal(reduceAt(1), "25");
+  assert.equal(reduceAt(0.3), "45");
+});
+test("SS：剩餘HP在X%以下時上限值提升至Y＝前面「越多越加重」的上限改值", () => {
+  const t = "無視技能反彈給予敵方全體火屬性傷害（效果值：100），單火屬性的精靈越多則再加重傷害（上限值：3500）；剩餘HP在20%以下時上限值提升至7000，並回復全體隊友全部HP";
+  const r = parseSS(t);
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx.find((f) => f.type === "damage").extraByPure, { attr: "火", max: 3500, alt: { cond: { hpBelow: 20 }, max: 7000 } });
+  const run = (hpFrac) => {
+    const st = team(Array(5).fill({ ss1: { name: "無影腳", cd: 1, fx: r.fx } }));
+    st.party.forEach((u) => { u.hp = maxHp(st, u) * hpFrac; });
+    runTurn(st, { ss: [{ pos: 1 }], answer: { color: "火" } });
+    return dealt(st);
+  };
+  assert.ok(Math.abs(run(0.1) / run(1) - 7100 / 3600) < 0.01);
+  // 爾雅：5屬性上限（extraByAttrs 是純數字）與 無名魔法：消耗回答正確數
+  assert.deepEqual(parseSS("無視技能反彈給予敵方單體水屬性傷害，隊伍中精靈持有的屬性越多則再加重傷害（上限值：5屬性8000），剩餘HP在50%以下時上限值提升至15000").fx[0].extraByAttrsAlt, { cond: { hpBelow: 50 }, max: 15000 });
+  assert.equal(parseSS("無視技能反彈給予敵方全體雷屬性傷害（效果值：100），消耗隊伍中全體隊友的全部回答正確數（可累積至特殊技能的所需答對數上限），並依照消耗數再加重傷害（上限值：40回答正確數7000），剩餘HP在20%以下時上限值提升至10000，並回復全體隊友全部HP").fx[0].drainCharge.alt.max, 10000);
+});
+test("SS：剩餘HP在X%以下時又再縮短／延遲Y回合＝前一個效果的條件加成", () => {
+  let r = parseSS("使全體隊友縮短發動特殊技能回合數2回合，剩餘HP在25%以下時又再縮短4回合");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "chargeTeam", value: 2, extra: [{ cond: { hpBelow: 25 }, value: 4 }] }]);
+  r = parseSS("使敵方單體的攻擊延遲2回合，剩餘HP在25%以下時又再延遲2回合");
+  assert.deepEqual(r.fx, [{ type: "delay", turns: 2, extra: [{ cond: { hpBelow: 25 }, turns: 2 }] }]);
+  assert.equal(r.status, "full");
+});
+test("SS：被切斷的主詞——使敵方單體／全體攻擊延遲、使鄰近精靈縮短、全體隊友技能物理反擊待機", () => {
+  assert.equal(parseSS("縮短發動特殊技能回合數1回合，並使敵方單體攻擊延遲1回合").status, "full");
+  assert.equal(parseSS("縮短發動特殊技能回合數1回合，並使敵方全體攻擊延遲1回合").status, "full");
+  const r = parseSS("使鄰近精靈縮短發動特殊技能回合數3回合");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "chargeNeighbors", value: 3 }]);
+  const c = parseSS("全體隊友技能物理反擊待機6回合，且物理反擊時加重傷害（效果值：1000）");
+  assert.equal(c.status, "full");
+  assert.deepEqual(c.fx, [{ type: "counter", turns: 6, eff: 1000 }]);
+});
+test("AS：HP 分段——50%以下時又再提升／再更進一步提升（省略「剩餘HP在」）", () => {
+  const r = parseAS("提升給予敵方單體的傷害（效果值：100），剩餘HP在75%以下時再提升（效果值：700），50%以下時又再提升（效果值：700），25%以下時再更進一步提升（效果值：2000）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].extra, [{ cond: { hpBelow: 75 }, eff: 700 }, { cond: { hpBelow: 50 }, eff: 700 }, { cond: { hpBelow: 25 }, eff: 2000 }]);
+  const r2 = parseAS("憑運氣提升給予敵方的傷害（效果值：400～1200）。HP在75%以下時提升給予敵方單體的傷害（效果值：1000），50%以下時又再提升（效果值：2000）");
+  assert.deepEqual(r2.fx.find((f) => f.cond), { type: "asDamage", target: "single", eff: 1000, cond: { hpBelow: 75 }, extra: [{ cond: { hpBelow: 50 }, eff: 2000 }] });
+});
+test("AS：剩餘HP在50%以下時再減輕5%＝減傷的低 HP 加成", () => {
+  const r = parseAS("減輕12％全屬性傷害，剩餘HP在50%以下時再減輕5%。提升全屬性隊友的攻擊力（效果值：300）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx.find((f) => f.type === "asPartyReduce"), { type: "asPartyReduce", value: 12, stages: 1, cap: 12, extra: [{ cond: { hpBelow: 50 }, eff: 5 }] });
+});
+test("AS：（效果值：100，HP75%以上時：1150）＝基本值＋HP 達標的差額", () => {
+  const r = parseAS("連續攻擊敵方單體2次（效果值：100，HP75%以上時：1150）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "asDamage", target: "single", eff: 100, hits: 2, extra: [{ cond: { hpAbove: 75 }, eff: 1050 }] }]);
+  const hi = team([{ as1: { fx: r.fx } }]); runTurn(hi, { ss: [], answer: { color: "火" } });
+  const lo = team([{ as1: { fx: r.fx } }]); lo.party[0].hp = maxHp(lo, lo.party[0]) * 0.5; runTurn(lo, { ss: [], answer: { color: "火" } });
+  assert.ok(dealt(hi) > dealt(lo) * 5);
+});
+test("AS：被切斷的條件——若剩餘HP在X%以下時／若處於詛咒狀態時／5連鎖且剩餘HP在90%以上時／更加提升", () => {
+  let r = parseAS("使用隊友MAXHP的15%連續攻擊敵方單體5次（效果值：700），若剩餘HP在35%以下時再加重傷害（效果值：900）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[1].extra, [{ cond: { hpBelow: 35 }, eff: 900 }]);
+  r = parseAS("對敵方全體發動分散攻擊（效果值：100），若處於詛咒狀態時再加重傷害（效果值：250）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].extra, [{ cond: { cursed: true }, eff: 250 }]);
+  r = parseAS("5連鎖且剩餘HP在90%以上時，可提升給予敵方的傷害（效果值：600）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "asDamage", target: "single", eff: 600, cond: { chainAtLeast: 5, hpAbove: 90 } }]);
+  r = parseAS("提升給予敵方單體的傷害（效果值：500），問題類型擁有2種以上的顏色時又再提升（效果值：1100），10連鎖時更加提升（效果值：300）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].extra, [{ cond: { colorsAtLeast: 2 }, eff: 1100 }, { cond: { chainAtLeast: 10 }, eff: 300 }]);
+  r = parseAS("3連鎖時對敵方全體造成傷害（效果值：100），10連鎖時又再提升（效果值：150），20連鎖時又再提升（效果值：250）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "asDamage", target: "all", eff: { byChain: [[0, 0], [3, 100], [10, 250], [20, 500]] } }]);
+});
