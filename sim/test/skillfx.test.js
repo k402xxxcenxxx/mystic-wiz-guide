@@ -52,6 +52,14 @@ test("常見句型", () => {
   assert.deepEqual(d.fx[0].extra, [{ cond: { hpBelow: 20 }, value: 2200 }]);
   const p = parseSS("賦予問題類型增加連鎖數的效果（效果值：1），問題類型擁有2種顏色以上時又再提升（效果值：4），3種顏色以上時又再提升（效果值：10）");
   assert.deepEqual(p.fx, [{ type: "panelSpecial", c1: { chain: 1 }, c2: { chain: 5 }, c3: { chain: 15 } }]);
+  const k2 = { chain: 2 };
+  const p2 = parseSS("使用全體隊友MAXHP的50%，賦予問題類型連鎖數加2的效果", { type: "特殊變換問題類型【連鎖數增加】" });
+  assert.equal(p2.status, "full", p2.rest);
+  assert.deepEqual(p2.fx, [{ type: "panelSpecial", c1: k2, c2: k2, c3: k2 }, { type: "teamDamagePct", pct: 50 }]);
+  const k1 = { charge: 1 };
+  const p3 = parseSS("將問題類型化為水屬性，並賦予問題類型技能充填加1的效果（效果在使用特殊技能前不會重複）");
+  assert.equal(p3.status, "full", p3.rest);
+  assert.deepEqual(p3.fx, [{ type: "panelSpecial", c1: k1, c2: k1, c3: k1 }]);
   const a = parseAS("對水屬性敵方單體發動特攻5連擊（效果值：250），20連鎖時又再提升（效果值：1000）");
   assert.equal(a.status, "full", a.rest);
   assert.deepEqual(parsePotential("秘技超結晶【大魔術】：特殊技能「大魔術」的效果值上升400點").fx, [{ type: "ssBoost", skills: ["大魔術"], value: 400 }]);

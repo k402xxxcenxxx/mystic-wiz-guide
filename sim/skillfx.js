@@ -113,6 +113,11 @@ export function parseSS(info, { type = "" } = {}) {
     const v1 = n(m[2]), v2 = m[3] ? v1 + n(m[3]) : v1, v3 = m[4] ? v2 + n(m[4]) : v2;
     fx.push({ type: "panelSpecial", c1: { [key]: v1 }, c2: { [key]: v2 }, c3: { [key]: v3 } });
   });
+  // 「賦予問題類型連鎖數加2的效果」「賦予問題類型技能充填加1的效果（…不會重複）」：每題固定加成，與顏色數無關
+  take(c, /賦予問題類型(連鎖數|技能充填)加(\d+)的效果(?:（[^）]*(?:不會重複|不疊加)）)?/, (m) => {
+    const v = { [m[1] === "連鎖數" ? "chain" : "charge"]: n(m[2]) };
+    fx.push({ type: "panelSpecial", c1: v, c2: v, c3: v });
+  });
   take(c, /，?(?:陷入|處於)詛咒(?:狀態)?或異常狀態時又再提升（效果值：\d+）/, () => { c.note.push("詛咒／異常時再提升（未模擬）"); });
 
   // --- 代價 ---
