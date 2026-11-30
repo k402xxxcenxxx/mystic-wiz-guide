@@ -271,3 +271,26 @@ test("解析：AS 句子碎片（進一步提升／敵方若為／提升給予�
   assert.equal(r.status, "full");
   assert.equal(r.fx[0].eff, 50);
 });
+
+test("技能解析：回合時機（每回合自損、回合結束後、N回合以內）", () => {
+  const a = parseSS("每回合消耗MAXHP的15%，提升攻擊力5回合（效果值：1200），並有極低機率發動爆擊");
+  assert.equal(a.status, "full");
+  assert.deepEqual(a.fx, [{ type: "hpDrain", self: true, pct: 15 }, { type: "atkBuff", self: true, value: 1200, turns: 5 }]);
+  const b = parseSS("無視技能反彈，消耗全體隊友MAXHP的80%，給予敵方全體火屬性傷害（效果值：100），並在回合結束後再給予火屬性傷害5回合（效果值：2000）");
+  assert.equal(b.status, "full");
+  assert.ok(b.fx.some((f) => f.type === "dot" && f.turns === 5 && f.pct === 2000));
+  const c = parseSS("無視技能反彈，在回合結束後給予敵方全體火屬性傷害（效果值：70）");
+  assert.equal(c.status, "full");
+  assert.equal(c.fx[0].atTurnEnd, true);
+  const d = parseSS("2回合以內，將2格問題類型化為雷屬性，並賦予增加連鎖數的效果（效果值：3）");
+  assert.equal(d.status, "full");
+  assert.equal(d.fx[0].turns, 2);
+  assert.notEqual(parseSS("2回合以內，每遭到敵人的技能攻擊便讓技能充填+1").status, "full");
+});
+
+test("引擎：每回合消耗自己 MAXHP（只扣施放者）", () => {
+  const st = team([{ ss1: { name: "x", cd: 1, fx: parseSS("每回合消耗MAXHP的15%，提升攻擊力2回合（效果值：100）").fx } }, {}]);
+  runTurn(st, { ss: [{ pos: 1 }], answer: { color: "火" } });
+  assert.ok(st.party[0].hp < maxHp(st, st.party[0]));
+  assert.equal(st.party[1].hp, maxHp(st, st.party[1]));
+});
