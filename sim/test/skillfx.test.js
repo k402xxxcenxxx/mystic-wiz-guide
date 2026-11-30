@@ -1677,4 +1677,63 @@ test("s1 引擎：多種族／以外的 raceSpecial、onlyRace、多種族隊友
   const atk = "提升給予敵方單體的傷害（效果值：100）。";
   assert.ok(run(atk + "提升術士、戰士隊友的攻擊力（效果值：100）") > plain);
   assert.equal(run(atk + "提升神族、天使隊友的攻擊力（效果值：100）"), plain);
+// ---- s3：強化攻擊系 AS（隊友增益）----
+import { condOK } from "../engine.js";
+test("s3 解析：依連鎖／顏色／SS 次數分段的回復與強化（extra 差額）", () => {
+  let r = parseAS("依照連鎖數回復水屬性全體隊友的HP（效果值：10，5ch以上：14）。依照連鎖數提水屬性全體隊友的攻擊力（效果值：100，5ch以上：140）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx.find((f) => f.type === "asTeamBuff"), { type: "asTeamBuff", value: 100, filter: { attrs: ["水"] }, extra: [{ cond: { chainAtLeast: 5 }, eff: 40 }] });
+  r = parseAS("依照特殊技能的使用次數提升火、水屬性全體隊友的攻擊力（效果值：80、10次以上：170），擁有複屬性的精靈又再提升（效果值：60）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].extra, [{ cond: { ssUsedAtLeast: 10 }, eff: 90 }]);
+  r = parseAS("依照問題類型的顏色數量提升雷、光屬性全體隊友的攻擊力，並減輕全屬性傷害（1種顏色效果值：90、10）（2種顏色效果值：160、15）（3種顏色效果值：300、20）");
+  assert.equal(r.status, "full"); assert.equal(r.fx[1].extra[1].eff, 5);
+  r = parseAS("依照連鎖數連續攻擊敵方單體3次（3ch以上：250，10ch以上：800，20ch以上：1500）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].cond, { chainAtLeast: 3 });
+});
+test("s3 解析：括號條件值（詛咒／HP／隊長／提升狀態／結晶）", () => {
+  let r = parseAS("回復火、闇屬性全體隊友的HP（效果值：9，處於詛咒或異常狀態時：16）。提升全體隊友的攻擊力（效果值：80，若為隊長時：200）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].extra, [{ cond: { cursed: true }, eff: 7 }]); assert.deepEqual(r.fx[1].extra, [{ cond: { leader: true }, eff: 120 }]);
+  r = parseAS("裝備中的潛在結晶為1個以下時，回復火、闇屬性全體隊友的HP（效果值：33）。提升全體隊友的攻擊力（效果值：230，處於詛咒或異常狀態時：130）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.find((f) => f.type === "asHeal").cond, { crystalsAtMost: 1 });
+  r = parseAS("提升全體隊友的攻擊力（效果值：50），複屬性為水、光屬性時又再提升（效果值：150）。對敵方單體進行連續攻擊（連擊數：3、傷害：100）（基礎能力數值在提升狀態或強化反轉狀態時連擊數：5，傷害：1000）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.find((f) => f.type === "asDamage").hitsIf, { cond: { statBoosted: true }, hits: 5 });
+});
+test("s3 解析：舊式 [+N%] 強化攻擊（隊長／連鎖／顏色分段）", () => {
+  let r = parseAS("巨幅提升火屬性隊友的攻擊力，若為隊長時又再提升[+30%,+40%]");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "asTeamBuff", value: 30, filter: { attrs: ["火"] }, extra: [{ cond: { leader: true }, eff: 10 }] }]);
+  r = parseAS("7連鎖時可提升水屬性隊友的攻擊力，20連鎖時又再提升[+80%,+180%]");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0], { type: "asTeamBuff", value: 80, filter: { attrs: ["水"] }, cond: { chainAtLeast: 7 }, extra: [{ cond: { chainAtLeast: 20 }, eff: 100 }] });
+  r = parseAS("大幅提升水屬性隊友的攻擊力，問題類型的顏色增加時又再提升[+20%,+40%,+70%]");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].extra, [{ cond: { colorsAtLeast: 2 }, eff: 20 }, { cond: { colorsAtLeast: 3 }, eff: 30 }]);
+  r = parseAS("回復雷屬性隊友的HP，並提升雷屬性隊友的攻擊力[11%,+20%]");
+  assert.equal(r.status, "full"); assert.equal(r.fx[0].pct, 11); assert.equal(r.fx[1].value, 20);
+  r = parseAS("隊伍中雷屬性卡片在3張以下時，可提升水、雷屬性隊友的攻擊力（效果值：80）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].cond, { partyAttrAtMost: { attr: "雷", n: 3 } });
+});
+test("s3 解析：回復更多／提升更多／兩個值／隊伍組成 perCount", () => {
+  let r = parseAS("回復火屬性隊友的HP（效果值：10），7連鎖時不但回復更多（效果值：5），又可提升火屬性隊友的攻擊力（效果值：70），複屬性為水屬性時又再提升（效果值：50）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.find((f) => f.type === "asHeal").extra, [{ cond: { chainAtLeast: 7 }, eff: 5 }]);
+  r = parseAS("回復全體隊友的HP（效果值：13），並提升水屬性隊友的攻擊力（效果值：40）；10連鎖時提升更多（效果值：120），若為隊長恢復更多（效果值：15）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.find((f) => f.type === "asTeamBuff").extra, [{ cond: { chainAtLeast: 10 }, eff: 120 }]);
+  r = parseAS("回復全體隊友的HP並提升攻擊力（效果值：5、80），隊伍中精靈持有的屬性越多，效果值提升越多（效果值：1、15）（上限：5階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[1].perCount, [{ attrs: true, eff: 15 }]);
+  r = parseAS("提升全體隊友的攻擊力（效果值：80），隊伍中種族數越多則又再提升（效果值：40）（上限：5階段）。減輕全體隊友的全屬性傷害，隊伍中種族數越多則減輕更多（效果值：4）（上限：5階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.find((f) => f.type === "asPartyReduce").perCount, [{ raceKinds: true, eff: 4 }]);
+  r = parseAS("提升火、雷屬性全體隊友的攻擊力（效果值：120）。隊伍中EX-AS的精靈越多，更加減輕全體隊友的全屬性傷害（效果值：5）（上限：4階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].perCount, [{ who: { legend: true }, eff: 5, max: 4 }]);
+  r = parseAS("提升全體隊友的攻擊力（效果值：90），並連續攻擊敵方單體2次（效果值：150），隊伍中持有的屬性越多時再提升連擊數，加重連擊傷害（效果值：1、70）（上限：5階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.find((f) => f.type === "asDamage").perCount, [{ attrs: true, hits: 1, eff: 70 }]);
+  r = parseAS("提升全體隊友的攻擊力（效果值：90）。種族為神族、戰士的精靈越多，連續攻擊敵方單體5次（效果值：200）（上限：5階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.find((f) => f.type === "asDamage").perRace, { races: ["神族", "戰士"], eff: 200 });
+});
+test("s3 引擎：新增條件 ssUsedAtLeast／counterAtLeast／crystalsAtMost／noSameMain／statBoosted／partyAttrAtMost", () => {
+  const u = (attrs) => ({ attrs, crystals: [{ active: true }], statUp: { atk: 0, hp: 0 }, hp: 1 });
+  const a = u(["火"]), b = u(["水"]);
+  const st = { all: [], party: [a, b], chain: 0, counters: { asCount: 3 }, ssUsedTotal: 2, rules: {} };
+  assert.ok(condOK(st, a, { ssUsedAtLeast: 2 })); assert.ok(!condOK(st, a, { ssUsedAtLeast: 3 }));
+  assert.ok(condOK(st, a, { counterAtLeast: { k: "asCount", n: 3 } })); assert.ok(!condOK(st, a, { counterAtLeast: { k: "asCount", n: 4 } }));
+  assert.ok(condOK(st, a, { crystalsAtMost: 1 })); assert.ok(!condOK(st, a, { crystalsAtMost: 0 }));
+  assert.ok(condOK(st, a, { noSameMain: true })); st.party.push(u(["火"])); assert.ok(!condOK(st, a, { noSameMain: true }));
+  assert.ok(!condOK(st, a, { statBoosted: true })); a.statUp.atk = 1; assert.ok(condOK(st, a, { statBoosted: true }));
+  assert.ok(condOK(st, a, { partyAttrAtMost: { attr: "火", n: 2 } })); assert.ok(!condOK(st, a, { partyAttrAtMost: { attr: "火", n: 1 } }));
 });

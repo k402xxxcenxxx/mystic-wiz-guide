@@ -742,7 +742,8 @@ export function parseAS(info) {
   take(c, R("(?:(\\d+)連鎖時可?)?" + BUFS + "，(\\d+)連鎖時又再提升" + BR), (m) => { push({ type: "asTeamBuff", value: n(m[4]), ...fAt(m[2]), ...chainC(m[1]), extra: [{ cond: { chainAtLeast: n(m[3]) }, eff: n(m[5]) - n(m[4]) }] }); });
   take(c, R(BUFS + "，若為隊長時又再提升" + BR), (m) => { push({ type: "asTeamBuff", value: n(m[2]), ...fAt(m[1]), extra: [{ cond: { leader: true }, eff: n(m[3]) - n(m[2]) }] }); });
   take(c, R(BUFS + "，剩餘HP在(\\d+)%(以上|以下)時又再提升" + BR), (m) => { push({ type: "asTeamBuff", value: n(m[4]), ...fAt(m[1]), extra: [{ cond: m[3] === "以上" ? { hpAbove: n(m[2]) } : { hpBelow: n(m[2]) }, eff: n(m[5]) - n(m[4]) }] }); });
-  take(c, R(BUFS + "，問題類型擁有(\\d)種顏色時又再提升" + BR), (m) => { push({ type: "asTeamBuff", value: n(m[3]), ...fAt(m[1]), extra: [{ cond: { colorsAtLeast: n(m[2]) }, eff: n(m[4]) - n(m[3]) }] }); });
+  take(c, R("(?:(\\d+)連鎖時可?)?" + BUFS + "，問題類型擁有(\\d)種顏色(?:以上)?時又再提升" + BR), (m) => { push({ type: "asTeamBuff", value: n(m[4]), ...fAt(m[2]), ...chainC(m[1]), extra: [{ cond: { colorsAtLeast: n(m[3]) }, eff: n(m[5]) - n(m[4]) }] }); });
+  take(c, R("回復(AT)屬性隊友的HP，剩餘HP在(\\d+)%以下時回復更多；並" + BUFS + "，複屬性為(.)屬性時又再提升\\[(\\d+)%/(\\d+)%,\\+(\\d+)%/\\+(\\d+)%\\]"), (m) => { push({ type: "asHeal", pct: n(m[5]), ...fAt(m[1]), extra: [{ cond: { hpBelow: n(m[2]) }, eff: n(m[6]) - n(m[5]) }] }); push({ type: "asTeamBuff", value: n(m[7]), ...fAt(m[3]), subBonus: { attr: m[4], except: false, value: n(m[8]) - n(m[7]) } }); });
   // 「問題類型的顏色增加時又再提升[+20%,+40%,+70%]」＝1／2／3 色的總量（同回復的 [1色,2色,3色]）
   take(c, R(BUFS + "，問題類型的顏色增加時又再提升\\[\\+(\\d+)%\\s*\\??,\\+(\\d+)%\\s*\\??,\\+(\\d+)%\\s*\\??\\]"), (m) => { const v = [m[2], m[3], m[4]].map(n); push({ type: "asTeamBuff", value: v[0], ...fAt(m[1]), extra: [{ cond: { colorsAtLeast: 2 }, eff: v[1] - v[0] }, { cond: { colorsAtLeast: 3 }, eff: v[2] - v[1] }] }); });
   take(c, R("(?:(\\d+)連鎖時可?)?" + BUFS + "，並減輕(\\d+)%全屬性傷害\\[\\+(\\d+)%\\s*\\??\\]"), (m) => { push({ type: "asTeamBuff", value: n(m[4]), ...fAt(m[2]), ...chainC(m[1]) }); push({ type: "asPartyReduce", value: n(m[3]), stages: 1, cap: n(m[3]), ...chainC(m[1]) }); });
@@ -799,7 +800,13 @@ export function parseAS(info) {
   // 加了形容詞（大幅／巨幅…）、「提昇」、「提水屬性」、「進一步提升」、少了「的」的單純強化：一般規則吃不到
   take(c, R("(?=(?:超級)?(?:特大幅|極大幅|大幅|中幅|小幅|巨幅)|進一步|提昇|提[火水雷光闇無]|提升?[^，。；（）]*?隊友攻擊力)" + BUFS + "（效果值：(\\d+)）"), (m) => { push({ type: "asTeamBuff", value: n(m[2]), ...fAt(m[1]) }); });
   // 隊伍中單屬性／純屬性／持有的屬性越多，提升（指定屬性）隊友的攻擊力（效果值）：本身就是 perCount 的主體
-  take(c, R("隊伍中(單屬性|純屬性|精靈持有的屬性)(?:的精靈)?(?:越多|愈多)，提升(?:越多)?(?:(AT)屬性)?(?:全體)?隊友的?攻擊力（效果值：(\\d+)）(?:（上限：(\\d+)階段）)?"), (m) => { push({ type: "asTeamBuff", value: 0, ...fAt(m[2]), perCount: [{ ...(m[1] === "精靈持有的屬性" ? { attrs: true } : { who: { anyPure: true } }), eff: n(m[3]), ...(m[4] && n(m[4]) !== 5 ? { max: n(m[4]) } : {}) }] }); });
+  const PCW = (m1) => (m1 === "精靈持有的屬性" ? { attrs: true } : { who: { anyPure: true } }), PCM = (m) => (m && n(m) !== 5 ? { max: n(m) } : {});
+  take(c, R("隊伍中(單屬性|純屬性|精靈持有的屬性)(?:的精靈)?(?:越多|愈多)(?:，則|，|則)(?:又再)?提升(?:越多)?(?:(AT)屬性)?(?:全體)?隊友的?攻擊力（效果值：(\\d+)）(?:（上限：(\\d+)階段）)?"), (m) => { push({ type: "asTeamBuff", value: 0, ...fAt(m[2]), perCount: [{ ...PCW(m[1]), eff: n(m[3]), ...PCM(m[4]) }] }); });
+  // 減輕傷害本身隨隊伍組成增加（沒有基本值）：隊伍中EX-AS的精靈越多，更加減輕全體隊友的全屬性傷害（效果值：5）
+  take(c, /隊伍中(?:的)?(單屬性的精靈|純屬性的精靈|EX-AS的精靈)(?:越多|愈多)，(?:更加|越)減輕全體隊友的?全屬性傷害（效果值：(\d+)）(?:（上限：(\d+)階段）)?/, (m) => { push({ type: "asPartyReduce", value: 0, stages: 1, cap: 0, perCount: [{ who: m[1] === "EX-AS的精靈" ? { legend: true } : { anyPure: true }, eff: n(m[2]), ...PCM(m[3]) }] }); });
+  take(c, /減輕全體隊友的全屬性傷害，(?=隊伍中種族數越多)/, () => { push({ type: "asPartyReduce", value: 0, stages: 1, cap: 0 }); });
+  take(c, /[；，]?再?提升(?:全屬性)?複屬性隊友的攻擊力（效果值：(\d+)）/, (m) => { push({ type: "asTeamBuff", value: n(m[1]), who: { hasSub: true } }); });
+  take(c, R("問題類型擁有2種或3種顏色時，?可?" + BUFS + "（效果值：(\\d+)、(\\d+)）"), (m) => { push({ type: "asTeamBuff", value: n(m[2]), ...fAt(m[1]), cond: { colorsAtLeast: 2 }, extra: [{ cond: { colorsAtLeast: 3 }, eff: n(m[3]) - n(m[2]) }] }); });
   // 種族／連擊類（獨立成一段攻擊，不依賴前面的效果）
   take(c, /，?消耗全體隊友的MAXHP(\d+)%，?/, (m) => { push({ type: "asTeamCost", pct: n(m[1]) }); });
   take(c, /種族為([^，。；（）的]+?)的精靈越多，連續攻擊敵方(單體|全體)(\d+)次（效果值：(\d+)）(?:（上限：\d+階段）)?/, (m) => { push({ type: "asDamage", target: T(m[2]), eff: 0, hits: n(m[3]), perRace: { races: m[1].split("、"), eff: n(m[4]) } }); });
@@ -818,7 +825,7 @@ export function parseAS(info) {
     take(c, /，?(?:問題類型的顏色增加時)(回復|提升)更多（效果值：(\d+)、(\d+)）/, (m) => { const d = m[1] === "回復" ? lastHeal() : lastBuff(); if (!d) return false; (d.extra ||= []).push({ cond: { colorsAtLeast: 2 }, eff: n(m[2]) }, { cond: { colorsAtLeast: 3 }, eff: n(m[3]) - n(m[2]) }); });
     take(c, /，?(?:若處於)?(?:陷入)?詛咒狀態或異常狀態時又再提升（效果值：(\d+)、(\d+)）/, (m) => { const a = lastHeal() || last(fx, "asPartyReduce"), b = last(fx, "asTeamBuff"); if (!a || !b) return false; (a.extra ||= []).push({ cond: { cursed: true }, eff: n(m[1]) }); (b.extra ||= []).push({ cond: { cursed: true }, eff: n(m[2]) }); });
     // 「條件時（又再進一步）提升（效果值：回復/減傷, 攻擊）」兩個值：前者給回復（或減傷）、後者給攻擊
-    take(c, /(?:又再)?(?:進一步)?(?:提升效果值|效果值提升|提升)（效果值：(\d+)、(\d+)）/, (m) => { const a = lastHeal() || last(fx, "asPartyReduce"), b = last(fx, "asTeamBuff"); if (!c.cur || !a || !b) return false; (a.extra ||= []).push({ cond: c.cur, eff: n(m[1]) }); (b.extra ||= []).push({ cond: c.cur, eff: n(m[2]) }); });
+    take(c, /(?:又?再)?(?:進一步)?(?:提升效果值|效果值提升|提升)（效果值：(\d+)、(\d+)）/, (m) => { const a = lastHeal() || last(fx, "asPartyReduce"), b = last(fx, "asTeamBuff"); if (!c.cur || !a || !b) return false; (a.extra ||= []).push({ cond: c.cur, eff: n(m[1]) }); (b.extra ||= []).push({ cond: c.cur, eff: n(m[2]) }); });
     take(c, /，?問題類型在(\d)種顏色以上時又再提升（效果值：(\d+)）/, (m) => { const b = last(fx, "asTeamBuff"); if (!b) return false; (b.extra ||= []).push({ cond: { colorsAtLeast: n(m[1]) }, eff: n(m[2]) }); });
     take(c, /，?發動的AS數量為(\d+)個以上時再提升（效果值：(\d+)）/, (m) => { const b = last(fx, "asTeamBuff"); if (!b) return false; (b.extra ||= []).push({ cond: { counterAtLeast: { k: "asCount", n: n(m[1]) } }, eff: n(m[2]) }); });
     take(c, /，?任務中回答的問題類型的顏色為(\d+)種顏色以上時回復更多（效果值：(\d+)）/, (m) => { const h = lastHeal(); if (!h) return false; (h.extra ||= []).push({ cond: { colorsTotalAtLeast: n(m[1]) }, eff: n(m[2]) }); });
@@ -828,6 +835,8 @@ export function parseAS(info) {
     // 「再提升攻擊力（效果值）」前面沒有攻擊提升時就是獨立的條件攻擊提升
     take(c, /(?:又)?再提升攻擊力（效果值：(\d+)）/, (m) => { const b = last(fx, "asTeamBuff"), h = lastHeal(); if (b && c.cur) (b.extra ||= []).push({ cond: c.cur, eff: n(m[1]) }); else if (!b && c.cur) push({ type: "asTeamBuff", value: n(m[1]), ...(h?.filter ? { filter: h.filter } : {}) }); else return false; });
     take(c, /(?:若為|種族為)([^，。；（）的]+?)時回復更多（效果值：(\d+)）/, (m) => { const h = lastHeal(); if (!h) return false; h.raceBonus = { races: m[1].split(/[、或]/), eff: n(m[2]) }; });
+    take(c, /((?:[「＜][^」＞]+[」＞][與及]?)+)的?精靈越多則回復更多（效果值：(\d+)）(?:（上限：\d+階段）)?/, (m) => { const h = lastHeal(), who = parseWho(m[1]); if (!h || !who) return false; (h.perCount ||= []).push({ who, eff: n(m[2]) }); });
+    take(c, /擁有複屬性的精靈越多又再提升越多（效果值：(\d+)）/, (m) => { const b = last(fx, "asTeamBuff"); if (!b) return false; (b.perCount ||= []).push({ who: { hasSub: true }, eff: n(m[1]) }); });
     take(c, /種族為([^，。；（）的]+?)的精靈越多則回復更多（效果值：(\d+)）(?:（上限：(\d+)階段）)?/, (m) => { const h = lastHeal(); if (!h) return false; (h.perCount ||= []).push({ races: m[1].split("、"), eff: n(m[2]), ...(m[3] && n(m[3]) !== 5 ? { max: n(m[3]) } : {}) }); });
     // 兩個效果值的 perCount：回復＋攻擊／攻擊＋減傷
     take(c, /，?(?:當)?隊伍中(單屬性的精靈|純屬性的精靈|精靈持有的屬性|擁有複屬性的精靈)(?:越多|愈多)(?:則|，)?(?:則)?(?:又再提升|效果值提升越多|越提升效果值)（效果值：(\d+)、(\d+)）(?:（上限：(\d+)階段）)?/, (m) => {
@@ -1253,7 +1262,7 @@ export function parseAS(info) {
     if (!d) return false;
     (d.extra ||= []).push({ cond: { colorsTotalAtLeast: n(m[1]) }, eff: n(m[2]) }, ...(m[3] ? [{ cond: { colorsTotalAtLeast: n(m[3]) }, eff: n(m[4]) }] : []));
   });
-  take(c, /，?隊伍中(?:精靈)?持有的屬性越多則(?:再加重傷害|又再提升|回復更多)（效果值：(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.perCount ||= []).push({ attrs: true, eff: n(m[1]) }); });
+  take(c, /，?(?:當)?隊伍中(?:精靈)?持有的屬性越多則(?:再加重傷害|又再提升|回復更多)（效果值：(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.perCount ||= []).push({ attrs: true, eff: n(m[1]) }); });
   take(c, /，?隊伍中的?((?:[「＜][^」＞]+[」＞]與?)+)的?精靈越多則(?:再加重傷害|又再提升)（效果值：(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.perCount ||= []).push({ who: parseWho(m[1]), eff: n(m[2]) }); });
   // 擁有複屬性的精靈（才吃）：依照隊伍中「A」與「B」的精靈愈多提升愈多
   take(c, /[；，]?擁有複屬性的精靈又再依照隊伍中的((?:[「＜][^」＞]+[」＞]與?)+)的?精靈[愈越]多提升[愈越]多（效果值：(\d+)）/, (m) => { const b = last(fx, "asTeamBuff"); if (!b) return false; (b.perCount ||= []).push({ who: parseWho(m[1]), eff: n(m[2]), forSub: true }); });
