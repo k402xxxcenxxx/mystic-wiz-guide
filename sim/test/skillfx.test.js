@@ -1598,3 +1598,83 @@ test("s7 解析：刪去回答（連鎖消耗／HP條件，答案選項不模擬
   full7("刪除2個答案選項，剩餘HP在80%以下可找出答案");
   full7("刪除2個答案選項，HP全滿時可找出答案");
 });
+
+// ---- s1：屬性特效／種族特效／強化種族攻擊／種族數攻擊 ----
+test("s1 解析：屬性特效連擊的效果值分段（連鎖、HP、詛咒）與舊式 [共N%]", () => {
+  let r = parseAS("消耗全體隊友MAXHP的10%，依照連鎖數對火屬性以外的敵方單體發動特效5連擊（效果值：800，10ch以上：1550）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "asTeamCost", pct: 10 }, { type: "asDamage", target: "single", eff: { byChain: [[0, 800], [10, 1550]] }, hits: 5, onlyAttr: { attrs: ["火"], except: true } }]);
+  r = parseAS("對雷屬性以外的敵方單體發動特效2連擊（效果值：700，HP50%以下時：2150）");
+  assert.deepEqual(r.fx[0].extra, [{ cond: { hpBelow: 50 }, eff: 1450 }]);
+  r = parseAS("連續答對3題可對水屬性敵方單體發動連續3次特攻攻擊[共350%]");
+  assert.deepEqual(r.fx, [{ type: "asDamage", target: "single", eff: 250, hits: 3, onlyAttr: { attrs: ["水"] }, cond: { chainAtLeast: 3 } }]);
+  r = parseAS("給予雷屬性敵方單體連續3次特效傷害，剩餘HP在80%以上時再加重傷害[300%,450%]");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].extra, [{ cond: { hpAbove: 80 }, eff: 150 }]);
+});
+test("s1 解析：屬性特效連擊的條件變體（HP全滿、顏色數連擊數、HP以下又再提升、10連鎖時再給予特效傷害）", () => {
+  let r = parseAS("HP全滿時，可對雷屬性敵方單體發動特效3連擊（效果值：300）");
+  assert.deepEqual(r.fx[0].cond, { hpAbove: 100 });
+  r = parseAS("對雷、光屬性敵方單體發動特效3連擊（效果值：300），問題類型擁有2種顏色時則可4連擊，3種顏色時則可5連擊");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].hits, { byColors: [[1, 3], [2, 4], [3, 5]] });
+  r = parseAS("對水屬性敵方單體發動特效5連擊（效果值：250），HP30%以下又再提升（效果值：1100）");
+  assert.deepEqual(r.fx[0].extra, [{ cond: { hpBelow: 30 }, eff: 1100 }]);
+  r = parseAS("使用全體隊友MAXHP的10%，對水屬性以外敵方單體發動特效5連擊（效果值：1000），10連鎖時再給予特效傷害（效果值：500）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[1].extra, [{ cond: { chainAtLeast: 10 }, eff: 500 }]);
+});
+test("s1 解析：屬性特效（消耗隊友MAXHP、40連鎖降低消耗、回答快上限、吸取、隊長）", () => {
+  let r = parseAS("消耗全體隊友MAXHP的10%，提升給予雷屬性以外敵方單體特效傷害（效果值：900），20連鎖時又再提升特效傷害（效果值：1000），40連鎖時HP消耗量降為1%");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0], { type: "asTeamCost", pct: 10, reduced: { chainAtLeast: 40, pct: 1 } });
+  r = parseAS("給予雷屬性敵方單體特效傷害（效果值：250），若回答快則再加重傷害（效果值：70）（上限值：4階段）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].extra, [{ cond: { fastAnswer: true }, eff: 280 }]);
+  r = parseAS("4連鎖時可給予水屬性敵方單體特效傷害（效果值：500），並吸取敵人的HP（效果值：4）");
+  assert.equal(r.fx[0].lifesteal, 4);
+  r = parseAS("提升給予水屬性敵方單體的特效傷害（效果值：900），若為隊長時又再提升特效傷害（效果值：670）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].extra, [{ cond: { leader: true }, eff: 670 }]);
+  r = parseAS("依照特殊技能的使用次數提升給予火、雷屬性敵方單體的特效傷害（效果值：700、20ch以上：1850）");
+  assert.equal(r.status, "full");
+});
+test("s1 解析：種族特效（敵方若為X時再加重、X以外、全體基本攻擊、[a%,b%]）", () => {
+  let r = parseAS("給予敵方全體傷害（效果值：40），敵方若為物質或魔法生物時再加重傷害（效果值：50）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "asDamage", target: "all", eff: 40, raceSpecial: { races: ["物質", "魔法生物"], eff: 50 } }]);
+  r = parseAS("給予敵方全體傷害，敵方若為魔族、天使時再加重傷害[220%,320%]");
+  assert.deepEqual(r.fx, [{ type: "asDamage", target: "all", eff: 120, raceSpecial: { races: ["魔族", "天使"], eff: 100 } }]);
+  r = parseAS("提升給予敵方單體的傷害（效果值：300），並提升給予種族為術士以外之敵人的特效傷害（效果值：250）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].raceSpecial, { races: ["術士"], eff: 250, except: true });
+  r = parseAS("給予種族為物質的敵方單體特大傷害[350%?]");
+  assert.deepEqual(r.fx, [{ type: "asDamage", target: "single", eff: 250, onlyRace: ["物質"] }]);
+});
+test("s1 解析：強化種族攻擊（多種族又再提升、[+a%,+b%]、多種族隊友）與種族數攻擊", () => {
+  let r = parseAS("提升火屬性全體隊友的攻擊力（效果值：50），種族若為神族、術士時又再提升（效果值：50）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "asTeamBuff", value: 50, filter: { attrs: ["火"] }, raceBonus: { races: ["神族", "術士"], eff: 50 } }]);
+  r = parseAS("提升火屬性隊友的攻擊力，若為妖精或亞人時又再提升[+20%,+60%]");
+  assert.deepEqual(r.fx, [{ type: "asTeamBuff", value: 20, filter: { attrs: ["火"] }, raceBonus: { races: ["妖精", "亞人"], eff: 40 } }]);
+  r = parseAS("提升術士、戰士隊友的攻擊力（效果值：90）");
+  assert.deepEqual(r.fx, [{ type: "asTeamBuff", value: 90, filter: { races: ["術士", "戰士"] } }]);
+  r = parseAS("依照戰士夥伴數大幅提升給予敵方的傷害[x40%]");
+  assert.deepEqual(r.fx, [{ type: "asDamage", eff: 0, perRace: { races: ["戰士"], eff: 40 } }]);
+  r = parseAS("提升給予敵方單體的傷害（效果值：100），並依照天使與妖精夥伴數又再提升（效果值：100）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].perRace, { races: ["天使", "妖精"], eff: 100 });
+});
+test("s1 引擎：多種族／以外的 raceSpecial、onlyRace、多種族隊友強化", () => {
+  const enemies = [{ pos: "中", attr: "雷", hp: 1e9, race: "魔族" }];
+  const run = (text) => { const st = team([{ as1: { fx: parseAS(text).fx } }], enemies); runTurn(st, { ss: [], answer: { color: "火" } }); return dealt(st); };
+  const plain = run("提升給予敵方單體的傷害（效果值：100）");
+  assert.ok(run("提升給予敵方單體的傷害（效果值：100），並提升給予種族為魔族、天使之敵人的特效傷害（效果值：100）") > plain);
+  assert.equal(run("提升給予敵方單體的傷害（效果值：100），並提升給予種族為魔族以外之敵人的特效傷害（效果值：900）"), plain);
+  assert.equal(run("給予種族為天使的敵方單體特大傷害[350%?]"), 0);
+  assert.ok(run("給予種族為魔族的敵方單體特大傷害[350%?]") > 0);
+  // 卡片預設種族是戰士：吃得到「術士、戰士」強化，吃不到「神族、天使」
+  const atk = "提升給予敵方單體的傷害（效果值：100）。";
+  assert.ok(run(atk + "提升術士、戰士隊友的攻擊力（效果值：100）") > plain);
+  assert.equal(run(atk + "提升神族、天使隊友的攻擊力（效果值：100）"), plain);
+});
