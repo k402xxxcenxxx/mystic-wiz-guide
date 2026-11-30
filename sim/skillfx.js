@@ -117,6 +117,7 @@ export function parseSS(info, { type = "" } = {}) {
 
   // --- 代價 ---
   take(c, /每回合消耗(?:全體)?隊友MAXHP的(\d+)%/, (m) => { fx.push({ type: "hpDrain", pct: n(m[1]) }); });
+  take(c, /每回合消耗(?:自己|自身)?MAXHP的(\d+)%/, (m) => { fx.push({ type: "hpDrain", self: true, pct: n(m[1]) }); }); // 自己每回合扣血（持續回合取本技能的效果回合）
   take(c, /使用(?:全體)?隊友MAXHP的(\d+)%與每回合(\d+)%/, (m) => { fx.push({ type: "teamDamagePct", pct: n(m[1]) }, { type: "hpDrain", pct: n(m[2]) }); });
   take(c, /(?:HP100%時)?(?:使用|消耗)(?:自己)?(?:的)?MAXHP的(\d+)%/, (m) => { fx.push({ type: "selfDamagePct", pct: n(m[1]) }); });
   take(c, /(?:HP100%時)?(?:使用|消耗)全體隊友MAXHP的(\d+)%/, (m) => { fx.push({ type: "teamDamagePct", pct: n(m[1]) }); });
@@ -125,11 +126,12 @@ export function parseSS(info, { type = "" } = {}) {
 
   // --- 傷害（時限要比一般大魔術先比對）---
   take(c, /(\d+)回合後給予敵方單體(.)屬性傷害（效果值：(\d+)）/, (m) => { fx.push({ type: "timedDamage", after: n(m[1]), attr: m[2], pct: n(m[3]) }); });
-  take(c, /再給予(.)屬性傷害(\d+)回合（效果值：(\d+)）/, (m) => { fx.push({ type: "dot", attr: m[1], pct: n(m[3]), turns: n(m[2]) }); });
-  take(c, R("給予敵方(全體|單體)(?:連續(\\d+)次)?(AT)?(?:屬性)?傷害（效果值：(\\d+)(?:，(詛咒狀態時|若為隊長時|處於詛咒或異常狀態時)：(\\d+))?）"), (m) => {
+  take(c, /(?:並?在回合結束後)?再給予(.)屬性傷害(\d+)回合（效果值：(\d+)）/, (m) => { fx.push({ type: "dot", attr: m[1], pct: n(m[3]), turns: n(m[2]) }); });
+  take(c, R("(在回合結束後)?給予敵方(全體|單體)(?:連續(\\d+)次)?(AT)?(?:屬性)?傷害（效果值：(\\d+)(?:，(詛咒狀態時|若為隊長時|處於詛咒或異常狀態時)：(\\d+))?）"), (m0) => { const m = [m0[0], ...m0.slice(2)];
     const attrs = attrList(m[3]);
     const d = { type: "damage", target: T(m[1]), attrs: attrs.length ? attrs : ["self"], pct: n(m[4]), hits: m[2] ? n(m[2]) : 1, ignoreReflect };
     if (m[5]) d.alt = { cond: condOf(m[5]), pct: n(m[6]) };
+    if (m0[1]) { d.atTurnEnd = true; c.note.push("回合結束後傷害（近似為當下結算）"); }
     fx.push(d);
   });
   take(c, R("給予敵方(全體|單體)[^，。；\\[]*?(AT)屬性傷害\\s*\\[各?(\\d+)%\\??\\]"), (m) => { fx.push({ type: "damage", target: T(m[1]), attrs: attrList(m[2]), pct: n(m[3]), ignoreReflect }); });
@@ -179,7 +181,7 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, R("提升(?:(AT)屬性)?(?:全體)?隊友的攻擊力(\\d+)回合（效果值：(\\d+)(?:，[^）]*)?）"), (m) => { fx.push({ type: "atkBuff", value: n(m[3]), turns: n(m[2]), ...(m[1] ? { filter: { attrs: attrList(m[1]) } } : {}) }); });
   take(c, /賦予全體隊友提升(?:攻擊力|傷害)的效果(\d+)回合（效果值：(\d+)(?:，[^）]*)?）/, (m) => { fx.push({ type: "atkBuff", value: n(m[2]), turns: n(m[1]) }); });
   take(c, /提升隊友的攻擊力(\d+)回合（效果值：(\d+)）/, (m) => { fx.push({ type: "atkBuff", value: n(m[2]), turns: n(m[1]) }); });
-  take(c, /提升自己的攻擊力(\d+)回合（效果值：(\d+)）/, (m) => { fx.push({ type: "atkBuff", self: true, value: n(m[2]), turns: n(m[1]) }); });
+  take(c, /提升(?:自己的)?攻擊力(\d+)回合（效果值：(\d+)）/, (m) => { fx.push({ type: "atkBuff", self: true, value: n(m[2]), turns: n(m[1]) }); });
   take(c, /複屬性為(.)屬性(以外)?時又再提升（效果值：(\d+)）/, (m) => { const b = last(fx, "atkBuff"); if (!b) return false; b.subBonus = { attr: m[1], except: !!m[2], value: n(m[3]) }; });
   take(c, /提升全體隊友(\d+)(攻擊力和HP|HP|攻擊力)（上限值：(\d+)）/, (m) => { fx.push({ type: "statUp", value: n(m[1]), cap: n(m[3]), only: m[2] === "HP" ? "hp" : m[2] === "攻擊力" ? "atk" : undefined }); });
   take(c, /(?:賦予全體隊友)?減輕全屬性傷害的效果(\d+)回合（效果值：(\d+)）/, (m) => { fx.push({ type: "teamReduce", value: n(m[2]), turns: n(m[1]) }); });
@@ -234,6 +236,7 @@ export function parseSS(info, { type = "" } = {}) {
     fx.push({ type: "panelSpecial", c1, c2: { [k1]: Math.round((c1[k1] + c3[k1]) / 2), [k2]: Math.round((c1[k2] + c3[k2]) / 2) }, c3 });
   });
   take(c, /賦予(?:問題類型)?減輕(\d+)%傷害的效果/, (m) => { fx.push({ type: "panelSpecial", c1: { reduce: n(m[1]) }, c2: { reduce: n(m[1]) }, c3: { reduce: n(m[1]) } }); });
+  take(c, /(\d+)回合以內，/, (m) => { const p = last(fx, "panelSpecial"); if (!p) { if (!/將\d格問題類型化為/.test(text)) return false; c.note.push("盤面效果持續回合未模擬"); return; } p.turns = n(m[1]); c.note.push("盤面效果持續回合未模擬"); });
   // 徐徐回復＋減傷＋攻擊（發動中無法行動）
   take(c, /逐漸回復全體隊友的HP(\d+)回合並減輕傷害，又再提升攻擊力（效果值：(\d+)、(\d+)、(\d+)）（發動中無法行動）/, (m) => {
     const t = n(m[1]);
