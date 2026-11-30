@@ -103,7 +103,7 @@ export function createTeamBuilder({ db, root, statsRoot, statusEl, onChange }) {
         ${c ? `<div class="cname" title="${esc(c.name)}">${(c.attr || []).map((a) => `<i style="background:${ATTR_COLOR[a] || "#888"}"></i>`).join("")}${esc(c.short || c.name)}</div>
         <div class="hpatk">${st ? `HP ${st.hp}<br>攻 ${st.atk}` : ""}</div>
         <button class="potrow" data-act="pots" title="潛能">${c.potentials.map((p, i) => p.icon ? `<img referrerpolicy="no-referrer" src="${esc(im(p.icon))}" class="${i < n ? "" : "off"}">` : `<b class="${i < n ? "" : "off"}">${i + 1}</b>`).join("")}<span>${n === 10 ? "滿潛" : n + "潛"}</span></button>
-        <div class="crrow">${[0, 1].map((i) => { const name = (s.spec.crystals || [])[i]; const cr = name && db.crystals[name]; return `<button data-act="crystal" data-i="${i}" title="${esc(name || "潛在結晶")}">${cr?.icon ? `<img referrerpolicy="no-referrer" src="${esc(im(cr.icon))}">` : name ? `<span>${esc(name.slice(0, 4))}</span>` : "＋"}</button>`; }).join("")}</div>` : ""}
+        <div class="crrow">${[0, 1, 2].map((i) => { const name = (s.spec.crystals || [])[i]; const cr = name && db.crystals[name]; return `<button data-act="crystal" data-i="${i}" title="${esc(name || "潛在結晶")}">${cr?.icon ? `<img referrerpolicy="no-referrer" src="${esc(im(cr.icon))}">` : name ? `<span>${esc(name.slice(0, 4))}</span>` : "＋"}</button>`; }).join("")}</div>` : ""}
       </div>`;
     }).join("");
     tiles.querySelectorAll("[data-act]").forEach((b) => {
