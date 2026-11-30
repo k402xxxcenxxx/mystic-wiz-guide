@@ -772,14 +772,23 @@ test("解析：強化附帶爆擊率（N%／必定／傷害和爆擊率）", () 
   assert.deepEqual(r.fx.map((f) => f.who || f.to), ["one", "one"]);
   assert.equal(parseSS("提升隊友的攻擊力5回合（效果值：400），並有極低機率發動爆擊").fx[0].crit, undefined);
 });
-test("引擎：爆擊率＝盤面（複色20／全色40）＋強化，期望值 ×(1＋p×0.5)，上限 100%", () => {
-  const run = (text, ans) => { const st = team([{ ...asOnly, ss1: { name: "x", cd: 1, fx: text ? parseSS(text).fx : [] } }]); runTurn(st, { ss: text ? [{ pos: 1 }] : [], answer: ans }); return dealt(st); };
+test("引擎：爆擊率＝天然盤面（2色20／3色以上40，轉換格 0）＋強化，期望值 ×(1＋p×2)，上限 100%", () => {
+  const run = (text, ans, prep) => { const st = team([{ ...asOnly, ss1: { name: "x", cd: 1, fx: text ? parseSS(text).fx : [] } }]); prep?.(st); runTurn(st, { ss: text ? [{ pos: 1 }] : [], answer: ans }); return dealt(st); };
   const one = run("", { color: "火" });
-  assert.ok(Math.abs(run("", { color: "火", colors: 2 }) / one - 1.1) < 1e-9);
-  assert.ok(Math.abs(run("", { color: "ALL" }) / one - 1.2) < 1e-9);
+  assert.ok(Math.abs(run("", { color: "火", colors: 2 }) / one - 1.4) < 1e-9);
+  assert.ok(Math.abs(run("", { color: "火", colors: 3 }) / one - 1.8) < 1e-9);
+  assert.ok(Math.abs(run("", { color: "ALL" }) / one - 1.8) < 1e-9);
+  assert.ok(Math.abs(run("", {}, (st) => { st.panel = { colors: ["火", "水", "雷"], turns: 2, cells: 4, src: "測試" }; }) / one - 1) < 1e-9); // 轉換出來的 3 色題：沒有天然爆擊
   const b0 = run("提升隊友的攻擊力5回合（效果值：1200）", { color: "火" });
-  assert.ok(Math.abs(run("提升隊友的攻擊力5回合（效果值：1200），並有20%機率發動爆擊", { color: "火" }) / b0 - 1.1) < 1e-9);
-  assert.ok(Math.abs(run("提升隊友的攻擊力5回合（效果值：1200），並有80%機率發動爆擊", { color: "ALL" }) / b0 - 1.5) < 1e-9); // 80+40 → 上限 100%
+  assert.ok(Math.abs(run("提升隊友的攻擊力5回合（效果值：1200），並有20%機率發動爆擊", { color: "火" }) / b0 - 1.4) < 1e-9);
+  assert.ok(Math.abs(run("提升隊友的攻擊力5回合（效果值：1200），並有80%機率發動爆擊", { color: "ALL" }) / b0 - 3) < 1e-9); // 80+40 → 上限 100%
+});
+test("引擎：鐵壁只有爆擊打得進去，黃金鐵壁連爆擊也擋", () => {
+  const run = (wall, colors) => { const st = team([asOnly]); st.enemies[0].ironwall = wall; runTurn(st, { ss: [], answer: { color: "火", colors } }); return dealt(st); };
+  const one = run(false, 1);
+  assert.equal(run(true, 1), 0);
+  assert.ok(Math.abs(run(true, 2) / one - 0.6) < 1e-9); // 20% × 3 倍
+  assert.equal(run("gold", 2), 0);
 });
 // ---- r6：連擊／分散／累計承受傷害次數 ----
 test("AS：連擊段升級（7連擊並提升、則連續攻擊N次、又再連續攻擊N次、HP以下連續攻擊）與連鎖分段", () => {

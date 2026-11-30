@@ -96,7 +96,7 @@
 - 中文維基的「活動任務/<活動>/關卡資訊」、巴哈玩家的整理文是台版限定關卡的來源。
 - 對照 `stages/rethread-hard5.json` 寫：每隻敵人 `pos` `attr` `hp` `preemptive` `cycle`（每回合一組行動）`repeatFrom` `anger{cond, clear, preemptive, cycle}` `onDeath`。
   - 怒條件：`hpBelowPct` `deadCount` `oneDied` `ssUsed` `chainAtLeast`。
-  - 行動：`attackAll` `pierceAttackAll` `steal` `ratioAttack` `healAll` `healSelf` `reviveAll` `barrier`(layers/amount) `ironwall` `damageBlock` `reflect` `hpUp` `ssTaken` `chargeAllies` `skillDischarge` `curse` `allyPoison` `panelChange`(attr|colors, turns, partial) `note`。
+  - 行動：`attackAll` `pierceAttackAll` `steal` `ratioAttack` `healAll` `healSelf` `reviveAll` `barrier`(layers/amount) `ironwall`(gold＝黃金鐵壁) `damageBlock` `reflect` `hpUp` `ssTaken` `chargeAllies` `skillDischarge` `curse` `allyPoison` `panelChange`(attr|colors, turns, partial) `note`。
 - 屬性沒寫的標 `"?"`，打到時點一下敵人確認後再補。
 
 ## 還沒驗證的機制（網頁上可以切換）
