@@ -73,10 +73,10 @@ function take(ctx, re, fn) {
 }
 // 句中的條件（「7連鎖時」「3連鎖時可」「剩餘HP在50%以上時」）先標出位置並從原文拿掉
 function markConds(ctx) {
-  const re = /(\d+)連鎖時(?:又)?(?:可)?(?=[^（，。；]*?(?:提升|攻擊|回復|給予|發動|對敵|進行|減輕|吸收|連續))|剩餘HP在(\d+)%以上時，?(?:可)?(?=[^（，。；]*?(?:提升|攻擊|回復|給予|發動|對敵|進行))/g;
+  const re = /(\d+)連鎖時(?:又)?(?:可)?，?(?=[^（。；]*?(?:提升|攻擊|回復|給予|發動|對敵|進行|減輕|吸收|連續))|剩餘HP在(\d+)%以上時，?(?:可)?(?=[^（，。；]*?(?:提升|攻擊|回復|給予|發動|對敵|進行))|問題類型擁有(\d)種(?:以上的)?顏色(?:以上)?時(?!則連續)，?(?:可)?(?=[^（，。；]*?(?:提升|回復|給予|加重))/g;
   ctx.rest = ctx.rest.replace(re, (...m) => {
     const off = m[m.length - 2], s = m[0];
-    ctx.condEnd.set(off + s.length, m[1] ? { chainAtLeast: n(m[1]) } : { hpAbove: n(m[2]) });
+    ctx.condEnd.set(off + s.length, m[1] ? { chainAtLeast: n(m[1]) } : m[2] ? { hpAbove: n(m[2]) } : { colorsAtLeast: n(m[3]) });
     return " ".repeat(s.length);
   });
 }
@@ -496,6 +496,18 @@ export function parseAS(info) {
   take(c, /，?隊伍中的?([「＜][^」＞]+[」＞])精靈越多則(?:再加重傷害|又再提升)（效果值：(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.perCount ||= []).push({ who: parseWho(m[1]), eff: n(m[2]) }); });
   take(c, /，?(?:問題類型的顏色增加時|依照問題類型的顏色數量)(?:再|又再)?(?:加重傷害|提升|回復更多)（效果值：(\d+)、(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.extra ||= []).push({ cond: { colorsAtLeast: 2 }, eff: n(m[1]) }, { cond: { colorsAtLeast: 3 }, eff: n(m[2]) - n(m[1]) }); });
   take(c, /，?擁有(\d)種顏色時又再提升（效果值：(\d+)）/, (m) => addExtra({ colorsAtLeast: n(m[1]) }, n(m[2])));
+  // 顏色數決定連擊數：連續攻擊3次（效果值：100），問題類型擁有2種以上的顏色時則連續攻擊5次，並提升連擊傷害（效果值：1500）
+  take(c, /，?問題類型擁有(\d)種以上的顏色時則連續攻擊(\d+)次，並提升(?:連擊|特效)傷害（效果值：(\d+)）/, (m) => {
+    const d = last(fx, "asDamage"); if (!d) return false;
+    d.hits = { byColors: [[1, d.hits ?? 1], [n(m[1]), n(m[2])]] };
+    (d.extra ||= []).push({ cond: { colorsAtLeast: n(m[1]) }, eff: n(m[3]) });
+  });
+  // 2色、3色各一個效果值：問題類型擁有2種或3種顏色時，可回復水、雷屬性隊友的HP（效果值：30、34）
+  take(c, R("問題類型擁有2種或3種顏色時，?可?回復(AT)屬性隊友的HP（效果值：(\\d+)、(\\d+)）"), (m) => { push({ type: "asHeal", pct: { byColors: [[2, n(m[2])], [3, n(m[3])]] }, filter: { attrs: attrList(m[1]) } }); });
+  take(c, R("問題類型擁有2種或3種顏色時，?可?給予(AT)屬性敵方單體特效傷害（效果值：(\\d+)、(\\d+)）"), (m) => { push({ type: "asDamage", target: "single", eff: { byColors: [[2, n(m[2])], [3, n(m[3])]] }, onlyAttr: { attrs: attrList(m[1]) } }); });
+  // 連鎖與顏色數的分段（括號內是含基本 100% 的總倍率）
+  take(c, /(\d+)連鎖且問題類型擁有2種顏色，可提升給予敵方的傷害；擁有3種顏色時又再提升\[(\d+)%,(\d+)%,(\d+)%\]/, (m) => { push({ type: "asDamage", target: "single", eff: { byColors: [[1, n(m[2]) - 100], [2, n(m[3]) - 100], [3, n(m[4]) - 100]] }, cond: { chainAtLeast: n(m[1]) } }); });
+  take(c, /提升給予敵方的傷害，(\d+)連鎖時再加重傷害\[(\d+)%,(\d+)%\]/, (m) => { const L = c.cur || lead; if (!L?.chainAtLeast) return false; push({ type: "asDamage", target: "single", eff: { byChain: [[0, 0], [L.chainAtLeast, n(m[2]) - 100], [n(m[1]), n(m[3]) - 100]] } }); });
   take(c, /，?若(?:回答快|於\d+秒之內回答)則(?:又)?再(?:加重傷害|提升傷害|提升)（效果值：(\d+)）/, (m) => addExtra({ fastAnswer: true }, n(m[1])));
   take(c, /，?(?<!敵方)若為(.{1,4}?)時(?:又再提升|回復更多)（效果值：(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; d.raceBonus = { races: [m[1]], eff: n(m[2]) }; });
   take(c, /，?敵方若為(.)屬性時又再提升（效果值：(\d+)）/, (m) => { const d = last(fx, "asDamage"); if (!d) return false; d.special = { attrs: [m[1]], eff: n(m[2]) }; });
