@@ -2,6 +2,7 @@
 // 一次只讀使用者選的那張卡；結果存在 localStorage，7 天內不重抓。
 import { parsePotential, parseLCondition } from "./potfx.js";
 import { parseSS, parseAS } from "./skillfx.js";
+import { parseStagePage, enemyIds, cardDataInfo } from "./stagewiki.js";
 
 const API = "https://nekowiz.fandom.com/zh/api.php";
 export const WIKI = "https://nekowiz.fandom.com/zh/wiki/";
@@ -142,4 +143,17 @@ export function fetchCrystalCatalog() {
     }
     return out;
   });
+}
+
+// 關卡資訊頁（標題或網址）→ 關卡 JSON 初稿；敵人屬性／種族從 Template:Card/Data/<id> 查
+export async function fetchStage(input) {
+  const title = decodeURIComponent((input.match(/\/wiki\/([^?#]+)/) || [, input])[1]).replace(/_/g, " ").trim();
+  const j = await api({ action: "parse", page: title, prop: "wikitext", redirects: 1, formatversion: 2 });
+  const text = j.parse.wikitext, cards = {};
+  const ids = enemyIds(text);
+  for (let i = 0; i < ids.length; i += 50) {
+    const q = await api({ action: "query", prop: "revisions", rvprop: "content", rvslots: "main", formatversion: 2, titles: ids.slice(i, i + 50).map((id) => "Template:Card/Data/" + id).join("|") });
+    for (const pg of q.query.pages) if (pg.revisions) cards[pg.title.replace(/^[^:]+:Card\/Data\//, "")] = cardDataInfo(pg.revisions[0].slots.main.content);
+  }
+  return parseStagePage(text, j.parse.title, cards);
 }

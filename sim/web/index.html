@@ -94,6 +94,13 @@
   details { margin-top:12px; }
   .warn { color:var(--bad); font-size:13px; }
   .rules label { display:block; font-size:13px; }
+  .quest { border-top:1px solid var(--line); margin-top:10px; padding-top:6px; }
+  .battle { margin:6px 0 6px 8px; }
+  .battle summary input { width:16em; }
+  .enemy { border:1px solid var(--line); border-radius:10px; padding:6px 8px; margin:6px 0; }
+  .enemy .fl { display:block; font-size:13px; margin:4px 0; }
+  .enemy .fl input:not([type]) { width:100%; }
+  .enemy textarea { min-height:0; }
 </style>
 </head>
 <body>
@@ -118,6 +125,13 @@
         <textarea id="start" style="min-height:120px" placeholder='{"battle":4,"state":{"fullStats":24000,"allies":{"美幌":{"hp":21968,"charge":5,"k":5,"inL":true}}}}'></textarea>
       </details>
       <details class="rules"><summary class="muted">還沒驗證的機制開關</summary><div id="rules"></div></details>
+      <details id="stageEditor"><summary class="muted">關卡編輯器（從維基匯入、自建關卡）</summary>
+        <div class="row"><input id="seWiki" style="flex:1;min-width:0" placeholder="維基「關卡資訊」頁網址或標題，例：活動任務/神龍降臨Ⅱ/關卡資訊Ⅲ"><button id="seImport">從維基匯入</button></div>
+        <div class="row"><button id="seBlank">新增空白關卡</button><button id="seCopy">複製目前關卡來改</button><button class="primary" id="seSave">儲存</button><button id="seDownload">下載 JSON</button><label class="muted">讀取 JSON <input type="file" id="seLoad" accept=".json"></label><button id="seDelete">刪除這個自訂關卡</button></div>
+        <div id="seMsg" class="warn"></div>
+        <div id="seHelp" class="muted"></div>
+        <div id="seBody"></div>
+      </details>
     </section>
   </div>
   <div>

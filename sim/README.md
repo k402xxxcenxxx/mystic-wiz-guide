@@ -92,11 +92,17 @@
 4. 引擎沒有的技能類型，要在 `engine.js` 的 `ssEffect`／`asEffect` 加一個 case，並在 MECHANICS.md 記下依據。沒實作的效果在模擬結果裡會列成「未模擬：…」，不會悄悄略過。
 
 ### 新增一個關卡（從 GameWith／中文維基／巴哈）
+- **網頁的「關卡編輯器」**（關卡區塊下方）：
+  - 貼上維基「活動任務/…/關卡資訊」頁的網址或標題，按「從維基匯入」，會轉出初稿（`stagewiki.js`）：每個「== 段落 ==」是一個任務，round=1/2/3/boss 是各戰，敵人屬性／種族從 `Template:Card/Data/<id>` 查。
+  - 初稿要人工對照：灰字是維基原文；行動順序是照原文的「A→B↺」「憤怒後，…」排的，維基沒寫的普通攻擊傷害、引擎沒有的招式（殘滅大魔術、蓄力、盾…）會是「備註」，模擬時列成「未模擬」；5 隻敵人的站位是猜的。
+  - 行動一行一回合，一回合多個行動用「＋」串，例：`全體攻擊 1500＋中毒 1000`、`攻擊 2000 連擊3 對象2`、`（待機）`。
+  - 「儲存」存在這台瀏覽器（關卡選單裡「★」開頭），也可以下載 JSON；要放進內建關卡就把 JSON 放到 `data/stages/` 並加進 `index.json`。
+- 手寫 JSON：
 - GameWith 的「ボス戦攻略」表格最完整：先制、行動週期、怒條件、死亡時行動都有。
 - 中文維基的「活動任務/<活動>/關卡資訊」、巴哈玩家的整理文是台版限定關卡的來源。
 - 對照 `stages/rethread-hard5.json` 寫：每隻敵人 `pos` `attr` `hp` `preemptive` `cycle`（每回合一組行動）`repeatFrom` `anger{cond, clear, preemptive, cycle}` `onDeath`。
   - 怒條件：`hpBelowPct` `deadCount` `oneDied` `ssUsed` `chainAtLeast`。
-  - 行動：`attackAll` `pierceAttackAll` `steal` `ratioAttack` `healAll` `healSelf` `reviveAll` `barrier`(layers/amount) `ironwall`(gold＝黃金鐵壁) `damageBlock` `reflect` `hpUp` `ssTaken` `chargeAllies` `skillDischarge` `curse` `allyPoison` `panelChange`(attr|colors, turns, partial) `note`。
+  - 行動：`attackAll` `pierceAttackAll` `steal` `ratioAttack` `healAll` `healSelf` `reviveAll` `barrier`(layers/amount) `ironwall`(gold＝黃金鐵壁) `damageBlock` `reflect` `hpUp` `ssTaken` `chargeAllies` `skillDischarge` `curse` `allyPoison` `attack`(dmg, hits, targets|all) `seal`(turns, targets) `panelChange`(attr|colors, turns, partial) `note`。
 - 屬性沒寫的標 `"?"`，打到時點一下敵人確認後再補。
 
 ## 還沒驗證的機制（網頁上可以切換）

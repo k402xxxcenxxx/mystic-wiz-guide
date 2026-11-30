@@ -4,6 +4,7 @@ import { parseStrategy, selectSections, matchCard, matchCrystal, formatTurn } fr
 import { summaryText, logText } from "../report.js";
 import { createTeamBuilder } from "./team.js";
 import { searchCards } from "../wiki.js";
+import { createStageEditor, customStages } from "./stage-editor.js";
 
 const $ = (id) => document.getElementById(id);
 const getJson = (p) => fetch(p, { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error(p + " " + r.status); return r.json(); });
@@ -21,13 +22,33 @@ function readRun() {
   return { ...team.read(), stage: $("stage").value, quest: $("quest").value, hands: $("hands").value, start: $("start").value || undefined, rules: readRules() };
 }
 
-// ---------- 關卡 ----------
-$("stage").innerHTML = stages.map((s) => `<option value="${s.id}">${s.name}</option>`).join("");
+// ---------- 關卡（內建＋這台瀏覽器存的自訂關卡）----------
+function fillStages(sel) {
+  const mine = Object.values(customStages());
+  $("stage").innerHTML = stages.map((s) => `<option value="${s.id}">${s.name}</option>`).join("") + mine.map((s) => `<option value="${s.id}">★ ${s.name}</option>`).join("");
+  if (sel) $("stage").value = sel;
+}
+fillStages();
 async function loadStage(id) {
-  stageCache[id] ||= await getJson(`../data/stages/${id}.json`);
+  const mine = customStages()[id];
+  if (mine) stageCache[id] = mine; else stageCache[id] ||= await getJson(`../data/stages/${id}.json`);
   $("quest").innerHTML = Object.keys(stageCache[id].quests).map((q) => `<option>${q}</option>`).join("");
 }
-$("stage").onchange = () => loadStage($("stage").value);
+$("stage").onchange = () => { $("start").value = ""; loadStage($("stage").value); }; // 中途狀態是別關的，換關就清掉
+
+// ---------- 關卡編輯器 ----------
+const editor = createStageEditor({ root: $("stageEditor"), onSaved: async (s) => { fillStages(s?.id); await loadStage($("stage").value); } });
+$("seBlank").onclick = () => editor.blank();
+$("seCopy").onclick = () => { const id = $("stage").value; editor.edit(stageCache[id], !customStages()[id]); };
+$("seSave").onclick = () => editor.save();
+$("seDelete").onclick = () => editor.remove();
+$("seDownload").onclick = () => {
+  const s = editor.current(); if (!s) return;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(s, null, 2)], { type: "application/json" }));
+  a.download = (s.name || "stage") + ".json"; a.click();
+};
+$("seLoad").onchange = async (e) => { const s = JSON.parse(await e.target.files[0].text()); s.id ||= "custom:" + Date.now().toString(36); editor.load(s); };
 
 // ---------- 規則開關 ----------
 const RULE_TEXT = {
@@ -96,6 +117,7 @@ function render(res, run, quest, hands) {
   for (const b of res.battles) {
     html += `<h2>${b.name}（${b.turns.length} 回合）</h2><table><tr><th>回合</th>`;
     const t0 = b.turns[0];
+    if (!t0) { html += `</tr></table><div class="warn">這一戰沒有對到手順（手順要分段寫 R1／R2／Boss…）。</div>`; continue; }
     html += t0.enemies.map((e) => `<th>${e.pos}${e.attr && e.attr !== "?" ? "·" + e.attr : ""}</th>`).join("") + t0.allies.map((a) => `<th>${a.name}</th>`).join("") + "</tr>";
     b.turns.forEach((s, j) => {
       const t = (hands[b.index - 1] || [])[j];

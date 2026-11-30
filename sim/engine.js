@@ -376,6 +376,14 @@ function enemyAction(st, e, a, phase) {
       }
       break;
     }
+    case "attack": { // 單體／多目標攻擊（連擊＝同一目標打 hits 下）。shortcut: 目標由前排往後取（遊戲裡是隨機），要精準再加目標規則
+      const tg = a.all ? alive : alive.slice(0, a.targets || 1);
+      const raw = a.dmg * curseMult(e);
+      for (const u of tg) for (let k = 0; k < (a.hits || 1) && !u.dead; k++) hurtAlly(st, u, raw, "enemy", `${e.pos}攻擊`, e);
+      log(st, `　${e.pos}：攻擊 ${fmt(raw)}${a.hits > 1 ? `×${a.hits}` : ""} → ${tg.map((u) => u.name).join("、")}`);
+      break;
+    }
+    case "seal": (a.targets ? alive.slice(0, a.targets) : alive).forEach((u) => { u.sealed = Math.max(u.sealed || 0, a.turns + 1); }); log(st, `　${e.pos}：技能封印 ${a.turns} 回合`); break; // +1：回合結束會先扣一次
     case "steal": {
       // 咒印的攻擊力下降也算進偷竊（推測：ふて猫 5-1 用咒印扛偷竊）
       const ds = alive.map((u) => hurtAlly(st, u, a.dmg * curseMult(e), phase, `${e.pos}偷竊`));
@@ -394,13 +402,13 @@ function enemyAction(st, e, a, phase) {
       break;
     }
     case "panelChange": st.team.panelSpecial = null; setPanel(st, a.colors || (a.attr === "ALL" ? "ALL" : [a.attr]), a.turns ? a.turns + 1 : 0, `${e.pos}行動`, a.partial); break; // 敵人行動在答題之後：回合數 +1 讓它蓋到「下一題」；蓋掉我方盤面與其特殊效果
-    case "ironwall": (a.targets ? st.enemies.filter((o) => a.targets.includes(o.pos)) : [e]).forEach((o) => { o.ironwall = a.gold ? "gold" : true; }); break; // gold：黃金鐵壁（爆擊也打不進）
+    case "ironwall": (a.all ? st.enemies.filter((o) => !o.dead) : a.targets ? st.enemies.filter((o) => a.targets.includes(o.pos)) : [e]).forEach((o) => { o.ironwall = a.gold ? "gold" : true; }); break; // gold：黃金鐵壁（爆擊也打不進）
     case "damageBlock": e.block = a.value; break;
     case "reflect": e.reflect = true; break;
     case "hpUp": e.baseHp = e.maxHp; e.maxHp += a.value; e.hp += a.value; break;
     case "ssTaken": st.enemies.forEach((o) => { o.ssTaken = a.mult; o.asTaken = a.asMult ?? o.asTaken; }); break;
     case "chargeAllies": alive.filter((u) => !a.attrs || u.attrs.some((x) => a.attrs.includes(x))).forEach((u) => addCharge(st, u, a.value, "怒的加速")); log(st, `　${e.pos}：給我方加速 +${a.value}`); break;
-    case "skillDischarge": alive.forEach((u) => { if (!u.immune.has("skillDischarge")) { u.charge = 0; u.inL = false; } }); log(st, `　${e.pos}：技能放電（有免疫潛能的不受影響）`); break;
+    case "skillDischarge": alive.forEach((u) => { if (!u.immune.has("skillDischarge")) { u.charge = a.value ? Math.max(0, u.charge - a.value) : 0; u.inL = false; } }); log(st, `　${e.pos}：技能放電（有免疫潛能的不受影響）`); break; // value：技能釋放 N（扣 N）；沒寫＝全部放電
     case "curse":
       st.team.limitBreak = 0; st.team.adversity = 0; st.team.panelSpecial = null;
       alive.forEach((u) => { u.statUp = { hp: 0, atk: 0 }; u.curse = a.statDown; u.hp = Math.min(u.hp, maxHp(st, u)); });

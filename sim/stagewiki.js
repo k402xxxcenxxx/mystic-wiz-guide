@@ -1,0 +1,220 @@
+// 維基「活動任務/…/關卡資訊」的原始碼（wikitext）→ 模擬器的關卡 JSON 初稿；以及關卡編輯器用的行動文字格式。
+// 純字串處理，node 與瀏覽器共用。維基寫法：{{關卡數據/卡片|round=1|id=…|hp=…|attack=…|attack_target=all|cd=1{{初始CD|1}}|note={{Monster/Skill|…}}行動順序文字}}
+
+// ---------- 模板解析 ----------
+// 從 i（指向 "{{"）讀一個模板，回傳 { name, pos:[], named:{}, end }
+function readTemplate(s, i) {
+  let depth = 0, j = i, parts = [], cur = "", link = 0;
+  for (; j < s.length; j++) {
+    if (s.startsWith("{{", j)) { depth++; if (depth > 1) cur += "{{"; j++; continue; }
+    if (s.startsWith("}}", j)) { depth--; if (depth === 0) break; cur += "}}"; j++; continue; }
+    if (s.startsWith("[[", j)) { link++; cur += "[["; j++; continue; }
+    if (s.startsWith("]]", j)) { link--; cur += "]]"; j++; continue; }
+    if (s[j] === "|" && depth === 1 && !link) { parts.push(cur); cur = ""; continue; }
+    cur += s[j];
+  }
+  parts.push(cur);
+  const [name, ...args] = parts;
+  const pos = [], named = {};
+  for (const a of args) { const m = a.match(/^\s*([\w一-鿿]+)\s*=([\s\S]*)$/); if (m && !a.trimStart().startsWith("{{")) named[m[1]] = m[2].trim(); else pos.push(a.trim()); }
+  return { name: name.trim(), pos, named, end: j + 2 };
+}
+// 頂層模板與模板之間的文字
+export function templates(s) {
+  const out = []; let text = "";
+  for (let i = 0; i < s.length;) {
+    if (s.startsWith("{{", i)) { const t = readTemplate(s, i); out.push(t); i = t.end; } else { text += s[i++]; }
+  }
+  return { list: out, text: text.replace(/<br\s*\/?>/g, "").trim() };
+}
+
+// ---------- 招式 → 引擎行動 ----------
+const num = (x) => { const m = String(x ?? "").replace(/,/g, "").match(/-?\d+(\.\d+)?/); return m ? Number(m[0]) : null; };
+const ATTRS = ["火", "水", "雷", "光", "闇"];
+const targetsOf = (t) => (num(t) >= 5 || t === "all" ? null : num(t) || 1); // null＝全體
+// 維基招式（Monster/Skill）→ 引擎行動；沒對應的寫成 note，模擬時會列「未模擬」
+export function skillToAction(t, ctx = {}) {
+  const [a1, a2] = t.pos, n = t.named, name = t.pos.length ? a1 : "";
+  const turns = num(n.buff_round);
+  const note = (text) => ({ type: "note", text: text || wikiSkillText(t) });
+  switch (name) {
+    case "連擊": return { type: "attack", dmg: num(n.attack) ?? ctx.attack ?? 0, hits: num(n.atks) || 1, ...(targetsOf(n.target) ? { targets: targetsOf(n.target) } : { all: true }) };
+    case "全體中毒": case "中毒": return { type: "allyPoison", value: num(a2) ?? 0, ...(turns ? { turns } : {}) };
+    case "鐵壁防禦": return { type: "ironwall" };
+    case "黃金鐵壁": return { type: "ironwall", gold: true };
+    case "全體鐵壁防禦": return { type: "ironwall", all: true };
+    case "比例攻擊": return { type: "ratioAttack", pct: num(a2) ?? 0 };
+    case "技能釋放": return { type: "skillDischarge", ...(num(a2) ? { value: num(a2) } : {}) };
+    case "技能封印": case "封印": return { type: "seal", turns: turns || 1, ...(targetsOf(n.target) ? { targets: targetsOf(n.target) } : {}) };
+    case "技能反擊": return { type: "reflect" };
+    case "蘇生": return { type: "reviveAll", pct: num(a2) ?? 100 };
+    case "全體防護牆": case "防護牆": return { type: "barrier", mode: "amount", value: num(a2) ?? 0, ...(name === "防護牆" ? { target: "self" } : {}) };
+    case "全體多層防護": case "多層防護": return { type: "barrier", mode: "layers", value: num(a2) ?? 1, ...(name === "多層防護" ? { target: "self" } : {}) };
+    case "阻隔": case "全體阻隔": return { type: "damageBlock", value: num(n.const ?? a2) ?? 0 };
+    case "屬性特效": return { type: "attackAll", dmg: num(t.pos[2]) ?? 0, note: `${a2}屬性特效` }; // shortcut: 當成全體攻擊（對該屬性的加倍沒算），要精準再加屬性判斷
+    case "變換問題類型": { const at = [a2, t.pos[2], t.pos[3]].filter((x) => ATTRS.includes(x)); return at.length ? { type: "panelChange", colors: at, ...(turns ? { turns } : {}) } : note(); }
+    default: return note();
+  }
+}
+export function wikiSkillText(t) {
+  const n = t.named;
+  const extra = [...t.pos.slice(1).filter((x) => x && !x.startsWith("{{")), n.attack && `傷害 ${n.attack}`, n.atks && `${n.atks} 次`, n.target && `對 ${n.target} 張`, n.buff_round && `${n.buff_round} 回合`, n.hp && `HP 低於 ${n.hp}`, n.down && `${n.down} 名被擊倒`].filter(Boolean);
+  return [t.pos[0], ...extra].join(" ");
+}
+
+// ---------- 一隻敵人 ----------
+const SPECIAL = new Set(["先制", "憤怒", "死亡時行動"]);
+const ALIAS = { 技反: "技能反擊", 毒: "中毒", AS封印: "答題技能封印", 封印: "封印", 鐵壁: "鐵壁防禦", 殘滅: "殘滅大魔術" };
+// 「先制技反→毒→全體攻擊↺」→ 每回合一組行動；token 依序對到 note 裡的招式，「全體攻擊／攻擊」是普通攻擊
+// 開頭的「先制X」：note 裡有先制模板就已處理；沒有（例如「憤怒後，先制殘滅大魔術→…」）就把 X 當先制行動
+function arrowCycle(text, skills, basic) {
+  text = text.replace(/[，,。\s]+$/, "");
+  if (!text.includes("→") && !/↺/.test(text)) return null;
+  const used = new Set(), out = [], pre = [];
+  const find = (key) => { const i = skills.findIndex((s, k) => !used.has(k) && (s.pos[0].includes(key) || key.includes(s.pos[0]))); return i >= 0 ? i : skills.findIndex((s) => s.pos[0].includes(key) || key.includes(s.pos[0])); };
+  const toks = text.replace(/[()（）↺]/g, "").split("→");
+  if (/^\s*先制/.test(toks[0])) { const key = toks.shift().trim().replace(/^先制/, ""), j = find(ALIAS[key] || key); if (j >= 0) { used.add(j); pre.push(skills[j].action); } }
+  for (const raw of toks) {
+    const m = raw.trim().match(/^(.*?)\s*(?:\*|×)\s*(\d+)$/);
+    const tok = (m ? m[1] : raw).trim().replace(/[，,。]+$/, ""), times = m ? Number(m[2]) : 1;
+    if (!tok) continue;
+    let act;
+    if (/^(全體)?攻擊$/.test(tok)) act = basic();
+    else {
+      const j = find(ALIAS[tok] || tok);
+      if (j < 0) act = { type: "note", text: tok };
+      else { used.add(j); act = skills[j].action; }
+    }
+    for (let k = 0; k < times; k++) out.push([act]);
+  }
+  return out.length ? { pre, cycle: out } : null;
+}
+function angerCond(t) {
+  const n = t.named;
+  if (n.hp) return { type: "hpBelowPct", value: num(n.hp) };
+  if (n.down) return num(n.down) <= 1 ? { type: "oneDied" } : { type: "deadCount", value: num(n.down) };
+  if (n.chain) return { type: "chainAtLeast", value: num(n.chain) };
+  return null;
+}
+// 普通攻擊的週期：cd＝每幾回合行動一次，初始CD＝第一次在第幾回合
+function withCd(cycle, period, initial) {
+  const pad = (turn) => [turn, ...Array(Math.max(0, period - 1)).fill([])];
+  const body = cycle.flatMap(pad);
+  const lead = Array(Math.max(0, initial - 1)).fill([]);
+  return { cycle: [...lead, ...body], ...(lead.length ? { repeatFrom: lead.length } : {}) };
+}
+
+export function enemyFromCard(t, info = {}) {
+  const n = t.named;
+  const cdRaw = n.cd || "";
+  const initM = cdRaw.match(/初始CD\|(\d+)/), lead = num(cdRaw.replace(/\{\{[^}]*\}\}/g, ""));
+  const period = lead || (initM ? Number(initM[1]) : 1), initial = initM ? Number(initM[1]) : period;
+  const atk = num(n.attack);
+  const all = /^(all|全體)$/.test(n.attack_target || "");
+  const basic = () => (atk == null ? { type: "note", text: "普通攻擊（維基沒寫傷害，請補）" } : all ? { type: "attackAll", dmg: atk } : { type: "attack", dmg: atk });
+  const { list, text } = templates(n.note || "");
+  const e = { attr: info.attr || "?", ...(info.attr ? {} : { attrGuess: true }), hp: num(n.hp) ?? 0, name: info.name || n.id, ...(info.race ? { race: info.race } : {}), wiki: n.note ? templates(n.note).text || list.map(wikiSkillText).join("、") : "" };
+  // 依「憤怒」把招式分成怒前、怒後
+  const ai = list.findIndex((x) => x.pos[0] === "憤怒");
+  const before = ai < 0 ? list : list.slice(0, ai), after = ai < 0 ? [] : list.slice(ai + 1);
+  const pre = (xs) => xs.filter((x) => x.pos[0] === "先制").flatMap((x) => {
+    const inner = templates(x.pos.slice(1).join("|")).list;
+    if (inner.length) return inner.map((y) => skillToAction(y, { attack: atk }));
+    const t = targetsOf(x.named.target); // 「{{Monster/Skill|先制|attack=400|target=5}}」＝先制普通攻擊
+    return x.named.attack ? [t ? { type: "attack", dmg: num(x.named.attack) ?? 0, ...(t > 1 ? { targets: t } : {}) } : { type: "attackAll", dmg: num(x.named.attack) ?? 0 }] : [];
+  });
+  const normal = (xs) => xs.filter((x) => !SPECIAL.has(x.pos[0])).map((x) => ({ ...x, action: skillToAction(x, { attack: atk }) }));
+  const [txtBefore, txtAfter] = text.split(/憤怒後[，,]?/);
+  const cyc = (skills, txt) => arrowCycle(txt || "", skills, basic) || { pre: [], cycle: skills.length ? skills.map((s) => [s.action]) : [[basic()]] };
+  const c0 = cyc(normal(before), txtBefore), p = [...pre(before), ...c0.pre];
+  if (p.length) e.preemptive = p;
+  Object.assign(e, withCd(c0.cycle, period, initial));
+  const death = list.filter((x) => x.pos[0] === "死亡時行動").flatMap((x) => templates(x.pos.slice(1).join("|")).list.map((y) => skillToAction(y)));
+  if (death.length) e.onDeath = death;
+  if (ai >= 0) {
+    const at = list[ai], c = angerCond(at);
+    const changed = templates(at.pos.slice(1).join("|")).list.map((y) => ({ ...y, action: skillToAction(y, { attack: atk }) }));
+    const afterNormal = [...changed, ...normal(after)];
+    const c1 = cyc(afterNormal, txtAfter), ap = [...pre(after), ...c1.pre];
+    e.anger = { cond: c || { type: "note", text: wikiSkillText(at) }, ...(ap.length ? { preemptive: ap } : {}), cycle: c1.cycle };
+  }
+  return e;
+}
+
+// 敵人站位：維基照畫面由左到右寫。shortcut: 5 隻的順序照 GameWith 慣例（左上 右上 左下 中 右下）猜，實際打到時再改
+const POS = { 1: ["中"], 2: ["左", "右"], 3: ["左", "中", "右"], 4: ["左上", "右上", "左下", "右下"], 5: ["左上", "右上", "左下", "中", "右下"] };
+
+// 整頁 → { name, quests, battles }；cards：id → { name, attr, race }
+export function parseStagePage(wikitext, title, cards = {}) {
+  const sections = wikitext.split(/^==\s*(.+?)\s*==\s*$/m);
+  const stage = { id: "wiki:" + title, name: title.replace(/^活動任務\//, "").replace(/\/關卡資訊/, " ").trim(), sources: ["https://nekowiz.fandom.com/zh/wiki/" + encodeURIComponent(title)], notes: "由維基關卡資訊自動轉出的初稿：敵人屬性、站位、行動順序請對照實戰確認。", quests: {}, battles: {} };
+  for (let k = 1; k < sections.length; k += 2) {
+    const qname = sections[k].replace(/\s+/g, " ").trim(), body = sections[k + 1];
+    const cardsT = templates(body).list.filter((t) => t.name === "關卡數據/卡片");
+    if (!cardsT.length) continue;
+    const rounds = [];
+    for (const t of cardsT) { const r = t.named.round || "?"; let g = rounds.find((x) => x.r === r); if (!g) rounds.push((g = { r, cards: [] })); g.cards.push(t); }
+    const qid = `Q${Object.keys(stage.quests).length + 1}`;
+    stage.quests[`${qid} ${qname}`] = rounds.map((g, i) => {
+      const id = `${qid}-${g.r === "boss" ? "boss" : i + 1}`;
+      const pos = POS[g.cards.length] || g.cards.map((_, j) => `#${j + 1}`);
+      stage.battles[id] = { name: `${qname} ${g.r === "boss" ? "Boss" : "第 " + g.r + " 戰"}`, enemies: g.cards.map((c, j) => ({ pos: pos[j], ...enemyFromCard(c, cards[c.named.id] || {}), ...(g.r === "boss" && j === Math.floor(g.cards.length / 2) ? { boss: true } : {}) })) };
+      return id;
+    });
+  }
+  return stage;
+}
+// 頁面裡所有敵人 id（拿去查 Card/Data/<id> 的屬性）
+export const enemyIds = (wikitext) => [...new Set(templates(wikitext.replace(/^==.*==$/gm, "")).list.filter((t) => t.name === "關卡數據/卡片").map((t) => t.named.id).filter(Boolean))];
+// Template:Card/Data/<id> 的原始碼 → { name, attr, race }
+export function cardDataInfo(src) {
+  const g = (k) => (src.match(new RegExp(`\\|${k}=([^\\n|]*)`)) || [])[1]?.trim();
+  return { name: g("name"), attr: ATTRS.includes(g("prop")) ? g("prop") : undefined, race: g("breed") || undefined };
+}
+
+// ---------- 編輯器用的行動文字格式 ----------
+// 一行＝一組行動，用「＋」串；例：「全體攻擊 1500＋中毒 1000」「攻擊 2000 連擊3 對象2」「（待機）」
+const LABEL = { attackAll: "全體攻擊", pierceAttackAll: "貫穿全體攻擊", attack: "攻擊", allyPoison: "中毒", ironwall: "鐵壁", ratioAttack: "比例攻擊", skillDischarge: "技能釋放", seal: "封印", reflect: "技能反擊", reviveAll: "全體復活", healAll: "全體回復", healSelf: "自身回復", barrier: "結界", damageBlock: "阻隔", panelChange: "變換盤面", curse: "詛咒", steal: "偷取", hpUp: "HP提升", chargeAllies: "我方充能", note: "備註" };
+const TYPE = Object.fromEntries(Object.entries(LABEL).map(([k, v]) => [v, k]));
+export const ACTION_HELP = "全體攻擊 N｜貫穿全體攻擊 N｜攻擊 N 連擊K 對象K｜中毒 N｜鐵壁（黃金／全體）｜比例攻擊 N%｜技能釋放 [N]｜封印 回合N [對象K]｜技能反擊｜全體復活 N%｜全體回復 N%｜自身回復 N%｜結界 數值N／層數N [自身]｜阻隔 N｜變換盤面 火水 [回合N]｜詛咒 N｜偷取 N｜HP提升 N｜我方充能 N｜備註 文字";
+export function fmtAction(a) {
+  const L = LABEL[a.type] || a.type;
+  switch (a.type) {
+    case "attackAll": case "pierceAttackAll": return `${L} ${a.dmg}${a.perDead ? ` 每倒一隻+${a.perDead}` : ""}`;
+    case "attack": return `${L} ${a.dmg}${a.hits > 1 ? ` 連擊${a.hits}` : ""}${a.all ? " 全體" : a.targets > 1 ? ` 對象${a.targets}` : ""}`;
+    case "allyPoison": case "damageBlock": case "hpUp": case "chargeAllies": return `${L} ${a.value}`;
+    case "ironwall": return L + (a.gold ? " 黃金" : "") + (a.all ? " 全體" : "");
+    case "ratioAttack": case "reviveAll": case "healAll": case "healSelf": return `${L} ${a.pct}%`;
+    case "skillDischarge": return L + (a.value ? ` ${a.value}` : "");
+    case "seal": return `${L} 回合${a.turns}${a.targets ? ` 對象${a.targets}` : ""}`;
+    case "barrier": return `${L} ${a.mode === "layers" ? "層數" : "數值"}${a.value}${a.target === "self" ? " 自身" : ""}`;
+    case "panelChange": return `${L} ${(a.colors || [a.attr]).join("")}${a.turns ? ` 回合${a.turns}` : ""}`;
+    case "curse": return `${L} ${a.statDown}`;
+    case "steal": return `${L} ${a.dmg}`;
+    case "note": return `${L} ${a.text}`;
+    default: return Object.keys(a).length === 1 ? L : `${L} ${JSON.stringify(a)}`;
+  }
+}
+export function parseAction(s) {
+  s = s.trim();
+  const [head, ...rest] = s.split(/\s+/), arg = rest.join(" "), type = TYPE[head];
+  const N = num(arg), kv = (k) => num((arg.match(new RegExp(k + "\\s*(\\d+)")) || [])[1]);
+  switch (type) {
+    case undefined: if (rest.length === 0 && head.startsWith("{")) return JSON.parse(head); throw new Error(`看不懂的行動「${s}」（可用：${ACTION_HELP}）`);
+    case "attackAll": case "pierceAttackAll": return { type, dmg: N ?? 0, ...(kv("每倒一隻\\+") ? { perDead: kv("每倒一隻\\+") } : {}) };
+    case "attack": return { type, dmg: N ?? 0, ...(kv("連擊") > 1 ? { hits: kv("連擊") } : {}), ...(/全體/.test(arg) ? { all: true } : kv("對象") ? { targets: kv("對象") } : {}) };
+    case "allyPoison": case "damageBlock": case "hpUp": case "chargeAllies": return { type, value: N ?? 0 };
+    case "ironwall": return { type, ...(/黃金/.test(arg) ? { gold: true } : {}), ...(/全體/.test(arg) ? { all: true } : {}) };
+    case "ratioAttack": case "reviveAll": case "healAll": case "healSelf": return { type, pct: N ?? 0 };
+    case "skillDischarge": return { type, ...(N ? { value: N } : {}) };
+    case "seal": return { type, turns: kv("回合") || 1, ...(kv("對象") ? { targets: kv("對象") } : {}) };
+    case "barrier": return { type, mode: /層/.test(arg) ? "layers" : "amount", value: N ?? 1, ...(/自身/.test(arg) ? { target: "self" } : {}) };
+    case "panelChange": return { type, colors: [...arg.split(/\s/)[0]].filter((c) => ATTRS.includes(c)), ...(kv("回合") ? { turns: kv("回合") } : {}) };
+    case "curse": return { type, statDown: N ?? 0 };
+    case "steal": return { type, dmg: N ?? 0 };
+    case "note": return { type, text: arg };
+    default: return { type };
+  }
+}
+export const fmtTurn = (acts) => (acts.length ? acts.map(fmtAction).join("＋") : "（待機）");
+export const parseTurn = (line) => (/^\s*(（待機）|待機|-)?\s*$/.test(line) ? [] : line.split(/[＋+](?![^{]*})/).map(parseAction));
