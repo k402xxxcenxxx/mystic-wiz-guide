@@ -835,7 +835,7 @@ function asBuffFor(st, u) {
   for (const b of [...(st.team.buffs || []), ...(st.team.asTeamBuff || [])]) {
     if (b.owner && b.owner !== u) continue;
     if (b.units && !b.units.includes(u)) continue;
-    if (!attrMatch(b.filter, u) || (b.filter?.attr && !u.attrs.includes(b.filter.attr)) || (b.filter?.race && u.card.race !== b.filter.race) || !whoMatch(u, b.who)) continue;
+    if (!attrMatch(b.filter, u) || (b.filter?.attr && !u.attrs.includes(b.filter.attr)) || (b.filter?.race && u.card.race !== b.filter.race) || (b.filter?.races && !b.filter.races.includes(u.card.race)) || !whoMatch(u, b.who)) continue;
     v += b.value + perCountSum(st, b.perCount, u);
     for (const bc of b.byCounter || []) v += bc.max * Math.min(1, counterVal(st, bc) / bc.cap); // 任務累計（回復量）
     if (b.subBonus && subBonusOK(u, b.subBonus)) v += b.subBonus.value;
@@ -906,10 +906,11 @@ function asEffect(st, u, f, ctx, target, mult) {
       let targets = f.target === "all" || f.target === "spread" || (f.allAt && condOK(st, u, f.allAt)) ? targetsOf(st) : [target].filter((e) => e && !e.dead);
       // 屬性特效 AS 只打符合屬性的敵人
       if (f.onlyAttr) { const oa = f.onlyAttr.party ? st.party.flatMap((x) => x.attrs) : f.onlyAttr.attrs; targets = targets.filter((e) => (f.onlyAttr.except ? !oa.includes(e.attr) : oa.includes(e.attr))); } // party：X＝隊伍擁有的屬性
+      if (f.onlyRace) targets = targets.filter((e) => f.onlyRace.includes(e.race)); // 種族特效 AS 只打符合種族的敵人
       const split = f.target === "spread" ? Math.max(1, targets.length) : 1;
       let tot = 0;
       for (const e of targets) {
-        const sp = (f.perPartyAttr ? f.perPartyAttr * Math.min(5, st.party.filter((x) => !x.dead && x.attrs.includes(e.attr)).length) : 0) + (f.special && f.special.attrs.includes(e.attr) && condOK(st, u, f.special.cond, ctx.colors) ? f.special.eff : 0) + (f.raceSpecial && f.raceSpecial.races.includes(e.race) ? f.raceSpecial.eff : 0);
+        const sp = (f.perPartyAttr ? f.perPartyAttr * Math.min(5, st.party.filter((x) => !x.dead && x.attrs.includes(e.attr)).length) : 0) + (f.special && f.special.attrs.includes(e.attr) && condOK(st, u, f.special.cond, ctx.colors) ? f.special.eff : 0) + [].concat(f.raceSpecial || []).reduce((a, r) => a + (r.races.includes(e.race) !== !!r.except ? r.eff : 0), 0); // raceSpecial 可以是陣列；except＝「X 以外」
         const cp = critOf(st, u, ctx.colors);
         const raw = (1 + cp / 100 * (st.rules.critMult - 1)) * atkOf(st, u) * (100 + eff + sp) / 100 * (1 + (st.chain + (st.team.chainTemp || 0)) / 100) * advFor(st, u).dealt * u.dmgMult * (u.colorMult && ctx.colors >= u.colorMult.n ? u.colorMult.value : 1) * selfMult * mult / split; // colorMult：shortcut 「答對 N 色」當成 N 色以上，要精準再改成剛好 N 色
         // AS 連擊：每一下都是完整效果值（沿用 5-1 校驗過的算法）；SS 多重魔術才是平分
@@ -922,7 +923,7 @@ function asEffect(st, u, f, ctx, target, mult) {
       break;
     }
     case "asTeamCost": { // AS 的代價：消耗全體隊友 MAXHP 的 N%（累計承受傷害次數夠多時降低）
-      const pct = f.reduced && condOK(st, u, { hitsTakenAtLeast: f.reduced.hitsTakenAtLeast }) ? f.reduced.pct : f.pct;
+      const pct = f.reduced && condOK(st, u, f.reduced.chainAtLeast != null ? { chainAtLeast: f.reduced.chainAtLeast } : { hitsTakenAtLeast: f.reduced.hitsTakenAtLeast }) ? f.reduced.pct : f.pct;
       st.party.filter((x) => !x.dead).forEach((x) => { x.hp = Math.max(1, x.hp - maxHp(st, x) * pct / 100); });
       break;
     }
