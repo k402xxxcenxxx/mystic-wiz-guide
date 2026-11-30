@@ -185,6 +185,8 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /賦予全體隊友提升(?:攻擊力|傷害)的效果(\d+)回合（效果值：(\d+)(?:，[^）]*)?）/, (m) => { fx.push({ type: "atkBuff", value: n(m[2]), turns: n(m[1]) }); });
   take(c, /提升隊友的攻擊力(\d+)回合（效果值：(\d+)）/, (m) => { fx.push({ type: "atkBuff", value: n(m[2]), turns: n(m[1]) }); });
   take(c, /提升自己的攻擊力(\d+)回合（效果值：(\d+)）/, (m) => { fx.push({ type: "atkBuff", self: true, value: n(m[2]), turns: n(m[1]) }); });
+  // 犧牲連鎖強化：每回合消耗 N 連鎖，強化持續到回合數結束（只接句首；「N連鎖以上時每回合消耗…」的升級段未處理）
+  take(c, /^每回合消耗(\d+)連鎖，?/, (m) => { const b = last(fx, "atkBuff"); if (!b) return false; b.drain = n(m[1]); });
   take(c, /複屬性為(.)屬性(以外)?時又再提升（效果值：(\d+)）/, (m) => { const b = last(fx, "atkBuff"); if (!b) return false; b.subBonus = { attr: m[1], except: !!m[2], value: n(m[3]) }; });
   take(c, /提升全體隊友(\d+)(攻擊力和HP|HP|攻擊力)（上限值：(\d+)）/, (m) => { fx.push({ type: "statUp", value: n(m[1]), cap: n(m[3]), only: m[2] === "HP" ? "hp" : m[2] === "攻擊力" ? "atk" : undefined }); });
   take(c, /(?:賦予全體隊友)?減輕全屬性傷害的效果(\d+)回合（效果值：(\d+)）/, (m) => { fx.push({ type: "teamReduce", value: n(m[2]), turns: n(m[1]) }); });

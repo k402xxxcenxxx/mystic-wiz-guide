@@ -196,3 +196,12 @@ test("AS 減傷的隊長加成：若為隊長時再減輕5%", () => {
   assert.equal(r.status, "full");
   assert.deepEqual(r.fx[1], { type: "asPartyReduce", value: 5, stages: 1, cap: 5, extra: [{ cond: { leader: true }, eff: 5 }] });
 });
+test("犧牲連鎖強化：每回合消耗N連鎖 → atkBuff.drain，引擎每回合扣連鎖", () => {
+  const r = parseSS("每回合消耗2連鎖，提升隊友的攻擊力10回合（效果值：200）", { type: "犧牲連鎖強化" });
+  assert.deepEqual(r.fx, [{ type: "atkBuff", value: 200, turns: 10, drain: 2 }]);
+  assert.equal(r.status, "full");
+  const st = team([{ ss1: { name: "犧牲", cd: 1, fx: r.fx } }]);
+  st.chain = 10;
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(st.chain, 8);
+});
