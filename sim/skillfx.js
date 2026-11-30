@@ -154,8 +154,7 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /每回合消耗(?:自己|自身)?MAXHP的(\d+)%/, (m) => { fx.push({ type: "hpDrain", self: true, pct: n(m[1]) }); }); // 自己每回合扣血（持續回合取本技能的效果回合）
   take(c, /使用(?:全體)?隊友MAXHP的(\d+)%與每回合(\d+)%/, (m) => { fx.push({ type: "teamDamagePct", pct: n(m[1]) }, { type: "hpDrain", pct: n(m[2]) }); });
   take(c, /(?:HP100%時)?(?:使用|消耗)(?:自己)?(?:的)?MAXHP的(\d+)%/, (m) => { fx.push({ type: "selfDamagePct", pct: n(m[1]) }); });
-  take(c, /(?:HP100%時)?(?:使用|消耗)全體隊友MAXHP的(\d+)%/, (m) => { fx.push({ type: "teamDamagePct", pct: n(m[1]) }); });
-  take(c, /使用(\d+)點HP/, (m) => { fx.push({ type: "selfDamageFlat", value: n(m[1]) }); });
+  take(c, /(HP100%時)?(?:使用|消耗)全體隊友MAXHP的(\d+)%/, (m) => { fx.push({ type: "teamDamagePct", pct: n(m[2]), ...(m[1] ? { cond: { hpAbove: 100 } } : {}) }); });  take(c, /使用(\d+)點HP/, (m) => { fx.push({ type: "selfDamageFlat", value: n(m[1]) }); });
   take(c, /(?:全體隊友)?蓄力(\d+)回合後?，?/, (m) => { fx.push({ type: "chargeUp", turns: n(m[1]) }); });
 
   // --- 傷害（時限要比一般大魔術先比對）---
@@ -233,7 +232,13 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /使攻擊或異常狀態攻擊等效果失效(\d+)回合/, (m) => { fx.push({ type: "allyBlock", value: 1e12, turns: n(m[1]) }); });
   take(c, /賦予全體隊友全屬性傷害失效(\d+)回合（效果值：(\d+)(?:，[^）]*)?）/,(m) => { fx.push({ type: "allyBlock", value: n(m[2]), turns: n(m[1]) }); });
   take(c, /(\d+)回合內即使遭受致命傷害，也可以(\d+)%HP狀態復活(?:一位隊友)?（僅限一次(?:，可指定對象)?）/, (m) => { fx.push({ type: "guts", pct: n(m[2]), turns: n(m[1]) }); });
-  take(c, R("使(?:(AT)屬性)?(?:全體)?隊友(?:以(\\d+)%HP狀態)?復活(?:（效果值：(\\d+)）|\\s*\\[(\\d+)%\\])?"), (m) => { fx.push({ type: "revive", pct: n(m[2] || m[3] || m[4] || 1), ...(m[1] ? { filter: { attrs: attrList(m[1]) } } : {}) }); });
+  // 「回復全體隊友的HP、回復異常狀態 [50%]」：句尾的 [N%] 是 HP 回復量（效果值寫在最後面），要在復活之前取走
+  let healBracket = false;
+  take(c, R("回復(?:(AT)屬性)?全體隊友(?:的|中量)?HP(?=[^\\[（]*\\[(\\d+)%\\])"), (m) => { healBracket = true; fx.push({ type: "heal", pct: n(m[2]), ...(m[1] ? { filter: { attrs: attrList(m[1]) } } : {}) }); });
+  take(c, /並?回復HP\s*\[(\d+)%\]/, (m) => { fx.push({ type: "heal", pct: n(m[1]) }); });
+  take(c, /\s*\[\d+%\]/, () => healBracket);
+  take(c, R("使(?:(AT)屬性)?(?:全體)?隊友(?:以(\\d+)%HP(?:狀態)?)?復活(?:（效果值：(\\d+)）|\\s*\\[(\\d+)%\\])?"), (m) => { fx.push({ type: "revive", pct: n(m[2] || m[3] || m[4] || 1), ...(m[1] ? { filter: { attrs: attrList(m[1]) } } : {}) }); });
+  take(c, /，?(\d+)連鎖時則以(\d+)%HP狀態復活/, (m) => { const r = last(fx, "revive"); if (!r) return false; r.pct = { byChain: [[0, r.pct], [n(m[1]), n(m[2])]] }; });
 
   // --- 敵方狀態 ---
   take(c, /(?:使(?:敵方(?:全體|單體)的)?)?攻擊延遲(\d+)回合/, (m) => { fx.push({ type: "delay", turns: n(m[1]) }); });
@@ -255,6 +260,21 @@ export function parseSS(info, { type = "" } = {}) {
   });
   // 接在延遲／解除效果之後的傷害：「使…攻擊延遲1回合，並給予雷屬性傷害（效果值：800）」
   take(c, R("，?並?給予(AT)屬性傷害（效果值：(\\d+)）"), (m) => { fx.push({ type: "damage", target: /全體/.test(type) ? "all" : "single", attrs: attrList(m[1]), pct: n(m[2]), hits: 1, ignoreReflect }); });
+  take(c, R("，?並?給予(AT)屬性傷害\\s*\\[(\\d+)%\\]"), (m) => { fx.push({ type: "damage", target: /全體/.test(type) ? "all" : "single", attrs: attrList(m[1]), pct: n(m[2]), hits: 1, ignoreReflect }); });
+  // 依消耗的連鎖數（每 1 連鎖＝1 次攻擊）提升攻擊次數與效果值，兩者都線性推到上限
+  take(c, /，?依照消耗1連鎖的次數，再提升攻擊次數及效果值（上限次數：(\d+)次、效果上限值：(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.consumeEach = { maxHits: n(m[1]), max: n(m[2]) }; });
+  // 連鎖達標時追加連擊並加重（連擊數分段＋效果值加成，同 AS 的 hitsTier）
+  take(c, /，?(\d+)連鎖時再追加(\d+)次傷害（效果值：(\d+)）/, (m) => {
+    const d = last(fx, "damage"); if (!d) return false;
+    d.hits = { byChain: [[0, d.hits || 1], [n(m[1]), (d.hits || 1) + n(m[2])]] };
+    (d.extra ||= []).push({ cond: { chainAtLeast: n(m[1]) }, value: n(m[3]) });
+  });
+  // 「HP100%時消耗全體隊友MAXHP的50%，再加重傷害（效果值：1500）」：付出代價（HP 滿時）才加重
+  take(c, /，再加重傷害（效果值：(\d+)）/, (m) => { const t = last(fx, "teamDamagePct"), d = last(fx, "damage"); if (!t?.cond || !d) return false; (d.extra ||= []).push({ cond: t.cond, value: n(m[1]) }); });
+  // 回答時間越快加重：假設都答得快（rules.assumeFastAnswer），取滿階段
+  take(c, /[；，]?若\d+題問答的回答時間越快則再加重傷害（效果值：(\d+)）（上限(?:值)?：(\d+)階段）/, (m) => { const d = last(fx, "damage"); if (!d) return false; (d.extra ||= []).push({ cond: { fastAnswer: true }, value: n(m[1]) * n(m[2]) }); });
+  // 奇襲大魔術：隊友（非自己）每放一次攻擊 SS，本技能效果值 ×factor，最多 times 次（下限值＝效果值×factor^times）
+  take(c, /，?自己以外的隊友精靈每次發動攻擊特殊技能時，效果值減少至1\/(\d+)（下限值：(\d+)次\d+），攻擊特殊技能以技能名單裡的攻擊（單體）、攻擊（全體）為對象/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.allyDecay = { factor: 1 / n(m[1]), times: n(m[2]) }; });
   // 提昇(自身)：沒寫對象的「提升攻擊力N回合」就是自己
   take(c, /提升攻擊力(\d+)回合（效果值：(\d+)）/, (m) => { if (!/\(自身\)/.test(type)) return false; fx.push({ type: "atkBuff", self: true, value: n(m[2]), turns: n(m[1]) }); });
   // 激化大魔術：每次發動效果值提升 N 倍（上限 K 階段）
