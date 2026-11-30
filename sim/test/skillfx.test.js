@@ -696,9 +696,9 @@ test("AS：依照連鎖數連擊數與傷害都分段", () => {
   r = parseAS("依照連鎖數對敵方單體進行連續攻擊（連擊數：6、傷害：250）（15ch以上的連擊數：7、傷害：1050）（30ch以上的連擊數：8、傷害：2050）");
   assert.deepEqual(r.fx[0].hits, { byChain: [[0, 6], [15, 7], [30, 8]] });
 });
-test("AS：大幅／巨幅提升屬性隊友攻擊力的括號數值（含 ? 與無數字）", () => {
+test("AS：大幅／巨幅提升屬性隊友攻擊力的括號數值（沒數字的舊版不支援）", () => {
   assert.deepEqual(parseAS("中幅提升雷屬性隊友的攻擊力 [+15% ?]").fx, [{ type: "asTeamBuff", value: 15, filter: { attrs: ["雷"] } }]);
-  assert.deepEqual(parseAS("大幅提升水屬性隊友的攻擊力 [+?%]").fx, [{ type: "asTeamBuff", value: 20, filter: { attrs: ["水"] } }]);
+  assert.equal(parseAS("大幅提升水屬性隊友的攻擊力 [+?%]").status, "none");
   assert.equal(parseAS("巨幅提升雷屬性隊友的攻擊力 [+30% ?]").status, "full");
 });
 test("引擎：發動左方相鄰精靈的答題技能＝多打一次左邊的 AS", () => {

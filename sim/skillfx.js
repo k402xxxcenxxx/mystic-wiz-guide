@@ -519,11 +519,9 @@ export function parseAS(info) {
   take(c, R("回復(?:(AT)屬性)?(?:全體)?隊友[^，。；\\[]{0,6}HP\\s*\\[(\\d+)%\\??\\]"), (m) => { push({ type: "asHeal", pct: n(m[2]), ...(m[1] ? { filter: { attrs: attrList(m[1]) } } : {}) }); });
   // 強化攻擊（含隊友）、防禦
   take(c, R("提升(?:(AT)屬性)?(?:全體)?隊友的攻擊力（效果值：(\\d+)）"), (m) => { push({ type: "asTeamBuff", value: n(m[2]), ...(m[1] ? { filter: { attrs: attrList(m[1]) } } : {}) }); });
-  // 「[+20% ?]」的 ? 只是維基不確定；「[+?%]」完全沒數字時，依其他技能的慣例幅度補（shortcut: 慣例值，維基補上實際數字後以實際為準）
-  const BUFF_WORD = { 小幅: 10, 中幅: 15, 大幅: 20, 巨幅: 30, 極大幅: 40, 特大幅: 60 };
-  take(c, R("(特大幅|極大幅|大幅|中幅|小幅|巨幅)?提升(?:(AT|全)屬性)?隊友的攻擊力\\s*\\[\\+(\\d+|\\?)%\\s*\\??\\]"), (m) => {
-    const v = m[3] === "?" ? BUFF_WORD[m[1]] : n(m[3]); if (!v) return false;
-    push({ type: "asTeamBuff", value: v, ...(m[2] && m[2] !== "全" ? { filter: { attrs: attrList(m[2]) } } : {}) });
+  // 「[+20% ?]」的 ? 只是維基不確定；「[+?%]」完全沒數字的是舊版卡（2015 頁或卡號 ≤10780），不支援，留在 rest
+  take(c, R("(?:特大幅|極大幅|大幅|中幅|小幅|巨幅)?提升(?:(AT|全)屬性)?隊友的攻擊力\\s*\\[\\+(\\d+)%\\s*\\??\\]"), (m) => {
+    push({ type: "asTeamBuff", value: n(m[2]), ...(m[1] && m[1] !== "全" ? { filter: { attrs: attrList(m[1]) } } : {}) });
   });
   take(c, /複屬性為(.)屬性(以外)?時又再提升（效果值：(\d+)）/, (m) => { const b = last(fx, "asTeamBuff"); if (!b) return false; b.subBonus = { attr: m[1], except: !!m[2], value: n(m[3]) }; });
   take(c, /依照隊伍中持有的屬性數，減輕全體隊友的全屬性傷害（效果值：(\d+)）（上限：(\d+)階段）/, (m) => { push({ type: "asPartyReduce", value: n(m[1]), stages: n(m[2]), cap: n(m[1]) * n(m[2]) }); });
