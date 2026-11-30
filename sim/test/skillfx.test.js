@@ -329,3 +329,25 @@ test("引擎：每回合消耗自己 MAXHP（只扣施放者）", () => {
   assert.ok(st.party[0].hp < maxHp(st, st.party[0]));
   assert.equal(st.party[1].hp, maxHp(st, st.party[1]));
 });
+
+test("解析：AS 顏色數／連鎖條件接到後面的效果", () => {
+  const A = (t) => parseAS(t);
+  let r = A("依照連鎖數提升給予敵方單體的傷害（效果值：100，6ch以上：500，15ch以上：1150）。問題類型擁有2種顏色以上時，提升給予敵方的傷害（效果值：1150）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[1].cond, { colorsAtLeast: 2 });
+  r = A("問題類型擁有2種顏色以上時，回復雷屬性隊友的HP（效果值：17）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].cond, { colorsAtLeast: 2 });
+  r = A("10連鎖時，提升給予敵方單體的傷害（效果值：200），隊伍中單屬性的精靈越多則再加重傷害（效果值：140）（上限：5階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].cond, { chainAtLeast: 10 });
+  r = A("連續攻擊敵方單體3次（效果值：100），問題類型擁有2種以上的顏色時則連續攻擊5次，並提升連擊傷害（效果值：1500）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].hits, { byColors: [[1, 3], [2, 5]] }); assert.deepEqual(r.fx[0].extra, [{ cond: { colorsAtLeast: 2 }, eff: 1500 }]);
+  r = A("問題類型擁有2種或3種顏色時，可回復水、雷屬性隊友的HP（效果值：30、34）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].pct, { byColors: [[2, 30], [3, 34]] });
+  r = A("問題類型擁有2種或3種顏色時，可給予火屬性敵方單體特效傷害（效果值：400、550）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].eff, { byColors: [[2, 400], [3, 550]] });
+  r = A("5連鎖時可提升給予敵方的傷害，10連鎖時再加重傷害[300%,500%]");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].eff, { byChain: [[0, 0], [5, 200], [10, 400]] });
+  r = A("3連鎖且問題類型擁有2種顏色，可提升給予敵方的傷害；擁有3種顏色時又再提升[100%,400%,550%]");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].cond, { chainAtLeast: 3 });
+});
