@@ -653,9 +653,11 @@ function answer(st, ans) {
     const t = (colors >= 3 ? sp.c3 : colors >= 2 ? sp.c2 : sp.c1 || sp.c2) || {};
     st.team.panelReduce = t.reduce || 0;
     if (t.charge) alive().forEach((u) => addCharge(st, u, t.charge));
-    if (t.chain) st.chain += t.chain;
+    if (t.chain) st.chain = Math.max(0, st.chain + t.chain);
+    if (t.heal) alive().forEach((u) => healUnit(st, u, maxHp(st, u) * t.heal / 100));
+    if (t.hpCost) alive().forEach((u) => { u.hp = Math.max(1, u.hp - maxHp(st, u) * t.hpCost / 100); });
     st.team.panelAtk = t.atk || 0;
-    log(st, `　　盤面效果：${[t.reduce && `減傷 ${t.reduce}%`, t.charge && `全員充能 +${t.charge}`, t.chain && `連鎖 +${t.chain}`, t.atk && `攻擊 +${t.atk}`].filter(Boolean).join("、")}`);
+    log(st, `　　盤面效果：${[t.heal && `回復 ${t.heal}%`, t.hpCost && `消耗 HP ${t.hpCost}%`, t.reduce && `減傷 ${t.reduce}%`, t.charge && `全員充能 +${t.charge}`, t.chain && `連鎖 +${t.chain}`, t.atk && `攻擊 +${t.atk}`].filter(Boolean).join("、")}`);
   } else if (ans.sp) st.warnings.push(`第${st.battle}戰 T${st.turn}：手順寫了 SP+${ans.sp}，但盤面沒有特殊效果`);
   st.answers++;
   st.chain += 1;
