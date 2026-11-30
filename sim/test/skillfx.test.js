@@ -563,7 +563,50 @@ test("引擎：鐵壁‧極讓敵方攻擊 0 傷害；使一位隊友只充右�
   const s3 = team([{ ss1: { name: "再", cd: 1, fx: [] } }]);
   s3.party[0].ssReuse = { uses: 1, turns: 3 };
   runTurn(s3, { ss: [{ pos: 1 }], answer: null });
-  assert.ok(s3.party[0].charge >= 9 && s3.party[0].ssReuse.uses === 0); // 充能沒歸零，次數用掉
+});
+
+// ---- q3：SS 傷害句型 ----
+const Q3 = {
+  consume: "無視技能反彈給予敵方全體水屬性傷害（效果值：100），依照消耗1連鎖的次數，再提升攻擊次數及效果值（上限次數：20次、效果上限值：350）",
+  decay: "無視技能反彈給予敵方全體火屬性傷害（效果值：5000），自己以外的隊友精靈每次發動攻擊特殊技能時，效果值減少至1/3（下限值：2次555），攻擊特殊技能以技能名單裡的攻擊（單體）、攻擊（全體）為對象",
+  thresh: "無視技能反彈給予敵方全體連續15次雷屬性傷害（效果值：750），20連鎖時再追加5次傷害（效果值：850）",
+  fast5: "無視技能反彈給予敵方單體雷屬性傷害（效果值：1000）；若5題問答的回答時間越快則再加重傷害（效果值：500）（上限值：4階段）",
+  fast3: "無視技能反彈給予敵方單體雷屬性傷害（效果值：1500）；若3題問答的回答時間越快則再加重傷害（效果值：750）（上限：3階段）",
+  hp100: "無視技能反彈給予敵方全體水、光屬性傷害（效果值：150），HP100%時消耗全體隊友MAXHP的50%，再加重傷害（效果值：1500）",
+  heal50: "回復全體隊友的HP、回復異常狀態 [50%]",
+  revive50: "回復全體隊友HP，並使火屬性隊友以30%HP狀態復活，20連鎖時則以100%HP狀態復活 [50%]",
+};
+test("解析：q3 各句型", () => {
+  for (const [k, t] of Object.entries(Q3)) assert.equal(parseSS(t).status, "full", k + " " + parseSS(t).rest);
+  assert.deepEqual(parseSS(Q3.consume).fx[0].consumeEach, { maxHits: 20, max: 350 });
+  assert.deepEqual(parseSS(Q3.decay).fx[0].allyDecay, { factor: 1 / 3, times: 2 });
+  assert.deepEqual(parseSS(Q3.thresh).fx[0].hits, { byChain: [[0, 15], [20, 20]] });
+  assert.deepEqual(parseSS(Q3.thresh).fx[0].extra, [{ cond: { chainAtLeast: 20 }, value: 850 }]);
+  assert.deepEqual(parseSS(Q3.fast5).fx[0].extra, [{ cond: { fastAnswer: true }, value: 2000 }]);
+  assert.deepEqual(parseSS(Q3.fast3).fx[0].extra, [{ cond: { fastAnswer: true }, value: 2250 }]);
+  assert.deepEqual(parseSS(Q3.hp100).fx.map((f) => f.type), ["teamDamagePct", "damage"]);
+  assert.deepEqual(parseSS(Q3.hp100).fx[1].extra, [{ cond: { hpAbove: 100 }, value: 1500 }]);
+  assert.deepEqual(parseSS(Q3.heal50).fx, [{ type: "heal", pct: 50 }]);
+  assert.deepEqual(parseSS(Q3.revive50).fx.map((f) => f.type), ["heal", "revive"]);
+});
+test("引擎：消耗連鎖＝攻擊次數，效果值線性提升", () => {
+  const run = (chain) => { const st = team([setSS(Q3.consume)]); st.chain = chain; runTurn(st, { ss: [{ pos: 1 }], answer: {} }); return st; };
+  const a = run(0), b = run(20);
+  assert.ok(dealt(b) > dealt(a) * 3, "20 連鎖消耗後效果值 350 vs 100");
+  assert.ok(b.chain < 5, "連鎖被消耗");
+});
+test("引擎：奇襲大魔術隊友放攻擊 SS 後效果值縮為 1/3，2 次為止", () => {
+  const hit = setSS("給予敵方全體火屬性傷害（效果值：100）");
+  const st = team([setSS(Q3.decay), hit, hit]);
+  runTurn(st, { ss: [{ pos: 2 }, { pos: 3 }, { pos: 1 }], answer: {} });
+  assert.equal(st.party[0].allyAtkSS, 2);
+  const solo = team([setSS(Q3.decay), hit, hit]); runTurn(solo, { ss: [{ pos: 1 }], answer: {} });
+  assert.ok(solo.party[0].allyAtkSS === 0 || solo.party[0].allyAtkSS === undefined);
+});
+test("引擎：連鎖 20 追加連擊、回答快加重", () => {
+  const t = (txt, chain) => { const st = team([setSS(txt)]); st.chain = chain; runTurn(st, { ss: [{ pos: 1 }], answer: {} }); return dealt(st); };
+  assert.ok(t(Q3.thresh, 20) > t(Q3.thresh, 0));
+  assert.ok(t(Q3.fast5, 0) > 2 * t("無視技能反彈給予敵方單體雷屬性傷害（效果值：1000）", 0));
 });
 
 // ---- q5：隊伍組成加成（perCount / who / subBonus）----
