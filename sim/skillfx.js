@@ -195,7 +195,10 @@ export function parseSS(info, { type = "" } = {}) {
   // 「消耗N連鎖時再減少M%HP [目前血量]」：第一刀之後，對剩下的目前血量再砍一刀
   take(c, /，?消耗(\d+)連鎖時再減少(\d+)%(?:HP)?/, (m) => { const r = last(fx, "ratioDamage"); if (!r) return false; (r.extra ||= []).push({ cond: { consumeChain: n(m[1]) }, pct: n(m[2]) }); });
   // 「消耗N連鎖時無視技能反彈」：連鎖夠才無視反彈（並消耗）
-  take(c, /，?並?消耗(\d+)連鎖時?無視技(?:能反彈|反)/, (m) => { let ok = fx.some((d) => d.type === "ratioDamage"); for (const d of fx) if (d.type === "damage" && d.ignoreReflect === false) { d.ignoreReflectAt = n(m[1]); ok = true; } return ok; }); // 比例削減本來就不被反彈，所以只吃字不加欄位
+  take(c, /，?並?消耗(\d+)連鎖時?無視技(?:能反彈|反)(?!再)/, (m) => { let ok = fx.some((d) => d.type === "ratioDamage"); for (const d of fx) if (d.type === "damage" && d.ignoreReflect === false) { d.ignoreReflectAt = n(m[1]); ok = true; } return ok; }); // 比例削減本來就不被反彈，所以只吃字不加欄位
+  // 「消耗N連鎖時無視技能反彈再加重傷害」：反彈部分同上，後半的加重由下面的條件加成規則接
+  // shortcut: 無視反彈和加重各自扣一次連鎖（原文是同一次消耗），反彈只在敵人有反彈時才扣；要精準再合併
+  take(c, /，?消耗(\d+)連鎖時無視技(?:能反彈|反)再加重傷害（效果值：(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d || d.ignoreReflect !== false) return false; d.ignoreReflectAt = n(m[1]); (d.extra ||= []).push({ cond: { consumeChain: n(m[1]) }, value: n(m[2]) }); });
   // 咒印：敵人攻擊力下降＋回合結束比例傷害（有下限）。shortcut: 分階段的只取第一段，之後要做階段時再改
   take(c, /咒印（攻擊力下降：(\d+)%、傷害：(\d+)%，下限值：HP(\d+)%，持續回合數：(\d+)）/, (m) => { fx.push({ type: "enemyCurse", atkDown: n(m[1]), pct: n(m[2]), floor: n(m[3]), turns: n(m[4]) }); });
   take(c, /敵方(?:全體)?攻擊力下降、回合結束後給予比例傷害（效果值：(\d+)%、(\d+)%，下限值：敵人HP(\d+)%，持續回合數：(\d+)）/, (m) => { fx.push({ type: "enemyCurse", atkDown: n(m[1]), pct: n(m[2]), floor: n(m[3]), turns: n(m[4]) }); });

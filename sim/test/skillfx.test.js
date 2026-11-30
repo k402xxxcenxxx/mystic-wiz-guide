@@ -840,6 +840,7 @@ test("AS：依照累計承受傷害次數（上限值）線性提升、N次以�
   const st = team([{ as1: { fx: c.fx } }]); st.hitsTaken = 45; const ch0 = st.chain;
   runTurn(st, { ss: [], answer: { color: "火" } });
   assert.equal(st.chain, ch0 + 1 + 6); // 答題 +1，再 +6
+});
 
 // ---- r1：消耗N連鎖的條件加成 ----
 test("解析：依照消耗5連鎖的次數＝每 5 連鎖 1 次攻擊（引擎：不足 5 不消耗、20 連鎖消耗）", () => {
@@ -911,4 +912,10 @@ test("解析：消耗N連鎖時再加重（精靈數×N／[各A%,B%]／[+A%,+B%]
   r = parseSS("回復全體隊友的異常狀態，消耗3連鎖時又再回復全體隊友的HP（效果值：50）");
   assert.equal(r.status, "full");
   assert.deepEqual(r.fx, [{ type: "heal", pct: 0, extra: [{ cond: { consumeChain: 3 }, value: 50 }] }]);
+});
+test("解析：消耗N連鎖時無視技能反彈再加重傷害", () => {
+  const r = parseSS("給予敵方單體火屬性傷害（效果值：400），並給予雷屬性敵方特效傷害（效果值：2100），消耗5連鎖時無視技能反彈再加重傷害（效果值：2500）");
+  assert.equal(r.status, "full");
+  assert.equal(r.fx[0].ignoreReflectAt, 5);
+  assert.deepEqual(r.fx[0].extra, [{ cond: { consumeChain: 5 }, value: 2500 }]);
 });
