@@ -370,3 +370,23 @@ test("引擎：消耗鄰近精靈 MAXHP，只有鄰近者扣血並吃到攻擊�
   assert.ok(hp(0) < 1 && hp(2) < 1 && hp(1) === 1 && hp(3) === 1);
   assert.deepEqual(st.team.buffs[0].units, [st.party[0], st.party[2]]);
 });
+
+test("AS 顏色數：多種措辭轉 byColors 階層", () => {
+  const A = (t) => parseAS(t);
+  let r = A("依照問題類型的顏色數量，提升給予敵方單體的傷害（效果值：100，2色：800，3色：1500）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].eff, { byColors: [[1, 100], [2, 800], [3, 1500]] });
+  r = A("依照問題類型的顏色數量，連續攻擊敵方單體4次（效果值：350、2色：1100、3色：1850）");
+  assert.equal(r.status, "full"); assert.equal(r.fx[0].hits, 4); assert.deepEqual(r.fx[0].eff, { byColors: [[1, 350], [2, 1100], [3, 1850]] });
+  r = A("依照問題類型的顏色數量連續攻擊敵方單體2次（效果值：100，2種顏色以上：1150）");
+  assert.equal(r.status, "full"); assert.equal(r.fx[0].hits, 2); assert.deepEqual(r.fx[0].eff, { byColors: [[1, 100], [2, 1150]] });
+  r = A("依照問題類型的顏色數量回復全體隊友的HP（效果值：12，2種顏色以上：18）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].pct, { byColors: [[1, 12], [2, 18]] });
+  r = A("依照問題類型的顏色數量回復火、水屬性全體隊友的HP（效果值：12，2種顏色以上：17）");
+  assert.deepEqual(r.fx[0].pct, { byColors: [[1, 12], [2, 17]] }); assert.deepEqual(r.fx[0].filter.attrs, ["火", "水"]);
+  r = A("問題類型擁有2種、3種顏色時回復全體隊友的HP（效果值：30、34）");
+  assert.deepEqual(r.fx[0].pct, { byColors: [[2, 30], [3, 34]] });
+  r = A("回復全體隊友的HP（效果值：14），問題類型擁有2種顏色時回復更多（效果值：4），擁有3種顏色時追加回復（效果值：10）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].extra.map((x) => [x.cond.colorsAtLeast, x.eff]).sort(), [[2, 4], [3, 10]]);
+  r = A("回復全體隊友的HP（效果值：10），問題類型的顏色增加時又提升（效果值：50、80）");
+  assert.equal(r.fx[0].extra?.length, 2);
+});
