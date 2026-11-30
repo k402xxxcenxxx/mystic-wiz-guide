@@ -65,6 +65,8 @@ export function createHandsEditor({ root, textarea, getCtx }) {
     if (!before) { root.innerHTML = html + `<div class="muted">前面的回合已經結束這一戰。</div>`; return; }
     const t = turns[ti] || { ss: [], answer: { implicit: true }, notes: [] };
     const a = t.answer || {};
+    // 開場先制（第 1 回合前已經發生）
+    if (ti === 0) { const pre = turnLog(bi + 1, 0).split("\n").filter((l) => l && !l.startsWith("==")); if (pre.length) html += `<div class="side">開場先制</div><div class="result pre">${pre.map((l) => esc(l.trim())).join("<br>")}</div>`; }
     // 敵人
     html += `<div class="side">敵人<span class="muted">（點一下＝集火）</span></div><div class="cards foes">${before.enemies.map((e) => `<button class="card ${e.dead ? "dead" : ""} ${a.target === e.pos ? "on" : ""}" data-foe="${esc(e.pos)}" ${e.dead ? "disabled" : ""}>
       <div class="top"><span class="a${e.attr}">${ICON[e.attr] || ""}</span> ${esc(e.pos)}${e.angry ? ' <b class="anger">怒</b>' : ""}${e.ironwall ? " 🛡" : ""}${e.barrier ? " 🔰" : ""}</div>
@@ -95,6 +97,8 @@ export function createHandsEditor({ root, textarea, getCtx }) {
       const low = after.allies.filter((u) => !u.dead).sort((x, y) => x.hp / x.max - y.hp / y.max)[0];
       const dead = after.allies.filter((u) => u.dead).map((u) => u.name);
       html += `<div class="side">這回合結果</div><div class="result">敵：${dE}<br>我方最低：${low ? `${esc(low.name)} ${W(low.hp)}/${W(low.max)}` : "—"}${dead.length ? `｜<span class="warn">倒下：${esc(dead.join("、"))}</span>` : ""}${after.enemies.every((e) => e.dead) ? '<br><b class="ok">這一戰結束 → 下一戰</b>' : ""}</div>`;
+      const angry = turnLog(bi + 1, ti + 1).split("\n").filter((l) => /怒了|怒後先制/.test(l));
+      if (angry.length) html += `<div class="result pre">${angry.map((l) => esc(l.trim())).join("<br>")}</div>`;
       const ws = warnT(ti + 1);
       if (ws.length) html += `<div class="warn">${ws.map((w) => "・" + esc(w.replace(/^第\d+戰 T\d+[：\s]*/, ""))).join("<br>")}</div>`;
       // 實戰紀錄

@@ -22,6 +22,7 @@ export const DEFAULT_RULES = {
 };
 
 import { ATTR_SCALE, UNIFY_SCALE } from "./skillfx.js";
+import { fmtTurn } from "./stagewiki.js";
 
 const STRONG = new Set(["火>雷", "雷>水", "水>火", "光>闇", "闇>光"]);
 const TRI = ["火", "水", "雷"];
@@ -299,6 +300,7 @@ function checkAnger(st, e) {
     if (k === "hpUp") { e.maxHp = e.baseHp; e.hp = Math.min(e.hp, e.maxHp); }
     if (k === "barrier") e.barrier = {};
   }
+  if (e.anger.preemptive?.length) log(st, `　${e.pos} 怒後先制：${fmtTurn(e.anger.preemptive)}`);
   for (const a of e.anger.preemptive || []) enemyAction(st, e, a, "anger");
 }
 function describeCond(c) {
@@ -468,7 +470,7 @@ export function startBattle(st, battleDef, idx) {
   for (const u of st.party) for (const c of u.crystals) if (c.releasedThisBattle) { c.active = true; c.releasedThisBattle = false; }
   log(st, `== 第 ${idx} 戰：${battleDef.name || ""} ==`);
   if (st.enemies.some((e) => e.boss)) for (const u of st.party) for (const f of unitFx(u)) if (f.type === "onBossEnter") for (const g of f.fx) if (procOK(st, g)) ssEffect(st, u, g, ctxOf(st, u), META0(st)); // 進入頭目戰時的潛能
-  for (const e of st.enemies) for (const a of e.preemptive || []) enemyAction(st, e, a, "pre");
+  for (const e of st.enemies) if (e.preemptive?.length) { log(st, `　${e.pos} 先制：${fmtTurn(e.preemptive)}`); for (const a of e.preemptive) enemyAction(st, e, a, "pre"); }
 }
 
 function enemyTurn(st) {
