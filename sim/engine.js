@@ -292,6 +292,8 @@ export function whoMatch(u, who) {
   if (who.sub && u.attrs[1] !== who.sub) return false;
   return true;
 }
+// 扣血／吃強化的對象：neighbors＝左右鄰；one＝一名隊友（取右鄰，沒有才左鄰）；selfNeighbors＝自己加左右鄰
+const drainUnits = (st, u, w) => { const nb = [st.party[u.slot - 1], st.party[u.slot + 1]].filter((x) => x && !x.dead); return w === "one" ? nb.slice(-1) : w === "selfNeighbors" ? [u, ...nb] : nb; };
 const countWho = (st, who) => st.party.filter((x) => !x.dead && whoMatch(x, who)).length;
 // 依精靈數／屬性數取比例：pure、attrs 用 10/15/25/35/100%；unify 用 10/15/20/25/100%
 function scaleOf(st, f) {
@@ -562,7 +564,7 @@ function ssEffect(st, u, f, ctx, meta) {
     case "selfDamagePct": u.hp = Math.max(0, u.hp - maxHp(st, u) * f.pct / 100); if (u.hp <= 0) { u.dead = true; log(st, `　★ ${u.name} 犧牲倒下`); } break;
     case "selfDamageFlat": u.hp = Math.max(0, u.hp - f.value); if (u.hp <= 0) u.dead = true; break;
     case "teamDamagePct": st.party.filter((x) => !x.dead).forEach((x) => { x.hp = Math.max(0, x.hp - maxHp(st, x) * f.pct / 100); if (x.hp <= 0) x.dead = true; }); break;
-    case "hpDrain": st.team.drain = { pct: f.pct, ...(f.self ? { self: u } : {}), turns: Math.max(...(meta.ss.fx.filter((g) => g.turns).map((g) => g.turns)), 1) }; break;
+    case "hpDrain": st.team.drain = { pct: f.pct, flat: f.flat, ...(f.self ? { self: u } : {}), ...(f.who ? { units: drainUnits(st, u, f.who) } : {}), turns: Math.max(...(meta.ss.fx.filter((g) => g.turns).map((g) => g.turns)), 1) }; break;
     case "chargeUp": st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的 SS 要蓄力 ${f.turns} 回合（模擬器先當作立刻發動）`); break;
     case "chainAdd": st.chain += f.value; break;
     case "chainByTargets": { const k = alive.length; st.chain += f.list[Math.min(k, f.list.length) - 1] || 0; break; } // 一閃斬擊
@@ -598,7 +600,7 @@ function ssEffect(st, u, f, ctx, meta) {
     case "chargeNeighbors": [st.party[u.slot - 1], st.party[u.slot + 1]].filter(Boolean).forEach((x) => addCharge(st, x, f.value)); break;
     case "atkBuff": {
       const v = (f.value + extraSum(st, u, f.extra, "value")) * scaleOf(st, f);
-      (st.team.buffs ||= []).push({ value: v, turns: f.turns, filter: f.filter, who: f.who, owner: f.self ? u : null, subBonus: f.subBonus, drain: f.drain, perKill: f.perKill });
+      (st.team.buffs ||= []).push({ units: f.to ? drainUnits(st, u, f.to) : null, value: v, turns: f.turns, filter: f.filter, who: f.who, owner: f.self ? u : null, subBonus: f.subBonus, drain: f.drain, perKill: f.perKill });
       log(st, `　　攻擊提升 +${fmt(v)}（${f.turns} 回合）`);
       break;
     }
@@ -698,6 +700,7 @@ function asBuffFor(st, u) {
   let v = st.team.panelAtk || 0;
   for (const b of [...(st.team.buffs || []), ...(st.team.asTeamBuff || [])]) {
     if (b.owner && b.owner !== u) continue;
+    if (b.units && !b.units.includes(u)) continue;
     if (!attrMatch(b.filter, u) || (b.filter?.attr && !u.attrs.includes(b.filter.attr)) || !whoMatch(u, b.who)) continue;
     v += b.value + perCountSum(st, b.perCount);
     if (b.subBonus && subBonusOK(u, b.subBonus)) v += b.subBonus.value;
@@ -827,7 +830,7 @@ export function runTurn(st, t) {
   // 我方持續效果
   const alive = st.party.filter((u) => !u.dead);
   if (st.team.regen?.turns > 0) { alive.forEach((u) => { u.hp = Math.min(maxHp(st, u), u.hp + maxHp(st, u) * st.team.regen.pct / 100 * advFor(st, u).heal); }); st.team.regen.turns--; }
-  if (st.team.drain?.turns > 0) { (st.team.drain.self ? alive.filter((x) => x === st.team.drain.self) : alive).forEach((u) => { u.hp = Math.max(1, u.hp - maxHp(st, u) * st.team.drain.pct / 100); }); st.team.drain.turns--; }
+  if (st.team.drain?.turns > 0) { const d = st.team.drain; (d.self ? alive.filter((x) => x === d.self) : d.units ? alive.filter((x) => d.units.includes(x)) : alive).forEach((u) => { u.hp = Math.max(1, u.hp - (d.flat ?? maxHp(st, u) * d.pct / 100)); }); st.team.drain.turns--; }
   for (const b of st.team.buffs || []) if (b.drain) st.chain = Math.max(0, st.chain - b.drain); // 犧牲連鎖強化：每回合扣連鎖
   for (const k of ["buffs", "reduces", "asMults", "asExtras"]) st.team[k] = (st.team[k] || []).filter((b) => --b.turns > 0);
   st.party.forEach((u) => { if (u.counter && --u.counter.turns <= 0) u.counter = null; });

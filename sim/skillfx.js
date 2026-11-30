@@ -137,7 +137,17 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /賦予問題類型連鎖數加(\d+)的效果/, (m) => panel({ chain: n(m[1]) }));
 
   // --- 代價 ---
-  take(c, /每回合消耗(?:全體)?隊友MAXHP的(\d+)%/, (m) => { fx.push({ type: "hpDrain", pct: n(m[1]) }); });
+  // 扣別人血換攻擊：to = 受影響者（neighbors 鄰近、one 一名/單一＝右鄰否則左鄰、selfNeighbors 自己與鄰近）
+  const DRAIN_TO = { "鄰近精靈": "neighbors", "鄰近隊友": "neighbors", "一名隊友": "one", "單一隊友": "one", "自己與鄰近隊友": "selfNeighbors" };
+  take(c, /(?:在(\d+)回合之內，)?每回合消耗(自己與鄰近隊友|鄰近精靈|鄰近隊友|一名隊友|單一隊友)MAXHP的(\d+)%，(?:賦予自己與鄰近隊友提升傷害的效果（效果值：(\d+)）|提升(?:鄰近精靈|鄰近隊友|一名隊友|單一隊友)的攻擊力(\d+)回合（效果值：(\d+)）)/, (m) => {
+    const to = DRAIN_TO[m[2]];
+    fx.push({ type: "hpDrain", who: to, pct: n(m[3]) }, { type: "atkBuff", to, value: n(m[4] || m[6]), turns: n(m[1] || m[5]) });
+  });
+  // 全體隊友每回合固定扣 HP，換 AS 倍率（隊伍精靈越多越高；HP 低時上限再提升）
+  take(c, /全體隊友每回合HP減少(\d+)，隊伍中精靈越多，賦予提升AS攻擊倍率的效果(\d+)回合（上限值：([\d.]+)倍）(?:，剩餘HP在(\d+)%以下時上限值提升至([\d.]+)倍)?/, (m) => {
+    fx.push({ type: "hpDrain", flat: n(m[1]) }, { type: "asMult", who: null, max: n(m[3]), turns: n(m[2]), ...(m[4] ? { alt: { cond: { hpBelow: n(m[4]) }, max: n(m[5]) } } : {}) });
+  });
+  take(c, /每回合消耗(?:全體)?隊友MAXHP的?(\d+)%/, (m) => { fx.push({ type: "hpDrain", pct: n(m[1]) }); });
   take(c, /每回合消耗(?:自己|自身)?MAXHP的(\d+)%/, (m) => { fx.push({ type: "hpDrain", self: true, pct: n(m[1]) }); }); // 自己每回合扣血（持續回合取本技能的效果回合）
   take(c, /使用(?:全體)?隊友MAXHP的(\d+)%與每回合(\d+)%/, (m) => { fx.push({ type: "teamDamagePct", pct: n(m[1]) }, { type: "hpDrain", pct: n(m[2]) }); });
   take(c, /(?:HP100%時)?(?:使用|消耗)(?:自己)?(?:的)?MAXHP的(\d+)%/, (m) => { fx.push({ type: "selfDamagePct", pct: n(m[1]) }); });

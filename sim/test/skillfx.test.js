@@ -351,3 +351,22 @@ test("解析：AS 顏色數／連鎖條件接到後面的效果", () => {
   r = A("3連鎖且問題類型擁有2種顏色，可提升給予敵方的傷害；擁有3種顏色時又再提升[100%,400%,550%]");
   assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].cond, { chainAtLeast: 3 });
 });
+
+test("解析：每回合消耗鄰近／一名隊友 MAXHP 換攻擊、全體固定扣 HP 換 AS 倍率", () => {
+  let r = parseSS("每回合消耗鄰近精靈MAXHP的10%，提升鄰近精靈的攻擊力4回合（效果值：350），並有極低機率發動爆擊");
+  assert.deepEqual(r.fx, [{ type: "hpDrain", who: "neighbors", pct: 10 }, { type: "atkBuff", to: "neighbors", value: 350, turns: 4 }]);
+  r = parseSS("每回合消耗單一隊友MAXHP的15%，提升單一隊友的攻擊力1回合（效果值：1500），並有20%的機率發動爆擊");
+  assert.deepEqual(r.fx.map((f) => f.who || f.to), ["one", "one"]);
+  r = parseSS("在4回合之內，每回合消耗自己與鄰近隊友MAXHP的10%，賦予自己與鄰近隊友提升傷害的效果（效果值：1200），並有10%機率發動爆擊");
+  assert.deepEqual(r.fx[1], { type: "atkBuff", to: "selfNeighbors", value: 1200, turns: 4 });
+  r = parseSS("全體隊友每回合HP減少500，隊伍中精靈越多，賦予提升AS攻擊倍率的效果3回合（上限值：1.5倍），剩餘HP在20%以下時上限值提升至3倍");
+  assert.deepEqual(r.fx, [{ type: "hpDrain", flat: 500 }, { type: "asMult", who: null, max: 1.5, turns: 3, alt: { cond: { hpBelow: 20 }, max: 3 } }]);
+});
+
+test("引擎：消耗鄰近精靈 MAXHP，只有鄰近者扣血並吃到攻擊強化", () => {
+  const st = team([{}, { ss1: { name: "x", cd: 1, fx: parseSS("每回合消耗鄰近精靈MAXHP的10%，提升鄰近精靈的攻擊力4回合（效果值：350）").fx } }, {}, {}]);
+  runTurn(st, { ss: [{ pos: 2 }], answer: { color: "火" } });
+  const hp = (i) => st.party[i].hp / maxHp(st, st.party[i]);
+  assert.ok(hp(0) < 1 && hp(2) < 1 && hp(1) === 1 && hp(3) === 1);
+  assert.deepEqual(st.team.buffs[0].units, [st.party[0], st.party[2]]);
+});
