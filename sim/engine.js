@@ -209,6 +209,7 @@ function hitEnemy(st, e, raw, attr, kind, opts = {}) {
   if (e.hp <= 0 && !e.dead) {
     e.dead = true;
     log(st, `　${e.pos} 被打倒`);
+    if (kind === "as" && opts.phase === "answer") for (const b of st.team.buffs || []) if (b.perKill) b.value = Math.min(b.perKill.cap, b.value + b.perKill.value); // 答題攻擊最後一擊 → 強化再提升
     for (const a of e.onDeath || []) enemyAction(st, e, a, opts.phase || "ss");
   }
   return dealt;
@@ -594,7 +595,7 @@ function ssEffect(st, u, f, ctx, meta) {
     case "chargeNeighbors": [st.party[u.slot - 1], st.party[u.slot + 1]].filter(Boolean).forEach((x) => addCharge(st, x, f.value)); break;
     case "atkBuff": {
       const v = (f.value + extraSum(st, u, f.extra, "value")) * scaleOf(st, f);
-      (st.team.buffs ||= []).push({ value: v, turns: f.turns, filter: f.filter, who: f.who, owner: f.self ? u : null, subBonus: f.subBonus, drain: f.drain });
+      (st.team.buffs ||= []).push({ value: v, turns: f.turns, filter: f.filter, who: f.who, owner: f.self ? u : null, subBonus: f.subBonus, drain: f.drain, perKill: f.perKill });
       log(st, `　　攻擊提升 +${fmt(v)}（${f.turns} 回合）`);
       break;
     }

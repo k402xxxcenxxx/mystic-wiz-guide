@@ -205,3 +205,11 @@ test("犧牲連鎖強化：每回合消耗N連鎖 → atkBuff.drain，引擎每�
   runTurn(st, { ss: [{ pos: 1 }], answer: null });
   assert.equal(st.chain, 8);
 });
+test("最後一擊追加：隊友給予敵方最後一擊時又再提升 → atkBuff.perKill，答題攻擊擊殺時強化增加（有上限）", () => {
+  const r = parseSS("提升全體隊友的攻擊力50回合（效果值：50），隊友給予敵方最後一擊時又再提升（效果值：100；上限值：120）", { type: "強化" });
+  assert.deepEqual(r.fx, [{ type: "atkBuff", value: 50, turns: 50, perKill: { value: 100, cap: 120 } }]);
+  assert.equal(r.status, "full");
+  const st = team([{ ...asOnly, ss1: { name: "強化", cd: 1, fx: r.fx } }], [{ pos: "中", attr: "雷", hp: 1 }, { pos: "左", attr: "雷", hp: 1e9 }]);
+  runTurn(st, { ss: [{ pos: 1 }], answer: { color: "火" } });
+  assert.equal(st.team.buffs[0].value, 120);
+});
