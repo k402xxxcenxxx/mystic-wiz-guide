@@ -1833,3 +1833,87 @@ test("s3 引擎：新增條件 ssUsedAtLeast／counterAtLeast／crystalsAtMost�
   assert.ok(!condOK(st, a, { statBoosted: true })); a.statUp.atk = 1; assert.ok(condOK(st, a, { statBoosted: true }));
   assert.ok(condOK(st, a, { partyAttrAtMost: { attr: "火", n: 2 } })); assert.ok(!condOK(st, a, { partyAttrAtMost: { attr: "火", n: 1 } }));
 });
+
+// ---- t1：狀態圖示計數、重擊連鎖領域、守護之幕、屬性數分段解除、反轉持續回合隨精靈數 ----
+test("t1 解析：強化精靈（持續回復＆減輕傷害＆能力提升）／強化擊破 perKill", () => {
+  let r = parseSS("賦予全體隊友持續回復和減輕全屬性傷害的效果4回合（效果值：15、10），並賦予提升攻擊力和HP各400的效果（上限值：4000）（發動中僅自己無法行動）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "regen", pct: 15, turns: 4 }, { type: "teamReduce", value: 10, turns: 4 }, { type: "statUp", value: 400, cap: 4000 }, { type: "selfSeal", turns: 4 }]);
+  r = parseSS("賦予提升全體隊友傷害的效果50回合（效果值：400），隊友給予敵方最後一擊時又再提升效果值（效果值：150、上限值：1800）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "atkBuff", value: 400, turns: 50, perKill: { value: 150, cap: 1800 } }]);
+});
+test("t1 解析：狀態圖示（cdReduce／AS 特效與減傷分段／右方充填）與敵方合計 HP 連鎖", () => {
+  let r = parseSS("無視技能反彈，給予敵方全體火屬性傷害（效果值：30000），隊友每獲得狀態圖示5次時，減少所需答對數（減少值：1、下限值：10）（不會成為敵方技能「盜取」、特殊技能「技能複製」的對象）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[1], { type: "cdReduce", per: 5, by: 1, min: 10, counter: "icons" });
+  r = parseAS("依照隊友獲得狀態圖示的次數，對雷屬性以外敵方單體發動特效（效果值：700，40次以上：2500，80次以上：4500）。依照隊友獲得狀態圖示的次數，賦予減輕全屬性傷害的效果（效果值：17，40次以上：15，80次以上：10），80次以上時再賦予右方相鄰隊友技能充填的效果（效果值：1）（技能充填效果可重複）。連續攻擊敵方單體3次（效果值：1000）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0], { type: "asDamage", target: "single", eff: { byIcons: [[0, 700], [40, 2500], [80, 4500]] }, onlyAttr: { attrs: ["雷"], except: true } });
+  assert.deepEqual(r.fx[1].value, { byIcons: [[0, 17], [40, 15], [80, 10]] });
+  assert.deepEqual(r.fx[2], { type: "asChargeRight", value: 1, cond: { iconsAtLeast: 80 } });
+  r = parseAS("依照連鎖數連續攻擊敵方單體3次（效果值：100，40ch以上：3000，80ch以上：6000）。依照敵人的合計HP賦予增加連鎖數的效果（未滿1000萬：2、1000萬以上：12）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.at(-1), { type: "asChainAdd", value: { byEnemyHp: [[0, 2], [1e7, 12]] } }); // 攻擊在前、加連鎖在後
+  r = parseSS("無視技能反彈給予敵方全體水屬性傷害（效果值：100），並依照隊友獲得狀態圖示的次數再加重傷害（上限值：45次9000）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].byCounter, [{ counter: "statusIcons", cap: 45, max: 9000 }]);
+  r = parseAS("依照隊友獲得狀態圖示的次數回復全體隊友的HP（效果值：12，20次以上：21）。依照隊友獲得狀態圖示的次數提升全體隊友的攻擊力（效果值：90，20次以上：180，40次以上：280）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[1].extra, [{ cond: { iconsAtLeast: 20 }, eff: 90 }, { cond: { iconsAtLeast: 40 }, eff: 100 }]);
+});
+test("t1 解析：強化反轉（光・闇）持續回合隨精靈數增加＋回復／減傷／起死回生", () => {
+  const r = parseSS("反轉隊伍中「主屬性：水、複屬性：光・闇」的精靈的屬性2回合，並提升基礎能力數值（首次發動2倍，6次上限值2.5倍），再賦予持續回復、減輕傷害、起死回生的效果（效果值：15、10、20），隊伍中「主屬性：水、複屬性：光・闇」的精靈越多，越提升持續回合（效果值：1）（上限：5階段）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx.map((f) => f.type), ["attrSwap", "regen", "teamReduce", "guts"]);
+  assert.deepEqual([r.fx[1].pct, r.fx[2].value, r.fx[3].pct, r.fx[3].turns], [15, 10, 20, 2]);
+  assert.deepEqual(r.fx[0].turnsPer, { who: { or: [{ main: "水", sub: "光" }, { main: "水", sub: "闇" }] }, value: 1, stages: 5 });
+});
+test("t1 解析：布蘭迪 AS（連鎖傷害＋自身充填、水屬性強化＋複屬性）", () => {
+  const r = parseAS("依照連鎖數提升給予敵方單體的傷害（10ch以上效果值：1000，20ch以上：2500，100ch以上：5000，額外賦予自身技能充填１）。依照連鎖數，提升水屬性全體隊友的攻擊力，擁有複屬性的精靈又再提升（效果值：200、200，20ch以上：250、250、100ch以上：300、300）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].eff, { byChain: [[10, 1000], [20, 2500], [100, 5000]] });
+  assert.deepEqual(r.fx[1], { type: "asSelfCharge", value: 1, cond: { chainAtLeast: 100 } });
+  assert.deepEqual(r.fx[2].extra, [{ cond: { chainAtLeast: 20 }, eff: 50 }, { cond: { chainAtLeast: 100 }, eff: 50 }]);
+  assert.deepEqual(r.fx[3].who, { hasSub: true });
+});
+test("t1 解析：守護之幕（詛咒）與重擊連鎖領域", () => {
+  let r = parseSS("賦予隊伍中「主屬性：水、複屬性：不限」的全體隊友「回合結束時消耗MAXHP的30％，一次性使敵方技能「詛咒」失效的效果」（效果持續至敵方技能失效為止）；100ch以上時，則賦予「回合結束時消耗MAXHP的20％，一次性使敵方技能「詛咒」失效的效果」（效果持續至敵方技能失效為止）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "curseGuard", who: { main: "水", sub: "any" }, pct: 30, alt: { cond: { chainAtLeast: 100 }, pct: 20 } }]);
+  r = parseSS("5回合之內，領域內「『主屬性：水、複屬性：不限』的隊友每次造成一定以上的累計屬性傷害時，賦予增加連鎖數的效果（效果值：3）」//【答題攻擊】水屬性傷害：50萬，火、雷、光、闇屬性傷害：50萬、1回合內的連鎖數增加上限：150//【攻擊特殊技能】水屬性傷害：50萬，火、雷、光、闇屬性傷害：50萬、1回合內的連鎖數增加上限：750");
+  assert.equal(r.status, "full"); assert.equal(r.fx.length, 1);
+  assert.deepEqual([r.fx[0].type, r.fx[0].turns, r.fx[0].value, r.fx[0].cap, r.fx[0].thr.as["火"]], ["fieldChain", 5, 3, { as: 150, ss: 750 }, 500000]);
+});
+test("t1 解析：希蘿 AS／SS（屬性數分段）", () => {
+  let r = parseAS("提升全體隊友的攻擊力（效果值：300），再依照隊伍中持有的屬性數提升（效果值：60）（上限：5階段）。回復全屬性隊友的HP（效果值：15），再依照隊伍中持有的屬性數提升（效果值：1）（上限：5階段）");
+  assert.equal(r.status, "full");
+  assert.deepEqual([r.fx.find((f) => f.type === "asTeamBuff").perCount, r.fx.find((f) => f.type === "asHeal").perCount], [[{ attrs: true, eff: 60 }], [{ attrs: true, eff: 1 }]]);
+  r = parseSS("使用全體隊友MAXHP的10%，無視技能反彈解除敵方全體的防禦、防護牆、阻隔傷害、屬性吸收、鐵壁防禦，並依照隊伍中持有的屬性額外解除效果。//【屬性數4種】再額外解除技能反彈//【屬性數5種】無須消耗全體隊友MAXHP即可發動");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0], { type: "teamDamagePct", pct: 10, cond: { attrsAtMost: 4 } }); assert.deepEqual(r.fx[1].extra, [{ cond: { attrsAtLeast: 4 }, what: "技能反彈" }]);
+  r = parseSS("無視技能反彈解除敵方全體的防禦、防護牆、阻隔傷害、屬性吸收，並給予水屬性傷害（效果值：1500），並依照隊伍中持有的屬性額外解除效果並加重傷害。//【屬性數4種】再額外解除屬性免疫、多層防護、鐵壁防禦，給予水屬性傷害（效果值：2500）//【屬性數5種】再額外解除屬性結界、屬性多重結界、SS抗性/AS弱化並給予水屬性傷害（效果值：4000）");
+  assert.equal(r.status, "full"); assert.equal(r.fx.length, 2); assert.deepEqual(r.fx[1].extra, [{ cond: { attrsAtLeast: 4 }, value: 1000 }, { cond: { attrsAtLeast: 5 }, value: 1500 }]); // 總值 1500→2500→4000
+});
+test("t1 引擎：condOK 屬性數／狀態圖示次數", () => {
+  const a = { attrs: ["火"], hp: 1, statUp: { atk: 0, hp: 0 } }, b = { attrs: ["水"], hp: 1, statUp: { atk: 0, hp: 0 } };
+  const st = { all: [], party: [a, b], chain: 0, counters: { statusIcons: 40 }, rules: {} };
+  assert.ok(condOK(st, a, { attrsAtLeast: 2 })); assert.ok(!condOK(st, a, { attrsAtLeast: 3 })); assert.ok(condOK(st, a, { attrsAtMost: 2 })); assert.ok(!condOK(st, a, { attrsAtMost: 1 }));
+  assert.ok(condOK(st, a, { iconsAtLeast: 40 })); assert.ok(!condOK(st, a, { iconsAtLeast: 41 }));
+});
+test("t1 引擎：狀態圖示計數（SS 強化放圖示）→ AS 特效分段、cdReduce、dispel 依屬性數", () => {
+  // 放一次全體強化（regen＋減傷，2 隻隊友）→ 4 個圖示
+  const st = team([{ ss1: { name: "強化", cd: 1, fx: parseSS("賦予全體隊友持續回復和減輕全屬性傷害的效果4回合（效果值：15、10），並賦予提升攻擊力和HP各400的效果（上限值：4000）").fx } }, { attr: ["水"] }]);
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(st.counters.statusIcons, 6); // regen、teamReduce、statUp 各 2 隻
+  // cdReduce：每 5 次 −1（下限 10）
+  const u = st.party[0]; u.card.ss1 = { name: "印", cd: 12, fx: parseSS("無視技能反彈，給予敵方全體火屬性傷害（效果值：100），隊友每獲得狀態圖示5次時，減少所需答對數（減少值：2、下限值：10）").fx };
+  runTurn(st, { ss: [], answer: null });
+  assert.equal(st.party[0].cdIcons >= 6, true);
+  // dispel：屬性數 2 → 只清第一段（防禦），屬性免疫段要 4 種屬性
+  const st2 = team([{ ss1: { name: "解除", cd: 1, fx: parseSS("無視技能反彈解除敵方全體的防禦、防護牆、阻隔傷害、屬性吸收，並給予水屬性傷害（效果值：1500），並依照隊伍中持有的屬性額外解除效果並加重傷害。//【屬性數4種】再額外解除屬性免疫、多層防護、鐵壁防禦，給予水屬性傷害（效果值：2500）//【屬性數5種】再額外解除屬性結界、屬性多重結界、SS抗性/AS弱化並給予水屬性傷害（效果值：4000）").fx } }, { attr: ["水"] }]);
+  st2.enemies[0].ironwall = true; st2.enemies[0].block = 99; st2.enemies[0].barrier = { 水: { mode: "amount", value: 1e12 } };
+  runTurn(st2, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(st2.enemies[0].block, 0); assert.equal(st2.enemies[0].ironwall, true, "鐵壁要 4 種屬性才解除");
+});
+test("t1 引擎：守護之幕擋一次詛咒、重擊連鎖領域依累計傷害加連鎖", () => {
+  const st = team([{ attr: ["水"], ss1: { name: "守", cd: 1, fx: parseSS("賦予隊伍中「主屬性：水、複屬性：不限」的全體隊友「回合結束時消耗MAXHP的30％，一次性使敵方技能「詛咒」失效的效果」（效果持續至敵方技能失效為止）").fx } }]);
+  st.enemies[0].cycle = [[{ type: "curse", statDown: 5000 }], []];
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(st.party[0].guard, null, "詛咒被擋掉後效果結束"); assert.equal(st.party[0].curse || 0, 0);
+  const st2 = team([{ attr: ["水"], ss1: { name: "領域", cd: 1, fx: parseSS("5回合之內，領域內「『主屬性：水、複屬性：不限』的隊友每次造成一定以上的累計屬性傷害時，賦予增加連鎖數的效果（效果值：3）」//【答題攻擊】水屬性傷害：1萬，火、雷、光、闇屬性傷害：1萬、1回合內的連鎖數增加上限：9//【攻擊特殊技能】水屬性傷害：1萬，火、雷、光、闇屬性傷害：1萬、1回合內的連鎖數增加上限：750").fx }, as1: { fx: parseAS("提升給予敵方單體的傷害（效果值：100）").fx } }]);
+  runTurn(st2, { ss: [{ pos: 1 }], answer: { color: "水" } });
+  assert.ok(st2.chain >= 3 && st2.chain <= 9 + 3, "AS 單回合加連鎖受上限 9 限制：" + st2.chain);
+});
