@@ -336,7 +336,7 @@ export function parseAS(info) {
   // 效果前面緊接的條件優先，其次是句首條件
   const push = (f) => { if (!f.cond && (c.cur || lead)) f.cond = c.cur || lead; fx.push(f); };
   // 句子本身就含「N連鎖時」的分段寫法，要在 markConds 抽走條件之前比對
-  take(c, /提升給予敵方(單體|全體)的傷害（效果值：(\d+)）((?:，\d+連鎖時(?:傷害提升|再提升|又再提升)（效果值：\d+）)+)/, (m) => {
+  take(c, /提升給予敵方(單體|全體)的傷害（效果值：(\d+)）((?:，\d+連鎖時(?:傷害提升|再提升|又再提升|又再進一步提升)（效果值：\d+）)+)/, (m) => {
     let acc = n(m[2]); const tiers = [[0, acc]];
     for (const x of m[3].matchAll(/(\d+)連鎖時[^（]*（效果值：(\d+)）/g)) { acc += n(x[2]); tiers.push([n(x[1]), acc]); }
     push({ type: "asDamage", target: T(m[1]), eff: { byChain: tiers } });
@@ -374,7 +374,7 @@ export function parseAS(info) {
     push({ type: "asDamage", target: T(m[3]), eff: { byChain: tiers }, ...(m[1] ? { onlyAttr: { attrs: [m[1]], except: !!m[2] } } : {}) });
   });
   take(c, /依照問題類型的顏色數量提升給予敵方(單體|全體)的傷害（效果值：(\d+)，2色：(\d+)，3色：(\d+)）/, (m) => { push({ type: "asDamage", target: T(m[1]), eff: { byColors: [[1, n(m[2])], [2, n(m[3])], [3, n(m[4])]] } }); });
-  take(c, /提升給予敵方(單體|全體)的傷害（效果值：(\d+)）((?:，\d+連鎖時(?:傷害提升|再提升|又再提升)（效果值：\d+）)+)/, (m) => {
+  take(c, /提升給予敵方(單體|全體)的傷害（效果值：(\d+)）((?:，\d+連鎖時(?:傷害提升|再提升|又再提升|又再進一步提升)（效果值：\d+）)+)/, (m) => {
     let acc = n(m[2]); const tiers = [[0, acc]];
     for (const x of m[3].matchAll(/(\d+)連鎖時[^（]*（效果值：(\d+)）/g)) { acc += n(x[2]); tiers.push([n(x[1]), acc]); }
     push({ type: "asDamage", target: T(m[1]), eff: { byChain: tiers } });
@@ -394,19 +394,19 @@ export function parseAS(info) {
   take(c, /給予敵方(單體|全體)(?:屬性)?傷害（效果值：(\d+)）/, (m) => { push({ type: "asDamage", target: T(m[1]), eff: n(m[2]) }); });
   take(c, R("(?:對|給予)(AT)屬性(以外)?敵方(單體|全體)(?:發動)?特(?:攻|效)(\\d+)連擊（效果值：(\\d+)）"), (m) => { push({ type: "asDamage", target: T(m[3]), eff: n(m[5]), hits: n(m[4]), onlyAttr: { attrs: attrList(m[1]), except: !!m[2] } }); });
   take(c, /對敵方全體發動分散攻擊（效果值：(\d+)）/, (m) => { push({ type: "asDamage", target: "spread", eff: n(m[1]) }); });
-  take(c, R("給予(AT)屬性(以外)?敵方(單體|全體)的?特效傷害（效果值：(\\d+)）"), (m) => { push({ type: "asDamage", target: T(m[3]), eff: n(m[4]), onlyAttr: { attrs: attrList(m[1]), except: !!m[2] } }); });
+  take(c, R("(?:提升)?給予(AT)屬性(以外)?敵方(單體|全體)的?特效傷害（效果值：(\\d+)）"), (m) => { push({ type: "asDamage", target: T(m[3]), eff: n(m[4]), onlyAttr: { attrs: attrList(m[1]), except: !!m[2] } }); });
   take(c, R("給予(AT)屬性敵方(單體|全體)[^，。；\\[]*?\\[(\\d+)%\\??\\]"), (m) => { push({ type: "asDamage", target: T(m[2]), eff: n(m[3]) - 100, onlyAttr: { attrs: attrList(m[1]) } }); });
   take(c, R("(?:並)?(?:提升)?給予(AT)屬性敵人?的?特效傷害（效果值：(\\d+)）"), (m) => {
     const d = last(fx, "asDamage");
     if (d) d.special = { attrs: attrList(m[1]), eff: n(m[2]) }; else push({ type: "asDamage", eff: 0, special: { attrs: attrList(m[1]), eff: n(m[2]) } });
   });
-  take(c, /(?:提升給予)?種族為([^的，。；]+?)的(?:敵人|敵方單體)(?:特效)?傷害（效果值：(\d+)）/, (m) => {
+  take(c, /(?:(?:提升)?給予)?種族為([^的，。；]+?)的(?:敵人|敵方單體)(?:特效)?傷害（效果值：(\d+)）/, (m) => {
     const d = last(fx, "asDamage"); const sp = { races: m[1].split(/[、，]/), eff: n(m[2]) };
     if (d) d.raceSpecial = sp; else push({ type: "asDamage", eff: 0, raceSpecial: sp });
   });
   take(c, /敵方若為([^種，。；]+?)種族時進一步提升特效傷害（效果值：(\d+)）/, (m) => { const d = last(fx, "asDamage"); if (!d) return false; d.raceSpecial = { races: [m[1]], eff: n(m[2]) }; });
   take(c, /(?:可)?(?:大幅|中幅|小幅|極大幅|巨幅)?提升給予敵方(單體|全體)?的傷害（效果值：(\d+)）/, (m) => { push({ type: "asDamage", target: T(m[1] || "單體"), eff: n(m[2]) }); });
-  take(c, /(?:可)?給予敵方(單體|全體)[^，。；[]*?\[(\d+)%\??\]/, (m) => { push({ type: "asDamage", target: T(m[1]), eff: n(m[2]) - 100 }); });
+  take(c, /(?:可)?(?:提升)?給予敵方(單體|全體)[^，。；[]*?\[(\d+)%\??\]/, (m) => { push({ type: "asDamage", target: T(m[1]), eff: n(m[2]) - 100 }); });
   take(c, /(?:可)?[^，。；[]{0,4}提升給予敵方(單體|全體)?的傷害\s*\[(\d+)%\??\]/, (m) => { push({ type: "asDamage", target: T(m[1] || "單體"), eff: n(m[2]) - 100 }); });
   take(c, /剩餘HP在(\d+)%以下時提升給予敵方的傷害（效果值：(\d+)）/, (m) => { const d = last(fx, "asDamage"); if (!d) return false; (d.extra ||= []).push({ cond: { hpBelow: n(m[1]) }, eff: n(m[2]) }); });
   take(c, /問題類型擁有2種顏色，?則?再提升傷害（效果值：(\d+)）[，；]?擁有3種顏色時又再提升（效果值：(\d+)）/, (m) => {
@@ -478,12 +478,12 @@ export function parseAS(info) {
   take(c, /，?(?:問題類型的顏色增加時|依照問題類型的顏色數量)(?:再|又再)?(?:加重傷害|提升|回復更多)（效果值：(\d+)、(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.extra ||= []).push({ cond: { colorsAtLeast: 2 }, eff: n(m[1]) }, { cond: { colorsAtLeast: 3 }, eff: n(m[2]) - n(m[1]) }); });
   take(c, /，?擁有(\d)種顏色時又再提升（效果值：(\d+)）/, (m) => addExtra({ colorsAtLeast: n(m[1]) }, n(m[2])));
   take(c, /，?若(?:回答快|於\d+秒之內回答)則(?:又)?再(?:加重傷害|提升傷害|提升)（效果值：(\d+)）/, (m) => addExtra({ fastAnswer: true }, n(m[1])));
-  take(c, /，?若為(.{1,4}?)時(?:又再提升|回復更多)（效果值：(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; d.raceBonus = { races: [m[1]], eff: n(m[2]) }; });
+  take(c, /，?(?<!敵方)若為(.{1,4}?)時(?:又再提升|回復更多)（效果值：(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; d.raceBonus = { races: [m[1]], eff: n(m[2]) }; });
   take(c, /，?敵方若為(.)屬性時又再提升（效果值：(\d+)）/, (m) => { const d = last(fx, "asDamage"); if (!d) return false; d.special = { attrs: [m[1]], eff: n(m[2]) }; });
   take(c, /，?敵方若為([^屬，。；]{1,4})時又再提升（效果值：(\d+)）/, (m) => { const d = last(fx, "asDamage"); if (!d) return false; d.raceSpecial = { races: [m[1]], eff: n(m[2]) }; });
   take(c, /，?不論敵方人數多寡/, () => {});
   // 條件已被 markConds 抽走時剩下的「提升連擊傷害（效果值）」「又再提升（效果值）」→ 接到前一個 AS 效果
-  take(c, /(?:提升連擊傷害|(?:又再|再)?(?:提升|加重)(?:連擊)?(?:傷害)?|回復更多)（效果值：(\d+)）/, (m) => { if (!c.cur) return false; return addExtra(c.cur, n(m[1])); });
+  take(c, /(?:提升連擊傷害|(?:傷害)?(?:又再|再)?(?:進一步)?(?:提升|加重)(?:連擊)?(?:傷害)?|回復更多)（效果值：(\d+)）/, (m) => { if (!c.cur) return false; return addExtra(c.cur, n(m[1])); });
 
   // 有條件的加成（最後）
   take(c, R(COND + "[^（，。；]*?(?:再|又再)?(?:加重傷害|提升(?:連擊)?傷害|提升|回復更多)（效果值：(\\d+)）"), (m) => {

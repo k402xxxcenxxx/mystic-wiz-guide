@@ -252,3 +252,22 @@ test("SS 句型：統一大魔術兩個上限值、延遲後的傷害、N連鎖�
   const b = parseSS("每回合消耗MAXHP的15%，提升攻擊力5回合（效果值：1200），並有極低機率發動爆擊", { type: "提昇(自身)" });
   assert.deepEqual(b.fx.find((f) => f.type === "atkBuff"), { type: "atkBuff", self: true, value: 1200, turns: 5 });
 });
+
+test("解析：AS 句子碎片（進一步提升／敵方若為／提升給予屬性特效／給予種族為）整句吃掉", () => {
+  let r = parseAS("提升給予敵方單體的傷害（效果值：500），10連鎖時又再提升（效果值：500），20連鎖時又再進一步提升（效果值：500）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].eff, { byChain: [[0, 500], [10, 1000], [20, 1500]] });
+  r = parseAS("3連鎖時可提升給予敵方的傷害（效果值：250），敵方若為闇屬性時又再提升（效果值：200）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].special, { attrs: ["闇"], eff: 200 });
+  assert.deepEqual(r.fx[0].cond, { chainAtLeast: 3 });
+  r = parseAS("4連鎖時提升給予火屬性敵方單體特效傷害（效果值：500）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].cond, { chainAtLeast: 4 });
+  r = parseAS("給予種族為魔法生物的敵方單體傷害（效果值：250）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].raceSpecial, { races: ["魔法生物"], eff: 250 });
+  r = parseAS("提升給予敵方單體的傷害 [150%]");
+  assert.equal(r.status, "full");
+  assert.equal(r.fx[0].eff, 50);
+});
