@@ -222,6 +222,9 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /^每回合消耗(\d+)連鎖，?/, (m) => { const b = last(fx, "atkBuff"); if (!b) return false; b.drain = n(m[1]); });
   take(c, /複屬性為(.)屬性(以外)?時又再提升（效果值：(\d+)）/, (m) => { const b = last(fx, "atkBuff"); if (!b) return false; b.subBonus = { attr: m[1], except: !!m[2], value: n(m[3]) }; });
   take(c, /，?隊友給予敵方最後一擊時又再提升（效果值：(\d+)；上限值：(\d+)）/, (m) => { const b = last(fx, "atkBuff"); if (!b) return false; b.perKill = { value: n(m[1]), cap: n(m[2]) }; });
+  // 任務累積回復量（不重置）→ 強化攻擊線性再提升；解答給予傷害（每題 +N，上限＝總值上限）
+  take(c, /，?任務中的累積回復量越多則又再提升（上限值：(\d+)萬回復(\d+)）/, (m) => { const b = last(fx, "atkBuff"); if (!b) return false; (b.byCounter ||= []).push({ counter: "healed", cap: n(m[1]) * 1e4, max: n(m[2]) }); });
+  take(c, /，?於任務中解答給予傷害時又再提升（效果值：(\d+)；上限值：(\d+)）/, (m) => { const b = last(fx, "atkBuff"); if (!b) return false; b.perHit = { value: n(m[1]), cap: n(m[2]) }; });
   take(c, /提升全體隊友(\d+)(攻擊力和HP|HP|攻擊力)（上限值：(\d+)）/, (m) => { fx.push({ type: "statUp", value: n(m[1]), cap: n(m[3]), only: m[2] === "HP" ? "hp" : m[2] === "攻擊力" ? "atk" : undefined }); });
   take(c, /(?:賦予全體隊友)?減輕全屬性傷害的效果(\d+)回合（效果值：(\d+)）/, (m) => { fx.push({ type: "teamReduce", value: n(m[2]), turns: n(m[1]) }); });
   take(c, R("減輕(\\d+)%(全|AT)屬性傷害(?:(\\d+)回合|\\s*\\[持續(\\d+)回合\\])?"), (m) => { fx.push({ type: "teamReduce", value: n(m[1]), turns: n(m[3] || m[4] || 1), ...(m[2] !== "全" ? { attrs: attrList(m[2]) } : {}) }); });
@@ -263,12 +266,19 @@ export function parseSS(info, { type = "" } = {}) {
     [/依照任務中回答的問題類型的顏色數量加重傷害（上限值：(\d+)種顏色(\d+)）/, "colorsTotal", 1],
     [/依照任務中的解答所給予的傷害次數再加重傷害（上限值：給予傷害(\d+)次(\d+)）/, "asHits", 1],
     [/依照任務中的獲得狀態圖示的次數再加重傷害（上限值：(\d+)次(\d+)）/, "statusIcons", 1],
+    // shortcut: 模擬器沒有「追加傷害」機制，計數恆為 0（偏低），有追加傷害來源時再補 count(st,"extraDmg")
+    [/依照(?:任務中的解答|答題攻擊)所給予的累積追加傷害量，?再加重傷害（上限值：(\d+)萬追加傷害，?(?:即為)?(\d+)）/, "extraDmg", 1e4],
   ];
   for (const [re, counter, unit] of COUNTERS) take(c, new RegExp("，?並?" + re.source), (m) => {
     const d = last(fx, ["damage", "multiAttrDamage"]); if (!d) return false;
     (d.byCounter ||= []).push({ counter, cap: n(m[1]) * unit, max: n(m[2]) });
   });
   take(c, /（並不會因使用特殊技能而重置次數）/, () => {});
+  // 計量表：最後一擊 +A、單發 ≥X 萬傷害 +B，計量表滿 100 加重 max（線性；推測，「或」當作兩者相加）。含「40ch以上」另一組上限的不吃
+  take(c, /，?依照(?:任務中的解答)?隊友(?:在答題攻擊中)?給予敵方最後一擊的次數（每達一次計量表：(\d+)），(?:或|以及)一次給予(\d+)萬以上傷害的次數（每達一次計量表：(\d+)），再加重傷害（上限值：計量表100時(\d+)）/, (m) => {
+    const d = last(fx, ["damage", "multiAttrDamage"]); if (!d) return false;
+    (d.byCounter ||= []).push({ counter: "meter", cap: 100, max: n(m[4]), parts: [{ counter: "asKills", per: n(m[1]) }, { counter: "big" + n(m[2]) * 1e4, per: n(m[3]) }] });
+  });
   take(c, /，?消耗全部連鎖並依照消耗數再加重傷害（上限值：(\d+)連鎖(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.consumeAllChain = { cap: n(m[1]), max: n(m[2]) }; });
   // 捕食大魔術：吃掉隊友全部充能，依吃掉的量線性加重（吃到 cap 點 → +max）；自己的充能發動時已歸零，所以「隊中隊友」與「全體隊友」結果相同
   take(c, /[，；]?消耗隊伍中(?:全體)?隊友的全部回答正確數（可累積至特殊技能的所需答對數上限），並依照消耗數再加重傷害（上限值：(\d+)回答正確數(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.drainCharge = { cap: n(m[1]), max: n(m[2]) }; });
