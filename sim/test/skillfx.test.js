@@ -786,9 +786,9 @@ test("引擎：爆擊率＝天然盤面（2色20／3色以上40，轉換格 0）
 test("引擎：鐵壁只有爆擊打得進去，黃金鐵壁連爆擊也擋", () => {
   const run = (wall, colors) => { const st = team([asOnly]); st.enemies[0].ironwall = wall; runTurn(st, { ss: [], answer: { color: "火", colors } }); return dealt(st); };
   const one = run(false, 1);
-  assert.equal(run(true, 1), 0);
+  assert.equal(run(true, 1), 1); // 鐵壁：每次傷害降為 1
   assert.ok(Math.abs(run(true, 2) / one - 0.6) < 1e-9); // 20% × 3 倍
-  assert.equal(run("gold", 2), 0);
+  assert.equal(run("gold", 2), 1); // 黃金鐵壁：爆擊也貫穿不了（仍是每下 1）
 });
 // ---- r6：連擊／分散／累計承受傷害次數 ----
 test("AS：連擊段升級（7連擊並提升、則連續攻擊N次、又再連續攻擊N次、HP以下連續攻擊）與連鎖分段", () => {

@@ -225,3 +225,86 @@ test("e3 編輯器文字：新行動格式化與解析互逆", () => {
   for (const line of ["分裂", "分裂 5000", "蓄力 200%", "貫穿攻擊 1000 連擊2 對象2", "盜取 800 對象2", "奪取結晶 300 數量2 全體", "AD計量表 30", "AD計量表 -10", "AD上升率 50% 回合3", "AS特殊變化 回合6 4秒:傷害-100 5秒:連鎖-2 7秒:HP-10%", "類型變化 回合3 左上=運動", "類型變化", "反轉力場 火水 回合6 答對-1 答錯-2", "暴亂 敵500 我1000 攻擊上升50% 回合2"]) assert.equal(fmtTurn(parseTurn(line)), line);
   assert.deepEqual(parseTurn("AS特殊變化 回合6 4秒:傷害-100 7秒:HP-10%")[0].tiers, [{ sec: 4, effDown: 100 }, { sec: 7, hpPct: 10 }]);
 });
+
+// ---------- 敵方防禦／反擊類行動（e2） ----------
+const e2db = { cards: { 1: { id: 1, name: "甲", short: "甲", attr: ["火"], race: "戰士", base: { hp: 100000, atk: 1000 }, potentials: [], as1: { fx: [{ type: "asDamage", target: "single", eff: 100 }] }, ss1: { name: "s", cd: 1, fx: [{ type: "damage", target: "single", attrs: ["火"], pct: 100, hits: 1, ignoreReflect: false }] } } }, crystals: {} };
+// 跑幾回合（答題 AS，可加放 SS）：回傳 { st, e（第一隻敵人）, dmg（第一隻敵人掉的 HP）, loss（甲掉的 HP）, losses（每回合） }
+function e2run(enemy, { ss = false, turns = 1, extra = [] } = {}) {
+  const st = buildParty({ team: [{ card: 1, pots: 0 }] }, e2db);
+  startBattle(st, { name: "t", enemies: [{ pos: "中", attr: "火", hp: 1e9, cycle: [[]], ...enemy }, ...extra] }, 1);
+  const e = st.enemies[0], a = st.party[0], hp0 = a.hp, losses = [];
+  for (let i = 0; i < turns; i++) { const h = a.hp; if (ss) a.charge = 9; runTurn(st, { ss: ss ? [{ pos: 1 }] : [], answer: { color: "火" } }); losses.push(h - a.hp); }
+  return { st, e, dmg: 1e9 - e.hp, loss: hp0 - a.hp, losses };
+}
+const e2pre = (...preemptive) => ({ preemptive });
+test("鐵壁防禦：每一下傷害降為 1（不是 0）", () => {
+  const r = e2run(e2pre({ type: "ironwall" })); assert.equal(r.dmg, 1);
+  assert.equal(e2run(e2pre({ type: "ironwall" }), { ss: true }).dmg, 2); // AS 1 ＋ SS 1
+});
+test("阻隔傷害：門檻以下的傷害失效；全體阻隔連同伴一起", () => {
+  assert.equal(e2run(e2pre({ type: "damageBlock", value: 1e8 })).dmg, 0);
+  const r = e2run(e2pre({ type: "damageBlock", value: 1e8, all: true }), { extra: [{ pos: "左", attr: "火", hp: 1e9, cycle: [[]] }] });
+  assert.equal(r.st.enemies[1].block, 1e8);
+});
+test("物理反擊：被 AS 打到才反擊；多重式次數隨被打回合數增加", () => {
+  assert.equal(e2run(e2pre({ type: "asCounter", dmg: 500 })).loss, 500);
+  assert.equal(e2run(e2pre({ type: "asCounter", dmg: 500 }), { ss: true }).loss, 500); // 每回合只有 AS 觸發，SS 不另外反擊
+  const r = e2run(e2pre({ type: "asCounterMulti", dmg: 500 }), { turns: 3 });
+  assert.deepEqual(r.losses, [500, 1000, 1500]);
+  assert.equal(e2run(e2pre({ type: "asCounter", dmg: 500, turns: 1 }), { turns: 3 }).loss, 500); // 持續 1 回合
+});
+test("技能反彈：SS 不生效並執行反彈行動；AS 不受影響", () => {
+  const base = e2run({}).dmg;
+  const r = e2run(e2pre({ type: "reflect", action: { type: "attack", dmg: 700 } }), { ss: true });
+  assert.equal(r.loss, 700); assert.equal(r.dmg, base); // 只有 AS 的傷害
+  assert.equal(e2run(e2pre({ type: "reflect" }), { ss: true }).loss, 0);
+});
+test("能力數值重置：解除自身的毒、詛咒、弱化、延遲", () => {
+  const st = buildParty({ team: [{ card: 1, pots: 0 }] }, e2db);
+  startBattle(st, { name: "t", enemies: [{ pos: "中", attr: "火", hp: 1e9, cycle: [[{ type: "statReset" }]] }] }, 1);
+  const e = st.enemies[0]; e.poison = 99; e.weaken = { 火: 50 }; e.weakenTurns = { 火: 3 }; e.curse = { turns: 3, pct: 10, floor: 0, atkDown: 0 };
+  runTurn(st, { ss: [], answer: { color: "火" } });
+  assert.equal(e.poison, 0); assert.equal(e.curse, null); assert.deepEqual(e.weaken, {});
+});
+test("SS抗性＆AS弱化／AS抗性＆SS弱化：傷害倍率、回合到期", () => {
+  const base = e2run({}, { ss: true }).dmg;
+  const a = e2run(e2pre({ type: "ssResist", rate: 50, weak: 100, turns: 1 }), { ss: true });
+  const b = e2run(e2pre({ type: "asResist", rate: 50, weak: 100, turns: 1 }), { ss: true });
+  assert.ok(a.dmg !== base && b.dmg !== base && a.dmg !== b.dmg);
+  assert.equal(a.e.ssTaken, 1); // 1 回合後到期
+});
+test("AS／SS弱化領域：我方攻擊效果值下降，敵方得虛無之瞳", () => {
+  const base = e2run({}), as = e2run(e2pre({ type: "asDomain", attr: "火", value: 50, turns: 3 }));
+  assert.ok(as.dmg < base.dmg); assert.equal(as.st.team.timed.length, 1); assert.equal(as.st.team.timed[0].after, 2); // 3 回合，先制那回合結束已扣 1
+  const ss = e2run(e2pre({ type: "ssDomain", attr: "火", value: 50, turns: 3, all: true }), { ss: true, extra: [{ pos: "左", attr: "火", hp: 1e9, cycle: [[]] }] });
+  assert.ok(ss.dmg < e2run({}, { ss: true }).dmg); assert.equal(ss.st.team.timed.length, 2);
+});
+test("防禦：屬性別減輕；物理（反擊）另算；回合到期", () => {
+  const base = e2run({}).dmg;
+  assert.ok(Math.abs(e2run(e2pre({ type: "defense", rate: 50, attrs: ["火"] })).dmg - base / 2) < 1);
+  assert.equal(e2run(e2pre({ type: "defense", rate: 50, attrs: ["水"] })).dmg, base);
+  assert.equal(e2run(e2pre({ type: "defense", rate: 50, phys: true })).dmg, base);
+  assert.equal(e2run(e2pre({ type: "defense", rate: 50, turns: 1 })).e.defs.length, 0);
+});
+test("復甦：被擊倒時回復 HP，每回合次數用完才倒下", () => {
+  const r = e2run({ hp: 1, ...e2pre({ type: "resurrect", pct: 50 }) }); assert.equal(r.e.dead, false); assert.equal(r.e.hp, 0.5);
+  const r2 = e2run({ hp: 1, ...e2pre({ type: "resurrect", pct: 50 }) }, { ss: true }); assert.equal(r2.e.dead, true); // 同回合第二次擊倒
+});
+test("屬性結界：只擋指定屬性", () => {
+  const base = e2run({}).dmg;
+  assert.equal(e2run(e2pre({ type: "barrier", mode: "amount", value: 1e12, attrs: ["火"] })).dmg, 0);
+  assert.equal(e2run(e2pre({ type: "barrier", mode: "amount", value: 1e12, attrs: ["水"] })).dmg, base);
+});
+test("敵方防禦類行動：文字格式互逆、維基招式對應", () => {
+  for (const line of ["阻隔 5000 全體 回合2", "物理反擊 800 回合3", "多重式物理反擊 800", "技能反擊", "技能反擊 反彈:攻擊 700", "能力重置", "SS耐性 輕減25% 弱體50% 回合3 全體", "AS耐性 輕減20% 弱體50%", "AS弱化領域 火 100 回合3", "SS弱化領域 火 500 回合3 全體", "防禦 火水 減輕99% 回合98", "防禦 減輕50% 物理", "復甦 50% 每回合2次 等待1", "結界 數值1000 屬性火雷", "結界 層數1 屬性水闇 自身"]) assert.equal(fmtTurn(parseTurn(line)), line);
+  const sk = (name, extra = [], named = {}) => skillToAction({ name: "Monster/Skill", pos: [name, ...extra], named });
+  assert.deepEqual(sk("全體阻隔", [], { const: "3000" }), { type: "damageBlock", value: 3000, all: true });
+  assert.deepEqual(sk("多重式物理反擊", [], { attack: "900", buff_round: "2" }), { type: "asCounterMulti", dmg: 900, turns: 2 });
+  assert.deepEqual(sk("SS抗性＆AS弱體化", ["25", "50"], { buff_round: "3" }), { type: "ssResist", rate: 25, weak: 50, turns: 3 });
+  assert.deepEqual(sk("AS耐性＆SS弱化", ["20", "50"]), { type: "asResist", rate: 20, weak: 50 });
+  assert.deepEqual(sk("SS弱化領域", ["火", "500"], { buff_round: "3", target: "5" }), { type: "ssDomain", attr: "火", value: 500, turns: 3, all: true });
+  assert.deepEqual(sk("屬性多重結界", ["水闇", "1"]), { type: "barrier", mode: "layers", value: 1, attrs: ["水", "闇"] });
+  assert.deepEqual(sk("防禦", ["火", "99"], { buff_round: "98" }), { type: "defense", rate: 99, attrs: ["火"], turns: 98 });
+  assert.deepEqual(sk("能力數值重置"), { type: "statReset" });
+  assert.deepEqual(sk("復甦", ["50"]), { type: "resurrect", pct: 50 });
+});

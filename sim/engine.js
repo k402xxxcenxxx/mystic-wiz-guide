@@ -224,7 +224,8 @@ function hitEnemy(st, e, raw, attr, kind, opts = {}) {
   d *= 1 + (e.weaken[attr] || 0) / 100;
   if (kind === "ss") d *= e.ssTaken;
   if (kind === "as") d *= e.asTaken;
-  if (e.ironwall && !opts.pierceIronwall && !opts.ignoreDef) return 0;
+  for (const f of e.defs || []) if (opts.phys ? f.phys : f.attrs ? f.attrs.includes(attr) : !f.phys) d *= 1 - f.rate / 100; // 防禦：屬性別／物理（反擊類）減輕；shortcut: 毒與比例攻擊對無屬性的減輕沒算
+  if (e.ironwall && !opts.pierceIronwall && !opts.ignoreDef) d = Math.min(d, 1); // 鐵壁：每次傷害降為 1（不是 0）
   const b = e.barrier[attr];
   if (b && b.value > 0 && !opts.ignoreDef && !(kind === "as" && opts.pierceBarrier) && !(kind === "fixed" && !st.rules.fixedDmgHitsBarrier)) {
     if (b.mode === "layers") { b.value -= 1; if (b.value <= 0) delete e.barrier[attr]; return 0; }
@@ -233,14 +234,14 @@ function hitEnemy(st, e, raw, attr, kind, opts = {}) {
     d = st.rules.amountBarrierOverflow ? d - absorbed : 0;
     if (d <= 0) return 0;
   }
-  if (e.block && d < e.block && !opts.ignoreDef) return 0;
+  if (e.block && d <= e.block && !opts.ignoreDef) return 0; // 阻隔：N 以下的傷害失效
   let hp = e.hp - d;
   if (opts.leaveOne && hp < 1) hp = 1;
   const dealt = e.hp - Math.max(hp, 0);
   e.hp = Math.max(hp, 0);
   // 死亡時行動在這一下打完就觸發，逆境的減傷用「當下」的敵方總 HP
   // （實測：結晶彈同時打死 5 隻時偷竊 ×0.75 → 中間是最先被結算的那隻）
-  if (e.hp <= 0 && !e.dead) {
+  if (e.hp <= 0 && !e.dead && !tryRez(st, e)) {
     e.dead = true;
     log(st, `　${e.pos} 被打倒`);
     if (kind === "as" && opts.phase === "answer") count(st, "asKills", 1);
@@ -258,7 +259,7 @@ function targetsOf(st) {
 function afterDamage(st, phase) {
   // 死亡與怒的判定
   for (const e of st.enemies) {
-    if (!e.dead && e.hp <= 0) {
+    if (!e.dead && e.hp <= 0 && !tryRez(st, e)) {
       e.dead = true;
       log(st, `　${e.pos} 被打倒`);
       for (const a of e.onDeath || []) enemyAction(st, e, a, phase);
@@ -404,6 +405,34 @@ function hurtAlly(st, u, raw, phase, why, src, pierce) {
 // ---------- 敵方行動 ----------
 const curseMult = (e) => (e.curse?.turns > 0 ? 1 - e.curse.atkDown / 100 : 1) * (1 + (e.riotAtk || 0) / 100);
 function chargeMult(e) { const m = e.charged || 1; e.charged = 0; return m; } // 蓄力：下一次攻擊吃一次倍率
+// 敵方效果的回合數：先制（答題前）N 回合＝N；回合中行動（答題後）要 +1，因為回合結束會先扣一次
+const lt = (a, phase) => (a.turns ? a.turns + (phase === "pre" ? 0 : 1) : null);
+const selfOrAll = (st, e, a) => (a.all ? st.enemies.filter((o) => !o.dead) : [e]);
+const domainSum = (st, kind, at) => (st.team.domains || []).filter((d) => d.kind === kind && (d.attr === at || d.attr === "all")).reduce((x, d) => x + d.value, 0);
+// 復甦：被擊倒時回復 HP，1 回合最多 max 次（shortcut: 「效果被繼承」＝同一個物件，沒另外處理；等待回合用 delay 近似）
+function tryRez(st, e) {
+  const r = e.rez;
+  if (!r || r.used >= r.max) return false;
+  r.used++; e.hp = e.maxHp * r.pct / 100; e.delay = (e.delay || 0) + (r.wait || 0);
+  log(st, `　${e.pos} 復甦（HP ${r.pct}%）`);
+  return true;
+}
+// 物理反擊：被答題攻擊（AS）打到就打回出手的精靈；多重式＝次數隨「被答題攻擊的回合數」增加（shortcut: 次數＝回合數，遊戲未寫上限）
+function counterBack(st, e, u) {
+  const c = e.asCounter;
+  if (!c || e.dead || u.dead) return;
+  if (e.asRoundTurn !== st.turn) { e.asRoundTurn = st.turn; e.asRounds = (e.asRounds || 0) + 1; }
+  const n = c.multi ? e.asRounds : 1;
+  for (let k = 0; k < n && !u.dead; k++) hurtAlly(st, u, c.dmg * curseMult(e), "enemy", `${e.pos}物理反擊`, e);
+  log(st, `　　${e.pos} 物理反擊 ${u.name} ${fmt(c.dmg)}${n > 1 ? `×${n}` : ""}`);
+}
+function tickEnemy(e) {
+  if (e.resTurns != null && --e.resTurns <= 0) { e.ssTaken = e.asTaken = 1; e.resTurns = null; }
+  if (e.blockTurns != null && --e.blockTurns <= 0) { e.block = 0; e.blockTurns = null; }
+  if (e.defs) e.defs = e.defs.filter((f) => f.left == null || --f.left > 0);
+  if (e.asCounter?.left != null && --e.asCounter.left <= 0) e.asCounter = null;
+  if (e.rez) e.rez.used = 0;
+}
 function enemyAction(st, e, a, phase) {
   const alive = st.party.filter((u) => !u.dead);
   switch (a.type) {
@@ -414,7 +443,7 @@ function enemyAction(st, e, a, phase) {
       log(st, `　${e.pos}：全體 ${fmt(raw)} → 每人約 ${fmt(Math.max(...ds, 0))}`);
       // 物理反擊：待機中的隊友被打到就反擊攻擊者（倍率 100%＋效果值；推測）
       for (const u of alive) if (!u.dead && u.counter?.turns > 0 && !e.dead) {
-        const d = hitEnemy(st, e, atkOf(st, u) * (100 + u.counter.eff) / 100 * advFor(st, u).dealt * u.dmgMult, u.attrs[0], "as", { phase: "enemy" });
+        const d = hitEnemy(st, e, atkOf(st, u) * (100 + u.counter.eff) / 100 * advFor(st, u).dealt * u.dmgMult, u.attrs[0], "as", { phase: "enemy", phys: true });
         log(st, `　　${u.name} 反擊 ${e.pos} ${fmt(d)}`);
       }
       break;
@@ -440,14 +469,23 @@ function enemyAction(st, e, a, phase) {
     case "barrier": {
       const targets = a.target === "self" ? [e] : st.enemies.filter((o) => !o.dead && (!a.targets || a.targets.includes(o.pos)));
       // shared：全體共用一個屬性多重結界，打破了對任一敵人都能造成傷害（實測：5-1 第 2 戰，玩家說明）
-      const one = Object.fromEntries(["火", "水", "雷", "光", "闇", "無"].map((at) => [at, { mode: a.mode, value: a.value }]));
+      const one = Object.fromEntries((a.attrs || ["火", "水", "雷", "光", "闇", "無"]).map((at) => [at, { mode: a.mode, value: a.value }]));
       for (const o of targets) for (const at of Object.keys(one)) o.barrier[at] = a.shared ? one[at] : { ...one[at] };
       break;
     }
     case "panelChange": st.team.panelSpecial = null; setPanel(st, a.colors || (a.attr === "ALL" ? "ALL" : [a.attr]), a.turns ? a.turns + 1 : 0, `${e.pos}行動`, a.partial); break; // 敵人行動在答題之後：回合數 +1 讓它蓋到「下一題」；蓋掉我方盤面與其特殊效果
     case "ironwall": (a.all ? st.enemies.filter((o) => !o.dead) : a.targets ? st.enemies.filter((o) => a.targets.includes(o.pos)) : [e]).forEach((o) => { o.ironwall = a.gold ? "gold" : true; }); break; // gold：黃金鐵壁（爆擊也打不進）
-    case "damageBlock": e.block = a.value; break;
-    case "reflect": e.reflect = true; break;
+    case "damageBlock": for (const o of selfOrAll(st, e, a)) { o.block = a.value; o.blockTurns = lt(a, phase); } break; // +1：敵方行動在回合結束的扣減之前
+    case "reflect": e.reflect = true; e.reflectAct = a.action || null; break; // action：被反彈時執行的行動（沒寫＝只擋下）
+    case "asCounter": case "asCounterMulti": e.asCounter = { dmg: a.dmg, multi: a.type === "asCounterMulti", left: lt(a, phase) }; e.asRounds = 0; break;
+    case "statReset": for (const o of selfOrAll(st, e, a)) { o.curse = null; o.weaken = {}; o.weakenTurns = {}; o.poison = 0; o.poisonTurns = null; o.delay = 0; } log(st, `　${e.pos}：能力數值重置（身上效果全解除）`); break;
+    case "ssResist": case "asResist": for (const o of selfOrAll(st, e, a)) { const r = 1 - a.rate / 100, w = 1 + a.weak / 100; [o.ssTaken, o.asTaken] = a.type === "ssResist" ? [r, w] : [w, r]; o.resTurns = lt(a, phase); } break;
+    case "asDomain": case "ssDomain": // 領域：我方該屬性攻擊的效果值 −value；發動者／敵方全體同時被賦予虛無之瞳（shortcut: 只扣 SS 單體／全體攻擊，multiAttrDamage 等沒扣）
+      (st.team.domains ||= []).push({ kind: a.type === "asDomain" ? "as" : "ss", attr: a.attr, value: a.value, left: (a.turns || 1) + (phase === "pre" ? 0 : 1) });
+      for (const o of selfOrAll(st, e, a)) (st.team.timed ||= []).push({ e: o, kill: true, after: (a.turns || 1) + (phase === "pre" ? 0 : 1) });
+      log(st, `　${e.pos}：${a.type === "asDomain" ? "AS" : "SS"} 弱化領域 ${a.attr} −${a.value}，${a.all ? "敵全體" : e.pos} 虛無之瞳`); break;
+    case "defense": for (const o of selfOrAll(st, e, a)) (o.defs ||= []).push({ attrs: a.attrs, phys: a.phys, rate: a.rate, left: lt(a, phase) }); break;
+    case "resurrect": e.rez = { pct: a.pct ?? 100, max: a.max ?? 1, wait: a.wait || 0, used: 0 }; break;
     case "hpUp": e.baseHp = e.maxHp; e.maxHp += a.value; e.hp += a.value; break;
     case "ssTaken": st.enemies.forEach((o) => { o.ssTaken = a.mult; o.asTaken = a.asMult ?? o.asTaken; }); break;
     case "chargeAllies": alive.filter((u) => !a.attrs || u.attrs.some((x) => a.attrs.includes(x))).forEach((u) => addCharge(st, u, a.value, "怒的加速")); log(st, `　${e.pos}：給我方加速 +${a.value}`); break;
@@ -490,10 +528,10 @@ function enemyAction(st, e, a, phase) {
     default: unsupported(st, `敵方行動 ${a.type}${a.text ? "（" + a.text + "）" : ""}`);
   }
 }
-function initEnemyBuffs(e) { e.curse = null; e.barrier = {}; e.ironwall = false; e.block = 0; e.weaken = {}; }
+function initEnemyBuffs(e) { e.defs = []; e.asCounter = null; e.resTurns = null; e.blockTurns = null; e.curse = null; e.barrier = {}; e.ironwall = false; e.block = 0; e.weaken = {}; }
 
 export function startBattle(st, battleDef, idx) {
-  st.battle = idx; st.turn = 0; st.ssUsedInBattle = 0;
+  st.battle = idx; st.turn = 0; st.ssUsedInBattle = 0; st.team.domains = [];
   st.enemies = battleDef.enemies.map((d) => ({
     ...d, maxHp: d.hp, baseHp: d.hp, hp: d.hp, dead: false, angry: false, actIdx: 0,
     barrier: {}, ironwall: false, block: 0, weaken: {}, weakenTurns: {}, ssTaken: 1, asTaken: 1, reflect: false,
@@ -711,7 +749,7 @@ function ssEffect(st, u, f, ctx, meta) {
       let reflectOK = false;
       if (f.ignoreReflectAt && f.ignoreReflect === false && targets.some((e) => e.reflect) && st.chain >= f.ignoreReflectAt) { st.chain -= f.ignoreReflectAt; reflectOK = true; } // 消耗 N 連鎖才無視反彈
       for (const e of targets) {
-        if (e.reflect && f.ignoreReflect === false && !reflectOK) { st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的 SS 會被 ${e.pos} 反彈（沒有無視技能反彈）`); continue; }
+        if (e.reflect && f.ignoreReflect === false && !reflectOK) { st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的 SS 會被 ${e.pos} 反彈（沒有無視技能反彈）`); if (e.reflectAct) { log(st, `　　${e.pos} 反彈 ${u.name} 的 SS`); enemyAction(st, e, e.reflectAct, "enemy"); } continue; } // shortcut: 反彈行動打前排，不一定是出手的精靈
         // 特效：對符合屬性的敵人 +效果值，且倍率另加 100（維基實測）
         const sp = f.special && (!f.special.fast || fastOK(st)) && (f.special.except ? !f.special.attrs.includes(e.attr) : f.special.attrs.includes(e.attr)) ? pick(f.special.alt && condOK(st, u, f.special.alt.cond) ? f.special.alt.eff : f.special.eff, ctx) : 0;
         const p = pct + sp + (f.plus100 ? 100 : 0);
@@ -719,7 +757,7 @@ function ssEffect(st, u, f, ctx, meta) {
           // 統一大魔術：每個屬性依「持有該屬性的隊友數」各自取上限的比例
           const pu = f.extraByUnify ? f.extraByUnify.caps[ai] * tier(UNIFY_SCALE, st.party.filter((x) => !x.dead && x.attrs.includes(at)).length) : 0;
           const nh = f.alternate ? Math.floor(hits / attrs.length) + (ai < hits % attrs.length ? 1 : 0) : hits; // 輪流：第 h 擊用 attrs[h % 屬性數]
-          for (let h = 0; h < nh; h++) tot.set(e, (tot.get(e) || 0) + hitEnemy(st, e, atkOf(st, u) * (p + pu) / 100 / hits * ssMult(st, u) * R, at, "ss", { leaveOne, phase: f.atTurnEnd ? "turnEnd" : undefined }));
+          for (let h = 0; h < nh; h++) tot.set(e, (tot.get(e) || 0) + hitEnemy(st, e, atkOf(st, u) * Math.max(0, p + pu - domainSum(st, "ss", at)) / 100 / hits * ssMult(st, u) * R, at, "ss", { leaveOne, phase: f.atTurnEnd ? "turnEnd" : undefined }));
         });
       }
       if (f.chainPerHit) st.chain += hits * attrs.length; // 斬擊：每一擊加 1 連鎖
@@ -1065,7 +1103,7 @@ function asEffect(st, u, f, ctx, target, mult) {
     }
     case "asDamage": {
       let eff = pick(f.eff, ctx) + (f.lowHpBonus && u.hp / maxHp(st, u) <= (f.lowHpAt ?? 50) / 100 ? f.lowHpBonus : 0) + extraSum(st, u, f.extra, "eff", ctx.colors) + asBuffFor(st, u) + (ctx.extraEff || 0) + asBoostOf(u, ctx).eff - (st.team.asEffDown || 0);
-      eff += perCountSum(st, f.perCount, u);
+      eff += perCountSum(st, f.perCount, u) - domainSum(st, "as", u.attrs[0]);
       for (const b of f.byCounter || []) eff += b.max * Math.min(1, counterVal(st, b) / b.cap); // 依任務累計數字（線性；推測）
       if (f.raceBonus && f.raceBonus.races.includes(u.card.race)) eff += f.raceBonus.eff;
       if (f.perDead) eff += f.perDead * st.party.filter((x) => x.dead).length;            // 悲嘆的憤怒
@@ -1086,6 +1124,7 @@ function asEffect(st, u, f, ctx, target, mult) {
         // 鐵壁：只有爆擊打得進去（期望值＝爆擊率×爆擊傷害）；黃金鐵壁連爆擊也擋
         const wall = e.ironwall && e.ironwall !== "gold" && cp > 0, hraw = wall ? raw / (1 + cp / 100 * (st.rules.critMult - 1)) * st.rules.critMult * cp / 100 : raw;
         for (let i = 0; i < hits; i++) { const d = hitEnemy(st, e, hraw, u.attrs[0], "as", { pierceBarrier: f.pierceBarrier, pierceIronwall: wall, phase: "answer" }); tot += d; if (d > 0) count(st, "asHits", 1); for (const t of [1e5, 1.5e5, 2e5, 2.5e5]) if (d >= t) count(st, "big" + t, 1); }
+        counterBack(st, e, u);
       }
       const cpl = critOf(st, u, ctx.colors);
       if (targets.length && cpl) log(st, `　　${u.name} 爆擊率 ${cpl}%（期望值 ×${(1 + cpl / 100 * (st.rules.critMult - 1)).toFixed(3)}）`);
@@ -1154,10 +1193,12 @@ export function runTurn(st, t) {
   for (const b of st.team.statExp || []) if (--b.left <= 0) { b.u.statUp.atk = Math.max(0, b.u.statUp.atk - b.atk); b.u.statUp.hp = Math.max(0, b.u.statUp.hp - b.hp); b.u.hp = Math.min(b.u.hp, maxHp(st, b.u)); }
   if (st.team.statExp) st.team.statExp = st.team.statExp.filter((b) => b.left > 0);
   for (const x of st.party) if (x.swap && --x.swap.turns <= 0) { x.attrs = x.swap.orig; x.swap = null; x.hp = Math.min(x.hp, maxHp(st, x)); } // 反轉屬性到期
+  if (st.team.domains) st.team.domains = st.team.domains.filter((d) => --d.left > 0);
   if (st.team.ssAmp) st.team.ssAmp = st.team.ssAmp.filter((a) => --a.left > 0);
   if (st.panel) st.panel.turns = Math.max(0, st.panel.turns - 1);
   else { const sp = st.team.panelSpecial; if (sp && (sp.left = (sp.left ?? sp.turns ?? 1) - 1) <= 0) st.team.panelSpecial = null; } // 沒有盤面狀態的特殊效果：照 turns 回合數
   for (const e of st.enemies) {
+    tickEnemy(e);
     for (const at of Object.keys(e.weakenTurns)) if (--e.weakenTurns[at] <= 0) { delete e.weaken[at]; delete e.weakenTurns[at]; }
     if (!e.dead && e.poison) {
       e.hp = Math.max(0, e.hp - e.poison);

@@ -37,7 +37,17 @@ export function skillToAction(t, ctx = {}) {
   const [a1, a2] = t.pos, n = t.named, name = t.pos.length ? a1 : "";
   const turns = num(n.buff_round);
   const note = (text) => ({ type: "note", text: text || wikiSkillText(t) });
+  const all5 = n.target !== undefined && targetsOf(n.target) === null, atk0 = (x) => (ATTRS.includes(x) ? [x] : [...String(x ?? "")].filter((c) => ATTRS.includes(c) || c === "無"));
+  const res = name.match(/^(AS|SS)(?:耐性|抗性)＆(AS|SS)弱(?:體)?化$/); // shortcut: 位置參數順序（輕減率、弱體化率）是猜的，沒對過維基原文
+  if (res) return { type: res[1] === "SS" ? "ssResist" : "asResist", rate: num(a2) ?? 0, weak: num(t.pos[2]) ?? 0, ...(turns ? { turns } : {}), ...(all5 ? { all: true } : {}) };
   switch (name) {
+    case "AS弱化領域": case "SS弱化領域": return { type: name[0] === "A" ? "asDomain" : "ssDomain", attr: ATTRS.includes(a2) ? a2 : "all", value: Math.abs(num(t.pos[2]) ?? 0), ...(turns ? { turns } : {}), ...(all5 ? { all: true } : {}) }; // shortcut: 位置參數（屬性、效果值）是猜的
+    case "能力數值重置": return { type: "statReset", ...(all5 ? { all: true } : {}) };
+    case "復甦": return { type: "resurrect", pct: num(a2) ?? 100, ...(num(t.pos[2]) ? { max: num(t.pos[2]) } : {}) }; // shortcut: 位置參數（回復%、每回合次數）是猜的
+    case "防禦": case "單體防禦": case "反擊防禦": { const at = atk0(a2), rate = num(at.length ? t.pos[2] : a2) ?? 0; return { type: "defense", rate, ...(name === "反擊防禦" ? { phys: true } : at.length ? { attrs: at } : {}), ...(turns ? { turns } : {}), ...(name === "防禦" && all5 ? { all: true } : {}) }; } // shortcut: 位置參數猜的；「防禦」只有 target=5 才當全體
+    case "屬性結界": case "屬性多重結界": return { type: "barrier", mode: name === "屬性結界" ? "amount" : "layers", value: num(t.pos[2]) ?? 1, ...(atk0(a2).length ? { attrs: atk0(a2) } : {}), ...(all5 || n.target === undefined ? {} : { target: "self" }) };
+    case "物理反擊": case "反擊": return { type: "asCounter", dmg: num(n.attack) ?? ctx.attack ?? 0, ...(turns ? { turns } : {}) };
+    case "多重式物理反擊": case "多重反擊": return { type: "asCounterMulti", dmg: num(n.attack) ?? ctx.attack ?? 0, ...(turns ? { turns } : {}) };
     case "連擊": return { type: "attack", dmg: num(n.attack) ?? ctx.attack ?? 0, hits: num(n.atks) || 1, ...(targetsOf(n.target) ? { targets: targetsOf(n.target) } : { all: true }) };
     case "全體中毒": case "中毒": return { type: "allyPoison", value: num(a2) ?? 0, ...(turns ? { turns } : {}) };
     case "鐵壁防禦": return { type: "ironwall" };
@@ -50,7 +60,7 @@ export function skillToAction(t, ctx = {}) {
     case "蘇生": return { type: "reviveAll", pct: num(a2) ?? 100 };
     case "全體防護牆": case "防護牆": return { type: "barrier", mode: "amount", value: num(a2) ?? 0, ...(name === "防護牆" ? { target: "self" } : {}) };
     case "全體多層防護": case "多層防護": return { type: "barrier", mode: "layers", value: num(a2) ?? 1, ...(name === "多層防護" ? { target: "self" } : {}) };
-    case "阻隔": case "全體阻隔": return { type: "damageBlock", value: num(n.const ?? a2) ?? 0 };
+    case "阻隔": case "全體阻隔": return { type: "damageBlock", value: num(n.const ?? a2) ?? 0, ...(name === "全體阻隔" ? { all: true } : {}), ...(turns ? { turns } : {}) };
     case "屬性特效": return { type: "attackAll", dmg: num(t.pos[2]) ?? 0, note: `${a2}屬性特效` }; // shortcut: 當成全體攻擊（對該屬性的加倍沒算），要精準再加屬性判斷
     case "變換問題類型": { const at = [a2, t.pos[2], t.pos[3]].filter((x) => ATTRS.includes(x)); return at.length ? { type: "panelChange", colors: at, ...(turns ? { turns } : {}) } : note(); }
     // --- e3 批：分裂／蓄力／亡者的怨念／盜取／貫穿防禦攻擊／奪取結晶／AS 特殊變化／類型變化／反轉力場／暴亂／AD。參數名多半是猜的（維基沒範例），對不上就用編輯器改
@@ -196,20 +206,28 @@ export function cardDataInfo(src) {
 
 // ---------- 編輯器用的行動文字格式 ----------
 // 一行＝一組行動，用「＋」串；例：「全體攻擊 1500＋中毒 1000」「攻擊 2000 連擊3 對象2」「（待機）」
-const LABEL = { attackAll: "全體攻擊", pierceAttackAll: "貫穿全體攻擊", attack: "攻擊", allyPoison: "中毒", ironwall: "鐵壁", ratioAttack: "比例攻擊", skillDischarge: "技能釋放", seal: "封印", reflect: "技能反擊", reviveAll: "全體復活", healAll: "全體回復", healSelf: "自身回復", barrier: "結界", damageBlock: "阻隔", panelChange: "變換盤面", curse: "詛咒", steal: "偷取", hpUp: "HP提升", chargeAllies: "我方充能", pierceAttack: "貫穿攻擊", split: "分裂", charge: "蓄力", ssSteal: "盜取", crystalSteal: "奪取結晶", adGauge: "AD計量表", adRate: "AD上升率", asSpecial: "AS特殊變化", typeChange: "類型變化", reverseField: "反轉力場", riot: "暴亂", note: "備註" };
+const LABEL = { attackAll: "全體攻擊", pierceAttackAll: "貫穿全體攻擊", attack: "攻擊", allyPoison: "中毒", ironwall: "鐵壁", ratioAttack: "比例攻擊", skillDischarge: "技能釋放", seal: "封印", reflect: "技能反擊", reviveAll: "全體復活", healAll: "全體回復", healSelf: "自身回復", barrier: "結界", damageBlock: "阻隔", panelChange: "變換盤面", curse: "詛咒", steal: "偷取", hpUp: "HP提升", chargeAllies: "我方充能", pierceAttack: "貫穿攻擊", split: "分裂", charge: "蓄力", ssSteal: "盜取", crystalSteal: "奪取結晶", adGauge: "AD計量表", adRate: "AD上升率", asSpecial: "AS特殊變化", typeChange: "類型變化", reverseField: "反轉力場", riot: "暴亂", asCounter: "物理反擊", asCounterMulti: "多重式物理反擊", statReset: "能力重置", ssResist: "SS耐性", asResist: "AS耐性", asDomain: "AS弱化領域", ssDomain: "SS弱化領域", defense: "防禦", resurrect: "復甦", note: "備註" };
 const TYPE = Object.fromEntries(Object.entries(LABEL).map(([k, v]) => [v, k]));
-export const ACTION_HELP = "全體攻擊 N｜貫穿全體攻擊 N｜攻擊 N 連擊K 對象K｜中毒 N｜鐵壁（黃金／全體）｜比例攻擊 N%｜技能釋放 [N]｜封印 回合N [對象K]｜技能反擊｜全體復活 N%｜全體回復 N%｜自身回復 N%｜結界 數值N／層數N [自身]｜阻隔 N｜變換盤面 火水 [回合N]｜詛咒 N｜偷取 N｜HP提升 N｜我方充能 N｜貫穿攻擊 N 連擊K 對象K｜分裂 [HP]｜蓄力 200%｜盜取 N [對象K|全體]｜奪取結晶 N 數量K [對象K]｜AD計量表 N（負數＝下降）｜AD上升率 N%（負數＝下降） 回合K｜AS特殊變化 回合K 4秒:傷害-100,連鎖-2,HP-10%｜類型變化 [回合K] [說明]｜反轉力場 火水 回合K 答對-1 答錯-2｜暴亂 敵N 我N [攻擊上升K%] [回合K]｜備註 文字";
+export const ACTION_HELP = "全體攻擊 N｜貫穿全體攻擊 N｜攻擊 N 連擊K 對象K｜中毒 N｜鐵壁（黃金／全體）｜比例攻擊 N%｜技能釋放 [N]｜封印 回合N [對象K]｜技能反擊｜全體復活 N%｜全體回復 N%｜自身回復 N%｜結界 數值N／層數N [屬性火雷] [自身]｜阻隔 N [全體] [回合N]｜物理反擊 N [回合N]｜多重式物理反擊 N [回合N]｜技能反擊 [反彈:行動]｜能力重置 [全體]｜SS耐性／AS耐性 輕減N% 弱體N% [回合N] [全體]｜AS弱化領域／SS弱化領域 火 N [回合N] [全體]｜防禦 [火水…] 減輕N% [物理] [回合N] [全體]｜復甦 N% [每回合K次] [等待K]｜變換盤面 火水 [回合N]｜詛咒 N｜偷取 N｜HP提升 N｜我方充能 N｜備註 文字｜貫穿攻擊 N 連擊K 對象K｜AS特殊變化 回合K 4秒:傷害-100,連鎖-2,HP-10%｜反轉力場 火水 回合K 答對-1 答錯-2｜AD上升率 N%（負數＝下降） 回合K｜奪取結晶 N 數量K [對象K]｜蓄力 200%｜類型變化 [回合K] [說明]｜AD計量表 N（負數＝下降）｜暴亂 敵N 我N [攻擊上升K%] [回合K]｜盜取 N [對象K|全體]｜分裂 [HP]";
 export function fmtAction(a) {
   const L = LABEL[a.type] || a.type;
   switch (a.type) {
     case "attackAll": case "pierceAttackAll": return `${L} ${a.dmg}${a.perDead ? ` 每倒一隻+${a.perDead}` : ""}`;
     case "attack": case "pierceAttack": return `${L} ${a.dmg}${a.hits > 1 ? ` 連擊${a.hits}` : ""}${a.all ? " 全體" : a.targets > 1 ? ` 對象${a.targets}` : ""}`;
-    case "allyPoison": case "damageBlock": case "hpUp": case "chargeAllies": return `${L} ${a.value}`;
+    case "allyPoison": case "hpUp": case "chargeAllies": return `${L} ${a.value}`;
+    case "damageBlock": return `${L} ${a.value}${a.all ? " 全體" : ""}${a.turns ? ` 回合${a.turns}` : ""}`;
+    case "asCounter": case "asCounterMulti": return `${L} ${a.dmg}${a.turns ? ` 回合${a.turns}` : ""}`;
+    case "reflect": return L + (a.action ? ` 反彈:${fmtAction(a.action)}` : "");
+    case "statReset": return L + (a.all ? " 全體" : "");
+    case "ssResist": case "asResist": return `${L} 輕減${a.rate}% 弱體${a.weak}%${a.turns ? ` 回合${a.turns}` : ""}${a.all ? " 全體" : ""}`;
+    case "asDomain": case "ssDomain": return `${L} ${a.attr} ${a.value}${a.turns ? ` 回合${a.turns}` : ""}${a.all ? " 全體" : ""}`;
+    case "defense": return `${L} ${(a.attrs || []).join("")} 減輕${a.rate}%${a.phys ? " 物理" : ""}${a.turns ? ` 回合${a.turns}` : ""}${a.all ? " 全體" : ""}`.replace("  ", " ");
+    case "resurrect": return `${L} ${a.pct}%${a.max > 1 ? ` 每回合${a.max}次` : ""}${a.wait ? ` 等待${a.wait}` : ""}`;
     case "ironwall": return L + (a.gold ? " 黃金" : "") + (a.all ? " 全體" : "");
     case "ratioAttack": case "reviveAll": case "healAll": case "healSelf": return `${L} ${a.pct}%`;
     case "skillDischarge": return L + (a.value ? ` ${a.value}` : "");
     case "seal": return `${L} 回合${a.turns}${a.targets ? ` 對象${a.targets}` : ""}`;
-    case "barrier": return `${L} ${a.mode === "layers" ? "層數" : "數值"}${a.value}${a.target === "self" ? " 自身" : ""}`;
+    case "barrier": return `${L} ${a.mode === "layers" ? "層數" : "數值"}${a.value}${a.attrs ? ` 屬性${a.attrs.join("")}` : ""}${a.target === "self" ? " 自身" : ""}`;
     case "panelChange": return `${L} ${(a.colors || [a.attr]).join("")}${a.turns ? ` 回合${a.turns}` : ""}`;
     case "curse": return `${L} ${a.statDown}`;
     case "steal": return `${L} ${a.dmg}`;
@@ -234,12 +252,20 @@ export function parseAction(s) {
     case undefined: if (rest.length === 0 && head.startsWith("{")) return JSON.parse(head); throw new Error(`看不懂的行動「${s}」（可用：${ACTION_HELP}）`);
     case "attackAll": case "pierceAttackAll": return { type, dmg: N ?? 0, ...(kv("每倒一隻\\+") ? { perDead: kv("每倒一隻\\+") } : {}) };
     case "attack": case "pierceAttack": return { type, dmg: N ?? 0, ...(kv("連擊") > 1 ? { hits: kv("連擊") } : {}), ...(/全體/.test(arg) ? { all: true } : kv("對象") ? { targets: kv("對象") } : {}) };
-    case "allyPoison": case "damageBlock": case "hpUp": case "chargeAllies": return { type, value: N ?? 0 };
+    case "allyPoison": case "hpUp": case "chargeAllies": return { type, value: N ?? 0 };
+    case "damageBlock": return { type, value: N ?? 0, ...(/全體/.test(arg) ? { all: true } : {}), ...(kv("回合") ? { turns: kv("回合") } : {}) };
+    case "asCounter": case "asCounterMulti": return { type, dmg: N ?? 0, ...(kv("回合") ? { turns: kv("回合") } : {}) };
+    case "reflect": return { type, ...(arg.startsWith("反彈:") ? { action: parseAction(arg.slice(3)) } : {}) };
+    case "statReset": return { type, ...(/全體/.test(arg) ? { all: true } : {}) };
+    case "ssResist": case "asResist": return { type, rate: kv("輕減") ?? 0, weak: kv("弱體") ?? 0, ...(kv("回合") ? { turns: kv("回合") } : {}), ...(/全體/.test(arg) ? { all: true } : {}) };
+    case "asDomain": case "ssDomain": return { type, attr: ATTRS.includes(arg[0]) ? arg[0] : "all", value: N ?? 0, ...(kv("回合") ? { turns: kv("回合") } : {}), ...(/全體/.test(arg) ? { all: true } : {}) };
+    case "defense": { const at = [...arg.split(/減輕/)[0]].filter((c) => ATTRS.includes(c) || c === "無"); return { type, rate: kv("減輕") ?? 0, ...(at.length ? { attrs: at } : {}), ...(/物理/.test(arg) ? { phys: true } : {}), ...(kv("回合") ? { turns: kv("回合") } : {}), ...(/全體/.test(arg) ? { all: true } : {}) }; }
+    case "resurrect": return { type, pct: N ?? 100, ...(kv("每回合") > 1 ? { max: kv("每回合") } : {}), ...(kv("等待") ? { wait: kv("等待") } : {}) };
     case "ironwall": return { type, ...(/黃金/.test(arg) ? { gold: true } : {}), ...(/全體/.test(arg) ? { all: true } : {}) };
     case "ratioAttack": case "reviveAll": case "healAll": case "healSelf": return { type, pct: N ?? 0 };
     case "skillDischarge": return { type, ...(N ? { value: N } : {}) };
     case "seal": return { type, turns: kv("回合") || 1, ...(kv("對象") ? { targets: kv("對象") } : {}) };
-    case "barrier": return { type, mode: /層/.test(arg) ? "layers" : "amount", value: N ?? 1, ...(/自身/.test(arg) ? { target: "self" } : {}) };
+    case "barrier": return { type, mode: /層/.test(arg) ? "layers" : "amount", value: N ?? 1, ...(/屬性[火水雷光闇無]/.test(arg) ? { attrs: [...arg.match(/屬性([火水雷光闇無]+)/)[1]] } : {}), ...(/自身/.test(arg) ? { target: "self" } : {}) };
     case "panelChange": return { type, colors: [...arg.split(/\s/)[0]].filter((c) => ATTRS.includes(c)), ...(kv("回合") ? { turns: kv("回合") } : {}) };
     case "curse": return { type, statDown: N ?? 0 };
     case "steal": return { type, dmg: N ?? 0 };
