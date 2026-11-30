@@ -193,3 +193,176 @@ test("引擎：ssBoost 依 SS 效果類型加成（毒／特效傷害／主屬�
   const st = cast(dbl, [{ type: "ssBoost", skills: ["賦予雙重AS"], asAtk: 25, turns: 1 }]);
   assert.ok((st.team.buffs || []).some((x) => x.value === 25 && x.turns >= 3), "雙重AS 另賦予攻擊力 +25");
 });
+
+// ---------- 觸發型潛能（打倒敵人／戰鬥結束／任務開始／L 發動／致命傷害／連鎖保護…）----------
+import { simulate } from "../engine.js";
+const p2P = (t) => parsePotential(t);
+test("觸發型潛能解析：打倒 N 個敵人", () => {
+  assert.deepEqual(p2P("球體魔匠具【霍蒙克魯斯】：每當打倒3個敵人時，隊友的HP回復2%").fx, [{ type: "onKill", n: 3, fx: [{ type: "heal", pct: 2 }] }]);
+  assert.deepEqual(p2P("暗器：每當打倒5個敵人時，隊友的MAXHP消耗3%").fx, [{ type: "onKill", n: 5, fx: [{ type: "teamHpCost", pct: 3 }] }]);
+  assert.deepEqual(p2P("魔劍弓【夢現射手】：每當打倒5個敵人時，提升自己的攻擊力4回合（效果值：25）").fx, [{ type: "onKill", n: 5, fx: [{ type: "atkBuff", self: true, value: 25, turns: 4 }] }]);
+  assert.deepEqual(p2P("刺突劍【注射器】：每當打倒15個敵人時，保護連鎖數1回合").fx, [{ type: "onKill", n: 15, fx: [{ type: "chainProtect", turns: 1 }] }]);
+  assert.deepEqual(p2P("笛子結晶【終曲】：每當打倒1個敵人時連鎖數扣10").fx, [{ type: "onKill", n: 1, fx: [{ type: "chainAdd", value: -10 }] }]);
+  assert.deepEqual(p2P("魔匠棺【阿爾卡】：每當打倒5個敵人時，連鎖數加1").fx, [{ type: "onKill", n: 5, fx: [{ type: "chainAdd", value: 1 }] }], "不再被當成開場連鎖");
+  assert.equal(p2P("擊破：每當打倒5個敵人時，提升自己的攻擊力2回合（效果值：100）。使用EXAS時無效。").applied, "partial");
+  assert.deepEqual(p2P("盈缺結晶【嬋娟】：給予敵方最後一擊時，隊友的HP回復15%").fx, [{ type: "lastHitHeal", pct: 15 }]);
+});
+test("觸發型潛能解析：打倒敵人累積", () => {
+  const b = "（提升基礎能力數值的效果不受敵方技能「詛咒」影響，亦不重複）";
+  assert.deepEqual(p2P("魔神紋章(AS)：每當打倒敵人時，賦予自己答題攻擊傷害提升的效果（打倒10張卡片達上限值：2000，持續回合數：永續），打倒10張卡片後再賦予提升基礎能力數值的效果（攻擊力：5000、HP：5000、持續回合數：10）" + b).fx, [{ type: "killStack", cards: 10, as: 2000, base: { atk: 5000, hp: 5000, turns: 10 } }]);
+  assert.deepEqual(p2P("魔神紋章(SS)：每當打倒敵人時，賦予自己提升攻擊特殊技能傷害的效果（打倒10張卡片達上限值：3000，持續回合數：永續）（攻擊特殊技能以技能名單裡的攻擊（單體）、攻擊（全體）為對象，「比例削減」、「虛無之瞳」則不列為對象）").fx, [{ type: "killStack", cards: 10, ss: 3000 }]);
+  assert.deepEqual(p2P("魔神紋章(雙)：每當打倒敵人時，賦予自己提升攻擊特殊技能傷害及答題攻擊傷害的效果（打倒10張卡片達上限值：2000、1000，持續回合數：永續）").fx, [{ type: "killStack", cards: 10, ss: 2000, as: 1000 }]);
+});
+test("觸發型潛能解析：戰鬥結束／任務開始／存活／連鎖保護／答錯重選／詛咒", () => {
+  assert.deepEqual(p2P("戰鬥結束後HP回復Ⅰ：戰鬥結束後回復全體隊友10%HP").fx, [{ type: "endHeal", pct: 10 }]);
+  assert.deepEqual(p2P("涼扇結晶：傳奇型態時，戰鬥結束後回復全體隊友35％HP").fx, [{ type: "endHeal", pct: 35, needL: true }]);
+  assert.deepEqual(p2P("夢想與希望之路：戰鬥結束後，回復「家扶系列」精靈10%HP").fx, [{ type: "endHeal", pct: 10, series: "家扶系列" }]);
+  assert.deepEqual(p2P("儀式劍結晶：任務開始時，特殊技能「逆襲大魔術」以累積100％的狀態開始").fx, [{ type: "ssStartCharge", skills: ["逆襲大魔術"], pct: 100 }]);
+  assert.deepEqual(p2P("永恆結晶：任務開始時，特殊技能「強化蓄積解放‧聖」以蓄積10％的狀態開始").fx, [{ type: "ssStartCharge", skills: ["強化蓄積解放‧聖"], pct: 10 }]);
+  assert.deepEqual(p2P("九死一生Ⅰ：剩餘HP在10%以上時，即使遭受致命傷害，也有30%的機率存活").fx, [{ type: "survive", minPct: 10, p: 30 }]);
+  assert.equal(p2P("靈魂結晶：剩餘HP在1%以上時，即使遭受致命傷害，也有100%的機率存活").applied, true);
+  assert.deepEqual(p2P("防禦連鎖Ⅲ：於一次任務中，僅限三次保護連鎖數").fx, [{ type: "chainProtectTimes", n: 3 }]);
+  assert.deepEqual(p2P("鴿子結晶：於一次任務中，僅限八次保護連鎖數").fx, [{ type: "chainProtectTimes", n: 8 }]);
+  assert.deepEqual(p2P("答題重置：1次任務中僅1次，可以在問答不正確時將解題狀態回復為選擇問題類型之前（效果不重複）").fx, [{ type: "undoWrong" }]);
+  assert.deepEqual(p2P("高雅結晶：裝備此結晶之精靈的攻擊力及HP提升能力數值效果不受詛咒影響").fx, [{ type: "curseProof", stats: ["atk", "hp"] }]);
+  assert.deepEqual(p2P("驚天水結晶：裝備此結晶之水屬性精靈的HP提升能力數值效果不受詛咒影響").fx, [{ type: "curseProof", stats: ["hp"], attr: "水" }]);
+});
+test("觸發型潛能解析：傳奇型態時／頭目戰／其他", () => {
+  const L = (t) => p2P(t).fx[0].fx;
+  assert.deepEqual(L("昏暗英雄的戰略：傳奇型態時，使敵方單體對全屬性的防禦力弱化2回合（效果值：10）"), [{ type: "attrWeaken", attr: "all", value: 10, turns: 2, one: true }]);
+  assert.deepEqual(L("麥克風結晶：傳奇型態時，使敵方全體對光屬性的防禦力弱化5回合（效果值：70)"), [{ type: "attrWeaken", attr: "光", value: 70, turns: 5 }]);
+  assert.deepEqual(L("月夜結晶：傳奇型態時有25%機率使攻擊延遲1回合"), [{ type: "delay", turns: 1, p: 25 }]);
+  assert.deepEqual(L("摺扇結晶：傳奇型態時使攻擊延遲1回合"), [{ type: "delay", turns: 1 }]);
+  assert.deepEqual(L("貝殼結晶：傳奇型態時3回合後使敵方單體化為虛無（對部分敵方無效）"), [{ type: "timedKill", after: 3 }]);
+  assert.deepEqual(L("蕗幽結晶：傳奇型態時，100回合後使敵方全體化為虛無（對部分敵方無效）"), [{ type: "timedKill", after: 100, all: true }]);
+  assert.deepEqual(L("貓眼結晶：傳奇型態時，在10回合之內，將自己的AS攻擊次數提升為2次，並提升自己的攻擊力(效果值：1000)"), [{ type: "asExtra", self: true, times: 1, turns: 10 }, { type: "atkBuff", self: true, value: 1000, turns: 10 }]);
+  assert.deepEqual(L("昏眼：傳奇型態時，在5回合之內將自己的AS攻擊次數提升為2次"), [{ type: "asExtra", self: true, times: 1, turns: 5 }]);
+  assert.deepEqual(L("演藝結晶：傳奇型態時回復10%HP"), [{ type: "heal", self: true, pct: 10 }]);
+  assert.deepEqual(L("巫毒娃娃結晶：傳奇型態時，賦予連鎖數減20的效果，並賦予隊友減輕傷害25％效果3回合"), [{ type: "chainAdd", value: -20 }, { type: "teamReduce", value: 25, turns: 3 }]);
+  assert.deepEqual(L("凜眼：傳奇型態時給予隊友400以下的全屬性傷害失效5回合"), [{ type: "allyBlock", value: 400, turns: 5 }]);
+  assert.equal(p2P("聖劍：傳奇型態時僅自己有極低機率發動爆擊5回合").applied, false, "極低機率沒數字：不套用");
+  assert.equal(p2P("惺眼：傳奇型態時有極低機率使攻擊延遲1回合").applied, false);
+  assert.deepEqual(p2P("變身結晶：進入頭目戰時，使隊伍全體精靈的技能充填全滿").fx, [{ type: "onBossEnter", fx: [{ type: "chargeTeam", value: 999 }] }]);
+  assert.deepEqual(p2P("天貓結晶：進入頭目戰時，賦予隊伍全體精靈特殊技能使用次數+2的效果2回合").fx, [{ type: "onBossEnter", fx: [{ type: "ssReuse", uses: 2, turns: 2, to: "all" }] }]);
+  assert.equal(p2P("天選者的榮譽：進入頭目戰時，有極低機率賦予隊伍全體精靈技能使用次數+1的效果3回合").applied, false);
+  assert.deepEqual(p2P("鐵壁結晶：種族為戰士者HP上升100點").fx, [{ type: "selfStat", race: ["戰士"], stat: "hp", value: 100, hp: 100 }]);
+  assert.equal(p2P("公會會長的驕傲Ⅴ：僅於一般地區提升500點攻擊力").fx[0].atk, 500);
+  assert.deepEqual(p2P("異神結晶：減輕10％AbCd敵人造成的傷害").fx, [{ type: "dmgTakenMult", value: 0.9, races: ["AbCd"] }]);
+  assert.deepEqual(p2P("血氣方剛的鼓棒：減輕來自神族、天使、魔族敵人的全屬性傷害5%").fx, [{ type: "dmgTakenMult", value: 0.95, races: ["神族", "天使", "魔族"] }]);
+  assert.deepEqual(p2P("冒險的回憶：任務開始時賦予增加連鎖數1的效果").fx, [{ type: "chainStart", value: 1 }]);
+});
+
+// 引擎：用結晶 fx 組隊
+function p2team(units, enemies = [{ pos: "中", attr: "雷", hp: 1e9 }], rules) {
+  const db = { cards: {}, crystals: {} };
+  units.forEach((c, i) => { const { fx = [], ...card } = c; db.cards[i + 1] = { id: i + 1, name: "卡" + (i + 1), short: "卡" + (i + 1), attr: ["火"], race: "戰士", base: { hp: 10000, atk: 10000 }, potentials: [], ...card }; db.crystals["c" + i] = { fx }; });
+  const st = buildParty({ team: units.map((_, i) => ({ card: i + 1, pots: 0, mana: 0, crystals: ["c" + i] })) }, db, rules);
+  startBattle(st, { name: "t", enemies }, 1);
+  return st;
+}
+const p2As = { as1: { fx: parseAS("提升給予敵方單體的傷害（效果值：100）").fx } };
+test("引擎：每打倒 N 隻敵人觸發（回復／消耗 MAXHP／連鎖／保護連鎖）", () => {
+  const e = (n) => Array.from({ length: n }, (_, i) => ({ pos: ["中", "左", "右"][i], attr: "雷", hp: 1 }));
+  const st = p2team([{ ...p2As, fx: p2P("x：每當打倒2個敵人時，隊友的MAXHP消耗10%").fx }, { fx: p2P("x：每當打倒2個敵人時，隊友的HP回復1%").fx }], e(3));
+  st.party.forEach((u) => { u.hp = 5000; });
+  st.enemies.forEach((x) => { x.dead = true; });
+  runTurn(st, { ss: [], answer: null });
+  assert.equal(st.kills, 3);
+  assert.equal(st.party[0].hp, 5000 - 1000 + 100, "3 隻只觸發 1 次：−10% +1%");
+  const c = p2team([{ fx: p2P("x：每當打倒1個敵人時連鎖數扣10").fx }, { fx: p2P("x：每當打倒1個敵人時，保護連鎖數1回合").fx }], e(1));
+  c.chain = 25; c.enemies[0].dead = true;
+  runTurn(c, { ss: [], answer: null });
+  assert.equal(c.chain, 15);
+  assert.equal(c.team.chainProtTurns, 1, "擊殺在回合尾結算：保護延續到下一回合");
+  runTurn(c, { ss: [], answer: { color: "火", wrong: true } });
+  assert.equal(c.chain, 15, "下一回合答錯：連鎖保留");
+  assert.equal(c.team.chainProtTurns, 0);
+});
+test("引擎：打倒敵人累積（答題傷害提升、達標後 ATK／HP）", () => {
+  const st = p2team([{ ...p2As, fx: p2P("x：每當打倒敵人時，賦予自己答題攻擊傷害提升的效果（打倒2張卡片達上限值：200，持續回合數：永續），打倒2張卡片後再賦予提升基礎能力數值的效果（攻擊力：500、HP：500、持續回合數：1）").fx }],
+    [{ pos: "中", attr: "雷", hp: 1 }, { pos: "左", attr: "雷", hp: 1 }, { pos: "右", attr: "雷", hp: 1e9 }]);
+  const u = st.party[0], hp0 = maxHp(st, u);
+  st.enemies[0].dead = true;
+  runTurn(st, { ss: [], answer: null });
+  assert.equal(st.team.buffs[0].value, 100);
+  st.enemies[1].dead = true;
+  runTurn(st, { ss: [], answer: null });
+  assert.equal(st.team.buffs[0].value, 200);
+  assert.equal(maxHp(st, u), hp0 + 500);
+  runTurn(st, { ss: [], answer: null });
+  assert.equal(maxHp(st, u), hp0, "1 回合後到期");
+});
+test("引擎：戰鬥結束後回復、任務開始 SS 蓄積", () => {
+  const db = { cards: { 1: { id: 1, name: "桃娘傳 甲", short: "甲", attr: ["火"], race: "戰士", base: { hp: 10000, atk: 10000 }, potentials: [], as1: p2As.as1, ss1: { name: "大魔術", type: "大魔術", cd: 4, fx: [] } }, 2: { id: 2, name: "乙", short: "乙", attr: ["火"], race: "戰士", base: { hp: 10000, atk: 10000 }, potentials: [] } },
+    crystals: { h: { fx: p2P("x：戰鬥結束後，回復「桃娘傳」精靈10%HP").fx }, a: { fx: p2P("x：戰鬥結束後回復全體隊友10%HP").fx }, s: { fx: p2P("x：任務開始時，特殊技能「大魔術」以蓄積50％的狀態開始").fx } } };
+  const run = { team: [{ card: 1, pots: 0, mana: 0, crystals: ["h", "s"] }, { card: 2, pots: 0, mana: 0, crystals: ["a"] }] };
+  const quest = { battles: [{ name: "t", enemies: [{ pos: "中", attr: "雷", hp: 1, cycle: [[{ type: "attackAll", dmg: 3000 }]] }] }] };
+  const r = simulate(run, db, quest, [[{ ss: [], answer: { color: "水" } }, { ss: [], answer: { color: "火" } }]]);
+  const [x, y] = r.st.party;
+  assert.equal(x.charge, 2 + 1 + 1, "開場蓄積 50% × cd4 = 2，之後答對 +1（兩題）");
+  assert.equal(x.hp, 10000 - 3000 + 2000, "甲：全體 10% ＋ 系列 10%（卡名含系列）");
+  assert.equal(y.hp, 10000 - 3000 + 1000, "乙：只有全體 10%");
+});
+test("引擎：九死一生（保守／luckyProc）、答錯保留連鎖、答錯重選、詛咒不清能力值", () => {
+  const hit = [{ pos: "中", attr: "無", hp: 1e9, cycle: [[{ type: "attackAll", dmg: 99999 }]] }];
+  const sv = (p, rules) => { const st = p2team([{ fx: p2P(`x：剩餘HP在10%以上時，即使遭受致命傷害，也有${p}%的機率存活`).fx }], hit, rules); runTurn(st, { ss: [], answer: null }); return st.party[0]; };
+  assert.equal(sv(30).dead, true, "預設不賭機率");
+  assert.equal(sv(99).dead, true);
+  assert.equal(sv(100).hp, 1);
+  assert.equal(sv(66, { luckyProc: true }).hp, 1);
+  assert.equal(sv(30, { luckyProc: true }).dead, true);
+  const c = p2team([{ fx: p2P("x：於一次任務中，僅限一次保護連鎖數").fx }]);
+  c.chain = 30;
+  runTurn(c, { ss: [], answer: { color: "火", wrong: true } });
+  assert.equal(c.chain, 30);
+  runTurn(c, { ss: [], answer: { color: "火", wrong: true } });
+  assert.equal(c.chain, 0, "只保護一次");
+  const u = p2team([{ ...p2As, fx: p2P("x：1次任務中僅1次，可以在問答不正確時將解題狀態回復為選擇問題類型之前").fx }]);
+  runTurn(u, { ss: [], answer: { color: "火", wrong: true } });
+  assert.ok(1e9 - u.enemies[0].hp > 0 && u.chain === 1, "當作答對");
+  runTurn(u, { ss: [], answer: { color: "火", wrong: true } });
+  assert.equal(u.chain, 0, "第二次答錯就是答錯");
+  const curse = [{ pos: "中", attr: "無", hp: 1e9, cycle: [[{ type: "curse", statDown: 100 }]] }];
+  for (const [t, hpKeep] of [["高雅結晶：裝備此結晶之精靈的HP提升能力數值效果不受詛咒影響", 500], ["x：裝備此結晶之水屬性精靈的HP提升能力數值效果不受詛咒影響", 0]]) {
+    const st = p2team([{ fx: p2P(t).fx }], curse);
+    st.party[0].statUp = { hp: 500, atk: 500 };
+    runTurn(st, { ss: [], answer: null });
+    assert.deepEqual(st.party[0].statUp, { hp: hpKeep, atk: 0 });
+  }
+});
+test("引擎：傳奇型態發動時的弱化／延遲／虛無／AS 次數／減傷", () => {
+  const lcard = { ss2: { name: "L", cd: 1, fx: [] }, lPotentials: [] };
+  const mk = (t, enemies, rules) => { const st = p2team([{ ...lcard, ...p2As, fx: p2P(t).fx }], enemies, rules); st.party[0].charge = 99; return st; };
+  const en = [{ pos: "中", attr: "雷", hp: 1e9 }, { pos: "左", attr: "雷", hp: 1e9 }];
+  let st = mk("x：傳奇型態時，使敵方單體對全屬性的防禦力弱化2回合（效果值：10）", en);
+  runTurn(st, { ss: [], answer: null });
+  assert.equal(st.enemies[0].weaken["火"], 10);
+  assert.equal(st.enemies[1].weaken["火"], undefined, "單體：只弱化一隻");
+  st = mk("x：傳奇型態時使攻擊延遲1回合", en);
+  runTurn(st, { ss: [], answer: null });
+  assert.deepEqual(st.enemies.map((e) => e.delay ?? 0), [0, 0].map(() => st.enemies[0].delay ?? 0)); // 進 L 當回合就被敵方回合消耗：只驗證有發動過
+  assert.ok(st.log.some((l) => /攻擊延遲 1 回合/.test(l.msg)));
+  st = mk("x：傳奇型態時有25%機率使攻擊延遲1回合", en);
+  runTurn(st, { ss: [], answer: null });
+  assert.ok(!st.log.some((l) => /攻擊延遲/.test(l.msg)), "25% 預設不算");
+  st = mk("x：傳奇型態時有80%機率使攻擊延遲1回合", en, { luckyProc: true });
+  runTurn(st, { ss: [], answer: null });
+  assert.ok(st.log.some((l) => /攻擊延遲 1 回合/.test(l.msg)));
+  st = mk("x：傳奇型態時，3回合後使敵方單體化為虛無（對部分敵方無效）", en);
+  runTurn(st, { ss: [], answer: null });
+  assert.equal(st.team.timed.length, 1);
+  st = mk("x：傳奇型態時，在10回合之內，將自己的AS攻擊次數提升為2次，並提升自己的攻擊力(效果值：1000)", en);
+  runTurn(st, { ss: [], answer: null });
+  assert.deepEqual([st.team.asExtras.length, st.team.buffs[0].value, st.team.buffs[0].owner === st.party[0]], [1, 1000, true]);
+  st = mk("x：傳奇型態時，賦予連鎖數減20的效果，並賦予隊友減輕傷害25％效果3回合", en);
+  st.chain = 50;
+  runTurn(st, { ss: [], answer: null });
+  assert.equal(st.team.reduces.length, 1);
+  assert.equal(st.chain, 30);
+});
+test("引擎：進入頭目戰時充填全滿", () => {
+  const st = p2team([{ ss1: { name: "大魔術", cd: 5, fx: [] }, fx: p2P("x：進入頭目戰時，使隊伍全體精靈的技能充填全滿").fx }]);
+  assert.equal(st.party[0].charge, 0);
+  startBattle(st, { name: "b", enemies: [{ pos: "中", attr: "雷", hp: 10, boss: true }] }, 2);
+  assert.equal(st.party[0].charge, 5);
+});

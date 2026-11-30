@@ -18,6 +18,8 @@ export function parsePotential(raw, { isL = false } = {}) {
   // 冒號後面才是效果說明（前面是名稱）
   const desc = text.includes("：") ? text.slice(text.indexOf("：") + 1) : text;
   if (/^傳奇型態時/.test(desc)) isL = true; // 例：煌眼「傳奇型態時隊友的攻擊力上升100點」
+  const tr = parseTrigger(desc);
+  if (tr) return { text: raw, ...tr };
   const fx = [];
   const label = [];
   let m, sbPartial = null; // sbPartial：ssBoost 句子自己判斷有沒有沒認得的子句
@@ -143,6 +145,84 @@ export function parsePotential(raw, { isL = false } = {}) {
   if (fx.length) return { text: raw, fx, applied: partial ? "partial" : true, label: label.join("；") + (partial ? "（條件部分未模擬）" : "") };
   if (NOOP.some((re) => re.test(text))) return { text: raw, fx: [], applied: true, label: "不影響模擬" };
   return { text: raw, fx: [], applied: false, label: "未套用（只顯示）" };
+}
+
+
+// ---------- 觸發型／狀態型潛能（打倒敵人、戰鬥結束、任務開始、傳奇型態發動、頭目戰、致命傷害、連鎖保護…） ----------
+// 回傳 { fx, applied, label } 或 null（交給下面的一般規則）。機率類（有數字）記在 fx.p，由引擎依 rules.luckyProc 決定算不算；「極低機率」沒數字 → 不收。
+const CN = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+const pc = "[%％]";
+const attrsOf = (t) => [...t.matchAll(/[火水雷光闇]/g)].map((x) => x[0]);
+function parseTrigger(desc) {
+  let m;
+  const out = (fx, label, applied = true) => ({ fx, applied, label });
+  // 每當打倒 N 個敵人時 …
+  if ((m = desc.match(/^每當打倒(\d+)個敵人時，?(.+?)(?:。使用EXAS時無效。?)?$/))) {
+    const n = Number(m[1]), t = m[2];
+    let g, w;
+    if ((w = t.match(/^隊友的HP回復(\d+)[%％]$/))) g = { type: "heal", pct: Number(w[1]) };
+    else if ((w = t.match(/^隊友的MAXHP消耗(\d+)[%％]$/))) g = { type: "teamHpCost", pct: Number(w[1]) };
+    else if ((w = t.match(/^連鎖數(加|扣|減)(\d+)$/))) g = { type: "chainAdd", value: (w[1] === "加" ? 1 : -1) * Number(w[2]) };
+    else if ((w = t.match(/^提升自己的攻擊力(\d+)回合（效果值：(\d+)）$/))) g = { type: "atkBuff", self: true, value: Number(w[2]), turns: Number(w[1]) };
+    else if ((w = t.match(/^保護連鎖數(\d+)回合$/))) g = { type: "chainProtect", turns: Number(w[1]) };
+    if (g) return out([{ type: "onKill", n, fx: [g] }], `每打倒 ${n} 隻：${t}${/EXAS/.test(desc) ? "（使用 EXAS 時無效：未模擬）" : ""}`, /EXAS/.test(desc) ? "partial" : true);
+  }
+  // 每當打倒敵人時，賦予自己（攻擊特殊技能傷害／答題攻擊傷害）提升（打倒 N 張卡片達上限值…），之後再賦予基礎能力數值
+  if ((m = desc.match(/^每當打倒敵人時，賦予自己提升攻擊特殊技能傷害(及答題攻擊傷害)?的效果|^每當打倒敵人時，賦予自己答題攻擊傷害提升的效果/))) {
+    const caps = (desc.match(/打倒(\d+)張卡片達上限值：([\d、]+)/) || []);
+    const base = desc.match(/再賦予提升基礎能力數值的效果（攻擊力：(\d+)、HP：(\d+)、持續回合數：(\d+)）/);
+    if (caps[1]) {
+      const [a, b] = caps[2].split("、").map(Number), both = !!m[1], onlyAs = !/攻擊特殊技能傷害/.test(m[0]);
+      return out([{ type: "killStack", cards: Number(caps[1]), ...(onlyAs ? { as: a } : { ss: a, ...(both ? { as: b } : {}) }), ...(base ? { base: { atk: Number(base[1]), hp: Number(base[2]), turns: Number(base[3]) } } : {}) }], `打倒敵人累積：${onlyAs ? `答題傷害 +${a}` : `攻擊 SS 傷害 +${a}${both ? `、答題傷害 +${b}` : ""}`}（${caps[1]} 隻達上限）${base ? `，之後 ATK／HP +${base[1]}（${base[3]} 回合）` : ""}`);
+    }
+  }
+  if ((m = desc.match(/^任務開始時賦予增加連鎖數(\d+)的效果$/))) return out([{ type: "chainStart", value: Number(m[1]) }], `開場連鎖 +${m[1]}`);
+  if ((m = desc.match(/^給予敵方最後一擊時，隊友的HP回復(\d+)[%％]$/))) return out([{ type: "lastHitHeal", pct: Number(m[1]) }], `最後一擊：隊友回復 ${m[1]}%`);
+  // 戰鬥結束後回復（全體隊友／「系列名」精靈）
+  if ((m = desc.match(/^(傳奇型態時，)?戰鬥結束後，?回復(?:全體隊友|「([^」]+)」精靈)(\d+)[%％]HP/))) return out([{ type: "endHeal", pct: Number(m[3]), ...(m[2] ? { series: m[2] } : {}), ...(m[1] ? { needL: true } : {}) }], `戰鬥結束後回復${m[2] ? `「${m[2]}」精靈` : "全體隊友"} ${m[3]}%${m[1] ? "（傳奇型態時）" : ""}`, m[2] ? "partial" : true); // series：卡片資料沒有系列欄位，引擎用卡名包含系列名判斷
+  if ((m = desc.match(/^任務開始時，特殊技能「([^」]+)」以(?:蓄積|累積)(\d+)[%％]的狀態開始$/))) return out([{ type: "ssStartCharge", skills: [m[1]], pct: Number(m[2]) }], `任務開始 SS「${m[1]}」蓄積 ${m[2]}%`);
+  if ((m = desc.match(/^剩餘HP在(\d+)[%％]以上時，即使遭受致命傷害，也有(\d+)[%％]的機率存活/))) return out([{ type: "survive", minPct: Number(m[1]), p: Number(m[2]) }], `HP≥${m[1]}% 致命傷害 ${m[2]}% 存活${m[2] === "100" ? "" : "（機率類：預設不算，rules.luckyProc 開啟時 ≥50% 視為必定）"}`, Number(m[2]) >= 100 ? true : "partial");
+  if ((m = desc.match(/^於一次任務中，僅限([一二三四五六七八九]|\d+)次保護連鎖數$/))) return out([{ type: "chainProtectTimes", n: CN[m[1]] || Number(m[1]) }], `答錯保留連鎖 ${CN[m[1]] || m[1]} 次`);
+  if (/^1次任務中僅1次，可以在問答不正確時將解題狀態回復為選擇問題類型之前/.test(desc)) return out([{ type: "undoWrong" }], "答錯一次當作沒答錯（每任務 1 次）");
+  if ((m = desc.match(/^裝備此結晶之(?:([火水雷光闇])屬性)?精靈的(攻擊力及HP|HP|攻擊力)提升能力數值效果不受詛咒影響/))) return out([{ type: "curseProof", stats: m[2] === "HP" ? ["hp"] : m[2] === "攻擊力" ? ["atk"] : ["atk", "hp"], ...(m[1] ? { attr: m[1] } : {}) }], `${m[1] || ""}屬精靈 ${m[2]} 提升不受詛咒`);
+  if ((m = desc.match(/^種族為((?:(?:戰士|術士|神族|魔族|龍族|天使|妖精|物質|魔法生物|亞人|鬥士)[、與]?)+)者(HP|攻擊力)上升(\d+)點$/))) return out([{ type: "selfStat", race: splitList(m[1]), stat: m[2] === "HP" ? "hp" : "atk", value: Number(m[3]), [m[2] === "HP" ? "hp" : "atk"]: Number(m[3]) }], `種族為 ${m[1]} 的自己 ${m[2]} +${m[3]}`);
+  if ((m = desc.match(/^僅於一般地區提升(\d+)點(攻擊力|HP)$/))) { const st = m[2] === "HP" ? "hp" : "atk"; return out([{ type: "selfStat", stat: st, value: Number(m[1]), [st]: Number(m[1]) }], `一般地區 ${m[2]} +${m[1]}（shortcut: 不分一般／活動地區，一律套用；活動關要自己關掉）`, "partial"); }
+  if ((m = desc.match(/^(?:減輕(\d+)[%％]((?:(?:AbCd|魔族|神族|天使)[、與]?)+)敵人造成的傷害|減輕來自((?:(?:AbCd|魔族|神族|天使)[、與]?)+)敵人的全屬性傷害(\d+)[%％]|減輕(\d+)[%％]((?:(?:魔族|神族|天使|戰士|術士|龍族|妖精|物質|魔法生物|亞人)[、與]?)*AbCd(?:[、與]?(?:魔族|神族|天使|戰士|術士|龍族|妖精|物質|魔法生物|亞人))*)敵人造成的(?:全屬性)?傷害)$/))) {
+    const pct = Number(m[1] || m[4] || m[5]), races = splitList(m[2] || m[3] || m[6]);
+    return out([{ type: "dmgTakenMult", value: 1 - pct / 100, races }], `${races.join("、")}敵人傷害 −${pct}%`);
+  }
+  // 進入頭目戰時（有機率：數字記在 p；「極低機率」不收）
+  if ((m = desc.match(/^進入頭目戰時，(?:有(\d+)[%％]機率)?(.+?)(?:（部分任務中無效；效果不會重複）)?$/)) && !/極|低機率/.test(desc)) {
+    const p = m[1] ? Number(m[1]) : undefined, t = m[2];
+    let g, w;
+    if (/^使隊伍全體精靈的技能充填全滿$/.test(t)) g = [{ type: "chargeTeam", value: 999 }];
+    else if ((w = t.match(/^賦予隊伍全體精靈特殊技能使用次數\+(\d+)的效果(\d+)回合$/))) g = [{ type: "ssReuse", uses: Number(w[1]), turns: Number(w[2]), to: "all" }];
+    else if ((w = t.match(/^在(\d+)回合之內，將全體隊友AS攻擊次數提升為2次，再給予提升攻擊力的效果（效果值：(\d+)）$/))) g = [{ type: "asExtra", who: null, times: 1, turns: Number(w[1]) }, { type: "atkBuff", who: null, value: Number(w[2]), turns: Number(w[1]) }];
+    if (g) return out([{ type: "onBossEnter", fx: g.map((x) => (p ? { ...x, p } : x)) }], `進頭目戰：${t}${p ? `（${p}%）` : ""}`, p ? "partial" : true);
+  }
+  // 傳奇型態時（發動當下）：弱化／延遲／虛無／AS 次數／回復／減傷／連鎖／阻隔。每段都認得才收（否則交給舊規則）
+  if ((m = desc.match(/^傳奇型態時[，、]?(.+?)。?$/))) {
+    const fx = [], labels = [];
+    const t = m[1];
+    let w;
+    if ((w = t.match(/^在(\d+)回合之內，?將自己的AS攻擊次數提升為(\d+)次(?:，並提升自己的攻擊力[（(]效果值：(\d+)[)）])?$/))) {
+      fx.push({ type: "asExtra", self: true, times: Number(w[2]) - 1, turns: Number(w[1]) }); labels.push(`AS 次數 ×${w[2]}（${w[1]} 回合）`);
+      if (w[3]) { fx.push({ type: "atkBuff", self: true, value: Number(w[3]), turns: Number(w[1]) }); labels.push(`自己攻擊 +${w[3]}`); }
+    } else for (const c of t.split(/，並?|、|並/)) {
+      if ((w = c.match(/^使敵方(單體|全體)對(全屬性|(?:[火水雷光闇][、‧・]?)+屬性)的防禦力弱化(\d+)回合（效果值：(\d+)[)）]$/))) {
+        for (const a of w[2] === "全屬性" ? ["all"] : attrsOf(w[2])) fx.push({ type: "attrWeaken", attr: a, value: Number(w[4]), turns: Number(w[3]), ...(w[1] === "單體" ? { one: true } : {}) });
+        labels.push(`敵${w[1]} ${w[2]}防禦弱化 ${w[4]}（${w[3]} 回合）`);
+      } else if ((w = c.match(/^(?:有(\d+)[%％]機率)?使攻擊延遲(\d+)回合$/))) { fx.push({ type: "delay", turns: Number(w[2]), ...(w[1] ? { p: Number(w[1]) } : {}) }); labels.push(`${w[1] ? w[1] + "% " : ""}攻擊延遲 ${w[2]} 回合`); }
+      else if ((w = c.match(/^(\d+)回合後使敵方(單體|全體)化為虛無（對部分敵方無效）$/))) { fx.push({ type: "timedKill", after: Number(w[1]), ...(w[2] === "全體" ? { all: true } : {}) }); labels.push(`${w[1]} 回合後敵${w[2]}虛無`); }
+      else if ((w = c.match(/^回復(\d+)[%％]HP$/))) { fx.push({ type: "heal", self: true, pct: Number(w[1]) }); labels.push(`自己回復 ${w[1]}%`); } // shortcut: 「回復 N%HP」沒寫對象，當自己
+      else if ((w = c.match(/^賦予隊友減輕傷害(\d+)[%％]效果(\d+)回合$/))) { fx.push({ type: "teamReduce", value: Number(w[1]), turns: Number(w[2]) }); labels.push(`隊友減傷 ${w[1]}%（${w[2]} 回合）`); }
+      else if ((w = c.match(/^賦予連鎖數([加減+-])(\d+)的效果$/))) { fx.push({ type: "chainAdd", value: (/[加+]/.test(w[1]) ? 1 : -1) * Number(w[2]) }); labels.push(`連鎖 ${/[加+]/.test(w[1]) ? "+" : "−"}${w[2]}`); }
+      else if ((w = c.match(/^(?:給予隊友|使)(\d+)以下的全屬性傷害失效(\d+)回合$/))) { fx.push({ type: "allyBlock", value: Number(w[1]), turns: Number(w[2]) }); labels.push(`${w[1]} 以下傷害失效 ${w[2]} 回合`); }
+      else { fx.length = 0; break; }
+    }
+    if (fx.length) return out([{ type: "onLEnter", fx }], `進 L：${labels.join("、")}`, fx.some((g) => g.p) ? "partial" : true);
+  }
+  return null;
 }
 
 // 維基「傳奇型態條件」文字 → lCondition
