@@ -1494,6 +1494,7 @@ test("s5 解析＋引擎：大魔術(全體) 依連鎖消耗數／使用次數�
 test("s5 解析：統一大魔術 無視技能反彈夾在全體與屬性之間也能解析", () => {
   const r = parseSS("給予敵方全體無視技能反彈火、水屬性傷害，隊伍中精靈持有的火、水屬性越多則再加重傷害（上限值：900、900）", { type: "統一大魔術" });
   assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].extraByUnify, { caps: [900, 900] }); assert.equal(r.fx[0].ignoreReflect, true);
+});
 
 // ---- s1：屬性特效／種族特效／強化種族攻擊／種族數攻擊 ----
 test("s1 解析：屬性特效連擊的效果值分段（連鎖、HP、詛咒）與舊式 [共N%]", () => {
