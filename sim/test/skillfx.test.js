@@ -578,7 +578,7 @@ const Q3 = {
 };
 test("解析：q3 各句型", () => {
   for (const [k, t] of Object.entries(Q3)) assert.equal(parseSS(t).status, "full", k + " " + parseSS(t).rest);
-  assert.deepEqual(parseSS(Q3.consume).fx[0].consumeEach, { maxHits: 20, max: 350 });
+  assert.deepEqual(parseSS(Q3.consume).fx[0].consumeEach, { per: 1, maxHits: 20, max: 350 });
   assert.deepEqual(parseSS(Q3.decay).fx[0].allyDecay, { factor: 1 / 3, times: 2 });
   assert.deepEqual(parseSS(Q3.thresh).fx[0].hits, { byChain: [[0, 15], [20, 20]] });
   assert.deepEqual(parseSS(Q3.thresh).fx[0].extra, [{ cond: { chainAtLeast: 20 }, value: 850 }]);
@@ -840,4 +840,75 @@ test("AS：依照累計承受傷害次數（上限值）線性提升、N次以�
   const st = team([{ as1: { fx: c.fx } }]); st.hitsTaken = 45; const ch0 = st.chain;
   runTurn(st, { ss: [], answer: { color: "火" } });
   assert.equal(st.chain, ch0 + 1 + 6); // 答題 +1，再 +6
+
+// ---- r1：消耗N連鎖的條件加成 ----
+test("解析：依照消耗5連鎖的次數＝每 5 連鎖 1 次攻擊（引擎：不足 5 不消耗、20 連鎖消耗）", () => {
+  const t = "無視技能反彈給予敵方全體雷屬性傷害（效果值：500），依照消耗5連鎖的次數，再提升攻擊次數及效果值（上限次數：20次、效果上限值：700）";
+  const r = parseSS(t);
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].consumeEach, { per: 5, maxHits: 20, max: 700 });
+  const run = (chain) => { const st = team([setSS(t)]); st.chain = chain; runTurn(st, { ss: [{ pos: 1 }], answer: {} }); return st; };
+  const a = run(4), b = run(20);
+  assert.equal(a.chain, 5, "不足 5 連鎖不消耗（只加上答題的 +1）");
+  assert.ok(b.chain < 5 && dealt(b) > dealt(a) * 1.05); // 效果值 500→540（20 連鎖消耗 4 次）
+});
+test("解析：消耗N連鎖時再減少M%HP（比例第二刀）／無視反彈", () => {
+  let r = parseSS("無視技能反彈減少敵方單體20%HP，消耗10連鎖時再減少10%HP [目前血量]");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "ratioDamage", target: "single", pct: 20, extra: [{ cond: { consumeChain: 10 }, pct: 10 }] }]);
+  const run = (chain) => { const st = team([setSS("減少敵方單體20%HP，消耗5連鎖時再減少15%HP [目前血量]")]); st.chain = chain; runTurn(st, { ss: [{ pos: 1 }], answer: {} }); return st; };
+  assert.ok(Math.abs(1e9 - run(0).enemies[0].hp - 2e8) < 1e3);
+  assert.ok(Math.abs(1e9 - run(5).enemies[0].hp - (2e8 + 8e8 * 0.15)) < 1e3);
+  r = parseSS("減少敵方單體20%HP，並消耗10連鎖無視技能反彈 [目前血量]");
+  assert.equal(r.status, "full");
+  r = parseSS("使用MAXHP的50%給予敵方全體傷害（效果值：200），消耗10連鎖時無視技能反彈");
+  assert.equal(r.status, "full");
+  assert.equal(r.fx.find((f) => f.type === "damage").ignoreReflectAt, 10);
+  assert.equal(r.fx.find((f) => f.type === "damage").ignoreReflect, false);
+});
+test("引擎：消耗10連鎖才無視反彈", () => {
+  const t = "使用MAXHP的50%給予敵方全體傷害（效果值：200），消耗10連鎖時無視技能反彈";
+  const run = (chain) => { const st = team([setSS(t)], [{ pos: "中", attr: "雷", hp: 1e9 }]); st.enemies[0].reflect = true; st.chain = chain; runTurn(st, { ss: [{ pos: 1 }], answer: {} }); return st; };
+  assert.equal(dealt(run(0)), 0);
+  const b = run(10); assert.ok(dealt(b) > 0 && b.chain <= 1);
+});
+test("解析：消耗N連鎖時又再延長／失效更高門檻／提升回合／弱化", () => {
+  let r = parseSS("2回合內即使遭受致命傷害，也可以10%HP狀態復活（僅限一次），消耗5連鎖時又再延長2回合，並以80%HP狀態復活");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].upgrade, { cond: { consumeChain: 5 }, addTurns: 2, pct: 80 });
+  r = parseSS("使全體隊友500以下的全屬性傷害失效1回合，消耗3連鎖時又再使全體隊友3000以下的全屬性傷害失效2回合");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "allyBlock", value: 500, turns: 1, upgrade: { cond: { consumeChain: 3 }, value: 3000, turnsTo: 2 } }]);
+  r = parseSS("使1000以下的全屬性傷害失效3回合，消耗5連鎖時又再延長2回合");
+  assert.deepEqual(r.fx[0].upgrade, { cond: { consumeChain: 5 }, addTurns: 2 });
+  r = parseSS("提升自己的攻擊力2回合（效果值：750），消耗5連鎖時又再提升3回合（效果值：750）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].upgrade, { cond: { consumeChain: 5 }, addTurns: 3, value: 750 });
+  r = parseSS("無視技能反彈給予敵方單體雷屬性傷害（效果值：400），再使敵方防禦力弱化5回合（效果值：20），消耗5連鎖時又再弱化（效果值：10）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[1].extra, [{ cond: { consumeChain: 5 }, value: 10 }]);
+});
+test("引擎：upgrade／弱化加成要消耗連鎖才生效", () => {
+  const t = "使500以下的全屬性傷害失效1回合，消耗3連鎖時又再使2500以下的全屬性傷害失效";
+  const run = (chain) => { const st = team([setSS(t)]); st.chain = chain; runTurn(st, { ss: [{ pos: 1 }], answer: {} }); return st; };
+  assert.equal(run(0).team.allyBlock, 500);
+  const b = run(3); assert.equal(b.team.allyBlock, 2500); assert.ok(b.chain <= 1);
+  const w = (chain) => { const st = team([setSS("給予敵方單體雷屬性傷害（效果值：400），再使敵方防禦力弱化5回合（效果值：20），消耗5連鎖時又再弱化（效果值：10）")]); st.chain = chain; runTurn(st, { ss: [{ pos: 1 }], answer: {} }); return st.enemies[0].weaken["火"]; };
+  assert.equal(w(0), 20); assert.equal(w(5), 30);
+});
+test("解析：消耗N連鎖時再加重（精靈數×N／[各A%,B%]／[+A%,+B%]）與又再回復HP", () => {
+  let r = parseSS("無視技能反彈給予敵方全體水屬性傷害（效果值：精靈數×160），消耗3連鎖時再加重傷害（效果值：精靈數×40），使用技能後全體隊友陷入封印狀態1回合");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx.find((f) => f.type === "damage").extraPerAlive, [{ cond: { consumeChain: 3 }, value: 40 }]);
+  const run = (chain) => { const st = team([setSS("給予敵方全體水屬性傷害（效果值：精靈數×160），消耗3連鎖時再加重傷害（效果值：精靈數×40）")]); st.chain = chain; runTurn(st, { ss: [{ pos: 1 }], answer: {} }); return dealt(st); };
+  assert.ok(Math.abs(run(3) / run(0) - 200 / 160) < 1e-6);
+  r = parseSS("無視技能反彈給予敵方全體雷、光屬性傷害，消耗5連鎖時再加重傷害 [各 150%/300%]");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].extra, [{ cond: { consumeChain: 5 }, value: 150 }]);
+  r = parseSS("提升雷屬性隊友的攻擊力3回合，消耗5連鎖時又再提升 [+60%, +100%]");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "atkBuff", value: 60, turns: 3, filter: { attrs: ["雷"] }, extra: [{ cond: { consumeChain: 5 }, value: 40 }] }]);
+  r = parseSS("回復全體隊友的異常狀態，消耗3連鎖時又再回復全體隊友的HP（效果值：50）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "heal", pct: 0, extra: [{ cond: { consumeChain: 3 }, value: 50 }] }]);
 });
