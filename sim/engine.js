@@ -733,7 +733,9 @@ function answer(st, ans) {
     const extras = (st.team.asExtras || []).filter((x) => whoMatch(u, x.who));
     const times = 1 + extras.reduce((a, x) => a + x.times, 0);
     ctx.extraEff = extras.reduce((a, x) => a + x.eff, 0);
-    for (let k = 0; k < times; k++) for (const f of as.fx) if (f.type !== "asTeamBuff") asEffect(st, u, f, ctx, target, mult);
+    // 「發動左方相鄰精靈的答題技能」：把左邊隊友的 AS 效果當成自己的來算（shortcut: 以自己的攻擊力／條件結算；左邊的強化攻擊 asTeamBuff 不重複發動；左邊也是 copy 或已倒下則無效）
+    const fxs = as.fx.flatMap((f) => (f.type === "asCopyLeft" ? (left && !left.dead ? (asOf(left)?.fx || []).filter((g) => g.type !== "asCopyLeft") : []) : [f]));
+    for (let k = 0; k < times; k++) for (const f of fxs) if (f.type !== "asTeamBuff") asEffect(st, u, f, ctx, target, mult);
   }
   if (hits0 < (st.counters?.asHits || 0)) for (const b of st.team.buffs || []) if (b.perHit) b.value = Math.min(b.perHit.cap, b.value + b.perHit.value); // 解答給予傷害 → 強化再提升
   if (!st.rules.selfDmgPanelBeforeAS) selfDmg();

@@ -648,3 +648,65 @@ test("引擎：forSub 的 perCount 只給複屬性精靈、subBonus.pure 只給�
   assert.ok(Math.abs(run(t2, ["火"]) / run(t0, ["火"]) - 1.5) < 1e-9);
   assert.equal(run(t2, ["火", "水"]), run(t0, ["火", "水"]));
 });
+
+// ---------- q6：AS 殘句（固定值減傷、‧ 分隔屬性、＆、連鎖＋顏色、HP 以下、連鎖分段連擊、左方 AS、幅度加成）----------
+test("AS：固定值減傷「減輕全體隊友受到的N點全屬性傷害」→ asAllyBlock", () => {
+  let r = parseAS("回復全體隊友的HP（效果值：15），並減輕全體隊友受到的1500點全屬性傷害；10連鎖時可提升給予敵方的傷害（效果值：600）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx.find((f) => f.type === "asAllyBlock"), { type: "asAllyBlock", value: 1500, turns: 1 });
+  r = parseAS("減輕全體隊友受到的全屬性傷害（效果值：800），連續攻擊敵方單體5次（效果值：200）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx.find((f) => f.type === "asAllyBlock"), { type: "asAllyBlock", value: 800, turns: 1 });
+});
+test("AS：「‧」「・」分隔的屬性（雷‧闇）", () => {
+  const r = parseAS("4連鎖時可給予雷‧闇屬性敵方單體特效傷害（效果值：550），並減輕12％全屬性傷害");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].onlyAttr, { attrs: ["雷", "闇"], except: false });
+  assert.deepEqual(parseAS("給予火・光屬性敵方單體特效傷害（效果值：500）").fx[0].onlyAttr.attrs, ["火", "光"]);
+});
+test("AS：「＆」併句——傷害＆吸收", () => {
+  let r = parseAS("剩餘HP在90%以上時，可提升給予敵方的傷害＆吸收敵人的HP [360%, 12%]");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "asDamage", target: "single", eff: 260, lifesteal: 12, cond: { hpAbove: 90 } }]);
+  r = parseAS("剩餘HP在85%以上時，可提升給予敵方的傷害（效果值：600）＆吸收敵人的HP（效果值：15）");
+  assert.equal(r.status, "full");
+  assert.equal(r.fx[0].lifesteal, 15);
+});
+test("AS：3連鎖且2種顏色——cond 同時放 chainAtLeast 與 colorsAtLeast，引擎兩項都要成立", () => {
+  const r = parseAS("3連鎖且問題類型擁有2種顏色，可提升給予敵方的傷害（效果值：200）；擁有3種顏色時又再提升（效果值：100）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "asDamage", target: "single", eff: 200, cond: { chainAtLeast: 3, colorsAtLeast: 2 }, extra: [{ cond: { colorsAtLeast: 3 }, eff: 100 }] }]);
+  const mk = (chain, colors) => { const st = team([{ as1: { fx: r.fx } }]); st.chain = chain; runTurn(st, { ss: [], answer: { color: "火", colors } }); return dealt(st); };
+  assert.equal(mk(0, 2), 0);  // 連鎖不夠
+  assert.equal(mk(5, 1), 0);  // 顏色不夠
+  assert.ok(mk(5, 2) > 0);
+});
+test("AS：剩餘HP在X%以下時——條件掛到效果", () => {
+  let r = parseAS("連續攻擊敵方單體3次（效果值：100，HP在50%以上時：800）。剩餘HP在50%以下時提升給予敵方的傷害（效果值：1500）");
+  assert.deepEqual(r.fx.find((f) => f.cond), { type: "asDamage", target: "single", eff: 1500, cond: { hpBelow: 50 } });
+  r = parseAS("提升給予敵方單體的傷害（效果值：300），剩餘HP在25%以下時則又再加重（效果值：1500）");
+  assert.deepEqual(r.fx[0].extra, [{ cond: { hpBelow: 25 }, eff: 1500 }]);
+  // 「剩餘HP在X%以下時可連續攻擊N次且再加重」仍走原本的分段規則
+  assert.equal(parseAS("連續攻擊敵方單體3次（效果值：50），剩餘HP在50%以下時可連續攻擊5次且再加重傷害（效果值：200）").status, "full");
+});
+test("AS：依照連鎖數連擊數與傷害都分段", () => {
+  let r = parseAS("依照連鎖數對敵方單體進行連續攻擊（連擊數：3、傷害：300、10ch以上：連擊數：4、傷害：1500、20ch以上：連擊數：4、傷害：2900）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "asDamage", target: "single", eff: { byChain: [[0, 300], [10, 1500], [20, 2900]] }, hits: { byChain: [[0, 3], [10, 4], [20, 4]] } }]);
+  r = parseAS("依照連鎖數對敵方單體進行連續攻擊（連擊數：6、傷害：250）（15ch以上的連擊數：7、傷害：1050）（30ch以上的連擊數：8、傷害：2050）");
+  assert.deepEqual(r.fx[0].hits, { byChain: [[0, 6], [15, 7], [30, 8]] });
+});
+test("AS：大幅／巨幅提升屬性隊友攻擊力的括號數值（含 ? 與無數字）", () => {
+  assert.deepEqual(parseAS("中幅提升雷屬性隊友的攻擊力 [+15% ?]").fx, [{ type: "asTeamBuff", value: 15, filter: { attrs: ["雷"] } }]);
+  assert.deepEqual(parseAS("大幅提升水屬性隊友的攻擊力 [+?%]").fx, [{ type: "asTeamBuff", value: 20, filter: { attrs: ["水"] } }]);
+  assert.equal(parseAS("巨幅提升雷屬性隊友的攻擊力 [+30% ?]").status, "full");
+});
+test("引擎：發動左方相鄰精靈的答題技能＝多打一次左邊的 AS", () => {
+  assert.deepEqual(parseAS("發動左方相鄰精靈的答題技能"), { fx: [{ type: "asCopyLeft" }], status: "full", rest: "", note: [] });
+  const copy = { as1: { fx: parseAS("發動左方相鄰精靈的答題技能").fx } };
+  const base = team([asOnly]); runTurn(base, { ss: [], answer: { color: "火" } });
+  const st = team([asOnly, copy]); runTurn(st, { ss: [], answer: { color: "火" } });
+  assert.ok(Math.abs(dealt(st) / dealt(base) - 2) < 1e-9);
+  const lone = team([copy]); runTurn(lone, { ss: [], answer: { color: "火" } }); // 左邊沒人：無效
+  assert.equal(dealt(lone), 0);
+});
