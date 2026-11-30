@@ -73,3 +73,13 @@ test("引擎：答錯＝連鎖歸零、AS 不發動、不加充能", () => {
   runTurn(st, { ss: [], answer: { color: "火", wrong: true } });
   assert.equal(st.chain, 0); assert.equal(st.enemies[0].hp, 1e9); assert.equal(st.party[0].charge, c0);
 });
+
+test("方案比較：每戰回合數、合計、最低 HP、倒下", async () => {
+  const { planSummary } = await import("../web/plans.js");
+  const s = planSummary({ battles: [
+    { index: 1, cleared: true, dead: [], turns: [{ allies: [{ name: "甲", hp: 50, max: 100, dead: false }] }, { allies: [{ name: "甲", hp: 20, max: 100, dead: false }] }] },
+    { index: 2, cleared: false, dead: ["乙"], turns: [{ allies: [{ name: "乙", hp: 0, max: 100, dead: true }, { name: "甲", hp: 90, max: 100, dead: false }] }] },
+  ] });
+  assert.deepEqual(s.battles, [{ index: 1, turns: 2, cleared: true }, { index: 2, turns: 1, cleared: false }]);
+  assert.equal(s.total, 3); assert.equal(s.ok, false); assert.deepEqual(s.low, { name: "甲", hp: 20, max: 100 }); assert.deepEqual(s.dead, ["乙"]);
+});

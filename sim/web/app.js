@@ -6,6 +6,7 @@ import { createTeamBuilder } from "./team.js";
 import { searchCards } from "../wiki.js";
 import { createStageEditor, customStages } from "./stage-editor.js";
 import { createHandsEditor } from "./hands-editor.js";
+import { createPlans } from "./plans.js";
 
 const $ = (id) => document.getElementById(id);
 const getJson = (p) => fetch(p, { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error(p + " " + r.status); return r.json(); });
@@ -53,16 +54,18 @@ $("seDownload").onclick = () => {
 $("seLoad").onchange = async (e) => { const s = JSON.parse(await e.target.files[0].text()); s.id ||= "custom:" + Date.now().toString(36); editor.load(s); };
 
 // ---------- 手順編輯器（預設）／文字 ----------
-const hands = createHandsEditor({ root: $("handsEditor"), textarea: $("hands"), getCtx: () => {
+const getCtx = () => {
   const run = readRun(), stage = stageCache[run.stage];
   if (!stage || !run.quest) return null;
   let start = null; try { start = run.start ? JSON.parse(run.start) : null; } catch { /* 中途狀態 JSON 壞了就當沒有 */ }
   return { run, db, quest: questOf(stage, run.quest), start };
-} });
+};
+const hands = createHandsEditor({ root: $("handsEditor"), textarea: $("hands"), getCtx });
+const plans = createPlans({ root: $("plans"), textarea: $("hands"), getCtx, onLoad: () => refreshHands() });
 const showTab = (ed) => { $("tabEditor").classList.toggle("on", ed); $("tabText").classList.toggle("on", !ed); $("handsEditor").hidden = !ed; $("hands").hidden = ed; if (ed) hands.render(); };
 $("tabEditor").onclick = () => showTab(true);
 $("tabText").onclick = () => showTab(false);
-const refreshHands = () => { if (!$("handsEditor").hidden) hands.render(); };
+const refreshHands = () => { plans.render(); if (!$("handsEditor").hidden) hands.render(); };
 $("quest").onchange = refreshHands;
 
 // ---------- 規則開關 ----------

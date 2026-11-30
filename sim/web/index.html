@@ -130,6 +130,7 @@
   .bar i { display:block; height:100%; background:var(--ok); }
   .result { font-size:13px; background:var(--bg); border-radius:8px; padding:6px 8px; }
   .ok { color:var(--ok); }
+  table.plans td, table.plans th { text-align:center; }
   .actual .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:4px 10px; font-size:12px; }
   .actual input { width:6em; padding:2px 4px; }
   @media (max-width: 480px) { main { padding:8px 8px 32px; } section { padding:12px; } .cards.allies .card { padding:4px; font-size:11px; } }
@@ -171,6 +172,7 @@
     <section>
       <h2>手順</h2>
       <div class="chips tabs"><button id="tabEditor" class="on">編輯器（沙盤推演）</button><button id="tabText">文字（可以直接貼巴哈／ふて猫的攻略原文）</button></div>
+      <div id="plans"></div>
       <div id="handsEditor"></div>
       <textarea id="hands" hidden></textarea>
       <div class="row">

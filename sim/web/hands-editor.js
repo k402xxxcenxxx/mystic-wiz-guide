@@ -11,6 +11,14 @@ const ANSWERS = [["", "自動"], ["火", "火"], ["水", "水"], ["雷", "雷"],
 const TIMES = [[null, "<4秒"], [3, "3秒內"], [2, "2秒內"], [1, "1秒內"], [99, "慢答"]];
 const bar = (hp, max) => `<div class="bar"><i style="width:${max ? Math.max(0, Math.min(100, (hp / max) * 100)) : 0}%"></i></div>`;
 
+// 一份手順文字跑整個任務（編輯器與方案比較共用）
+export function simulateText(ctx, text) {
+  const secs = selectSections(parseStrategy(text).sections, ctx.run.quest, ctx.quest.battles.length);
+  const hands = secs.map((s) => (s ? s.turns : []));
+  const s = ctx.start;
+  return { secs, hands, res: simulate(ctx.run, ctx.db, ctx.quest, hands, { rules: ctx.run.rules, ...(s ? { onlyBattle: s.battle, start: { [s.battle]: s.state } } : {}) }) };
+}
+
 // getCtx() → { run, db, quest, start }；textarea：手順原文
 export function createHandsEditor({ root, textarea, getCtx }) {
   let bi = 0, ti = 0, res = null, ctx = null;
@@ -18,14 +26,10 @@ export function createHandsEditor({ root, textarea, getCtx }) {
   function load() {
     ctx = getCtx();
     if (!ctx) return null;
-    const p = parseStrategy(textarea.value);
-    const secs = selectSections(p.sections, ctx.run.quest, ctx.quest.battles.length);
+    const secs = selectSections(parseStrategy(textarea.value).sections, ctx.run.quest, ctx.quest.battles.length);
     return { secs, hands: secs.map((s) => (s ? s.turns : [])) };
   }
-  function rerun(h) {
-    const s = ctx.start;
-    res = simulate(ctx.run, ctx.db, ctx.quest, h.hands, { rules: ctx.run.rules, ...(s ? { onlyBattle: s.battle, start: { [s.battle]: s.state } } : {}) });
-  }
+  function rerun() { res = simulateText(ctx, textarea.value).res; }
   // 改寫第 bi 戰的回合 → 文字框
   function writeTurns(h, turns) {
     const n = ctx.quest.battles.length, tag = (ctx.run.quest.match(/\d+-\d+/) || [""])[0];
@@ -46,7 +50,7 @@ export function createHandsEditor({ root, textarea, getCtx }) {
   function render() {
     const h = load();
     if (!h) { root.innerHTML = `<div class="muted">先選關卡與任務。</div>`; return; }
-    try { rerun(h); } catch (e) { root.innerHTML = `<div class="warn">${esc(e.message)}</div>`; return; }
+    try { rerun(); } catch (e) { root.innerHTML = `<div class="warn">${esc(e.message)}</div>`; return; }
     const nB = ctx.quest.battles.length;
     bi = Math.min(bi, nB - 1);
     if (ctx.start && !res.battles.some((x) => x.index === bi + 1)) bi = ctx.start.battle - 1; // 從中途開始：直接跳到那一戰
