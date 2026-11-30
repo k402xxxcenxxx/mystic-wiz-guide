@@ -1213,3 +1213,117 @@ test("解析：消耗N連鎖時無視技能反彈再加重傷害", () => {
     assert.equal(R8("連結2個同屬性問題1回合；每1題回答正確時造成的傷害會提升（效果值：50）（※在協力戰鬥及部分任務中無效）").fx[0].c1.atk, 50);
   });
 }
+
+// ---------- r4：隊伍組成（EX-AS／傳奇精靈數、指定屬性組合、鄰近同屬性、純／單屬性、屬性數、累計顏色）----------
+test("SS 解析：EX-AS 的精靈越多提升的數值越大（基礎＋效果值×精靈數，上限值）", () => {
+  const r = parseSS("提升水屬性全體隊友500攻擊力和HP，EX-AS的精靈越多，提升的數值越大（效果值：1000）（上限值：4500）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "statUp", filter: { attr: "水" }, base: 500, per: 1000, cap: 4500, scale: "perCount", perWho: { legend: true } }]);
+});
+test("SS 解析：依照傳奇型態的精靈數提升攻擊力和HP（沿用前一個能力提升的上限值）", () => {
+  const r = parseSS("提升全體隊友1000攻擊力和HP（上限值：6000），並回復全體隊友的HP（效果值：25），再依照傳奇型態的精靈數提升1000攻擊力和HP（上限：5階段）");
+  assert.equal(r.status, "full");
+  same(r.fx.filter((f) => f.type === "statUp"), [{ type: "statUp", value: 1000, cap: 6000 }, { type: "statUp", per: 1000, cap: 6000, scale: "perCount", perWho: { legend: true } }]);
+  assert.equal(parseSS("賦予全體隊友提升能力數值的效果（攻擊力＆HP：500）（上限值：4500），並回復全體隊友的HP（效果值：25），再依照傳奇型態的精靈數提升數值（攻擊力＆HP：700）（上限：5階段）").status, "full");
+});
+test("引擎：EX-AS 精靈數＝有傳奇型態條件的卡；基礎 500＋1000×2＝2500", () => {
+  const ex = { lCondition: { type: "answers", n: 99 } };
+  const st = team([{ ...ex, ss1: { name: "x", cd: 1, fx: parseSS("提升全體隊友500攻擊力和HP，EX-AS的精靈越多，提升的數值越大（效果值：1000）（上限值：4500）").fx } }, ex, {}]);
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(st.party[2].statUp.atk, 2500);
+  assert.equal(st.party[2].statUp.hp, 2500);
+});
+test("SS 解析：依隊伍中某主複屬性組合的精靈數提升初期效果值", () => {
+  const r = parseSS("無視技能反彈給予敵方單體連續5次水、光屬性傷害（效果值：175），再依照隊伍中「主屬性：光、複屬性：水」的精靈數提升初期效果值（效果值：20）（上限：5階段），每次發動效果值提升2倍（上限：4階段）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].perCount, [{ who: { main: "光", sub: "水" }, eff: 20 }]);
+});
+test("引擎：SS 傷害依「主屬性：火、複屬性：水」精靈數加初期效果值", () => {
+  const dmg = { ss1: { name: "x", cd: 1, fx: parseSS("給予敵方單體火屬性傷害（效果值：100），再依照隊伍中「主屬性：火、複屬性：水」的精靈數提升初期效果值（效果值：100）（上限：5階段）").fx } };
+  const run = (extra) => { const s = team([dmg, ...extra]); runTurn(s, { ss: [{ pos: 1 }], answer: null }); return dealt(s); };
+  assert.ok(Math.abs(run([{ attr: ["火", "水"] }, { attr: ["火", "水"] }]) / run([{}, {}]) - 3) < 1e-9); // 100＋100×2 ＝ 3 倍
+});
+test("SS 解析：＜主屬性：水、複屬性：闇＞的精靈越多又再提升（上限值）→ 盤面特效依精靈數放大", () => {
+  const r = parseSS("將問題類型化為水、闇屬性，並賦予提升攻擊力的效果，＜主屬性：水、複屬性：闇＞的精靈越多又再提升（上限值：400）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[1], { type: "panelSpecial", unify: { key: "atk", who: { main: "水", sub: "闇" }, cap: 400 } });
+});
+test("引擎：panelSpecial unify 依精靈數取上限比例（5 隻＝全額、1 隻＝10%）", () => {
+  const mk = (n) => { const wd = { attr: ["水", "闇"] }, s = team([{ ...wd, ss1: { name: "x", cd: 1, fx: parseSS("賦予提升攻擊力的效果，＜主屬性：水、複屬性：闇＞的精靈越多又再提升（上限值：400）").fx } }, ...Array(n - 1).fill(wd)]); runTurn(s, { ss: [{ pos: 1 }], answer: { converted: true } }); return s.team.panelAtk; }; // 答轉換格時盤面特效生效
+  assert.equal(mk(1), 40); assert.equal(mk(5), 400);
+});
+test("SS 解析：與自己鄰近的同屬性隊友越多（1名／2名）", () => {
+  let r = parseSS("無視技能反彈，消耗自身MAXHP的50%給予敵方全體火屬性傷害（效果值：200），與自己鄰近的同屬性隊友越多則再加重傷害（1名：300、2名：1700）");
+  assert.deepEqual(r.fx.find((f) => f.type === "damage").byNeighbor, [300, 1700]);
+  r = parseSS("提升鄰近隊友的攻擊特殊技能效果值1回合（效果值：100），與自己鄰近的同屬性隊友越多效果值提升越多（1名：400、2名：2900），攻擊特殊技能以技能名單裡的攻擊（單體）、攻擊（全體）為對象，「比例削減」、「虛無之瞳」則不列為對象");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "ssAmp", turns: 1, value: 100, byNeighbor: [400, 2900] }]);
+});
+test("引擎：鄰近同屬性隊友數決定攻擊 SS 加成；ssAmp 只給鄰近隊友、當回合有效", () => {
+  const atk = { ss1: { name: "a", cd: 1, fx: parseSS("給予敵方單體火屬性傷害（效果值：100）").fx } };
+  const amp = { ss1: { name: "b", cd: 1, fx: parseSS("提升鄰近隊友的攻擊特殊技能效果值1回合（效果值：100），與自己鄰近的同屬性隊友越多效果值提升越多（1名：400、2名：2900），攻擊特殊技能以技能名單裡的攻擊（單體）、攻擊（全體）為對象，「比例削減」、「虛無之瞳」則不列為對象").fx } };
+  const run = (cards, ss) => { const s = team(cards); runTurn(s, { ss, answer: null }); return dealt(s); };
+  const base = run([atk, {}, {}], [{ pos: 1 }]);
+  assert.ok(Math.abs(run([atk, amp, {}], [{ pos: 2 }, { pos: 1 }]) / base - 30) < 1e-9); // 兩名同屬性鄰居：100＋2900
+  assert.ok(Math.abs(run([atk, amp, { attr: ["水"] }], [{ pos: 2 }, { pos: 1 }]) / base - 5) < 1e-9); // 1 名：100＋400
+  assert.equal(run([atk, {}, amp], [{ pos: 3 }, { pos: 1 }]), base); // 不鄰近：沒加成
+  const dmg = { ss1: { name: "d", cd: 1, fx: parseSS("無視技能反彈，消耗自身MAXHP的50%給予敵方全體火屬性傷害（效果值：200），與自己鄰近的同屬性隊友越多則再加重傷害（1名：300、2名：1700）").fx } };
+  const d0 = run([dmg, { attr: ["水"] }], [{ pos: 1 }]), d1 = run([dmg, {}], [{ pos: 1 }]);
+  assert.ok(Math.abs(d1 / d0 - 2.5) < 1e-9); // 200 → 200＋300
+});
+test("AS 解析：隊伍中純屬性／單屬性的精靈越多（攻擊力、連擊傷害、連擊數、各種接續詞）", () => {
+  let r = parseAS("給予水屬性敵方單體特效3連擊（效果值：300），隊伍中單屬性的精靈越多則再提升特效傷害（效果值：30）（上限：5階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].perCount, [{ who: { anyPure: true }, eff: 30 }]);
+  r = parseAS("連續攻擊敵方單體3次（效果值：100），隊伍中純屬性的精靈越多時在提升連擊傷害（效果值：140）（上限：5階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].perCount, [{ who: { anyPure: true }, eff: 140 }]);
+  r = parseAS("連續攻擊敵方單體5次（效果值：150），隊伍中單屬性的精靈越多則再增加連擊數（效果值：1）（上限：5階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].perCount, [{ who: { anyPure: true }, hits: 1 }]);
+  r = parseAS("連續攻擊敵方單體5次（效果值：100），隊伍中單屬性的精靈越多則再提升連擊數，加重連擊傷害（效果值：1、70）（上限：5階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].perCount, [{ who: { anyPure: true }, hits: 1, eff: 70 }]);
+  r = parseAS("連續攻擊敵方單體3次（效果值：100），隊伍中純屬性的精靈越多，效果值更加提升（連擊數：1、傷害：140）（上限：5階段）");
+  assert.deepEqual(r.fx[0].perCount, [{ who: { anyPure: true }, hits: 1, eff: 140 }]);
+  r = parseAS("提升給予水屬性敵方單體的特效傷害（效果值：1000），隊伍中純屬性精靈越多則更加提升（效果值：90）（上限：5階段）。回復雷屬性全體隊友的HP（效果值：7），隊伍中純屬性精靈越多則回復更多（效果值：2）（上限：5階段）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx.find((f) => f.type === "asHeal").perCount, [{ who: { anyPure: true }, eff: 2 }]);
+  assert.deepEqual(r.fx.find((f) => f.type === "asDamage").perCount, [{ who: { anyPure: true }, eff: 90 }]);
+});
+test("引擎：單屬性精靈越多再增加連擊數／加重連擊傷害（每隻一次，單屬性＝沒有複屬性）", () => {
+  const run = (text, cards) => { const s = team([{ as1: { fx: parseAS(text).fx } }, ...cards]); runTurn(s, { ss: [], answer: { color: "火" } }); return dealt(s); };
+  const base = run("連續攻擊敵方單體2次（效果值：100）", [{}, {}]); // 2 次 × (100＋100)
+  assert.ok(Math.abs(run("連續攻擊敵方單體2次（效果值：100），隊伍中單屬性的精靈越多則再增加連擊數（效果值：1）（上限：5階段）", [{}, { attr: ["火", "水"] }]) / base - 2) < 1e-9); // 單屬性 2 隻：2 次 → 4 次
+  const t = "連續攻擊敵方單體2次（效果值：100），隊伍中單屬性的精靈越多則再提升連擊數，加重連擊傷害（效果值：1、100）（上限：5階段）";
+  assert.ok(Math.abs(run(t, [{}, {}]) / base - (5 * (200 + 300)) / (2 * 200)) < 1e-9); // 3 隻單屬性：5 次 × (100＋100＋100×3)
+});
+test("AS 解析：X 是隊伍內擁有的屬性，X 數量越多又再提升特效傷害", () => {
+  const r = parseAS("依照連鎖數提升給予X屬性敵方單體的特效傷害（效果值：400，10ch以上：850）（X是隊伍內擁有的屬性），X數量越多，則又再提升特效傷害（效果值：150）（上限：5階段）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "asDamage", target: "single", eff: { byChain: [[0, 400], [10, 850]] }, onlyAttr: { party: true }, perPartyAttr: 150 }]);
+});
+test("引擎：onlyAttr.party 只打隊伍擁有屬性的敵人；X 數量＝隊伍中持有該屬性的精靈數", () => {
+  const t = "依照連鎖數提升給予X屬性敵方單體的特效傷害（效果值：400）（X是隊伍內擁有的屬性），X數量越多，則又再提升特效傷害（效果值：150）";
+  const run = (cards, attr) => { const s = team([{ as1: { fx: parseAS(t).fx } }, ...cards], [{ pos: "中", attr, hp: 1e9 }]); runTurn(s, { ss: [], answer: { color: "火" } }); return dealt(s); };
+  assert.equal(run([{}], "水"), 0); // 隊伍沒有水
+  const one = run([{ attr: ["水"] }], "水"), two = run([{ attr: ["水"] }, { attr: ["水"] }], "水"); // 水：1 隻／2 隻 → 400＋150／400＋300
+  assert.ok(Math.abs(two / one - (100 + 700) / (100 + 550)) < 1e-9);
+});
+test("AS 解析＋引擎：隊伍中包含的屬性越多則減輕更多（每種屬性 +N%）", () => {
+  const r = parseAS("回復全體隊友的HP（效果值：10），隊伍中持有的屬性越多則回復更多（效果值：1）（上限：5階段）。減輕全體隊友的全屬性傷害，隊伍中包含的屬性越多則減輕更多（效果值：1）（上限：5階段）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[1], { type: "asPartyReduce", value: 0, stages: 1, cap: 0, perCount: [{ attrs: true, eff: 1 }] });
+  const s = team([{ as1: { fx: r.fx } }, { attr: ["水"] }, { attr: ["雷", "光"] }]);
+  runTurn(s, { ss: [], answer: { color: "火" } });
+  assert.equal(s.team.asReduce, 4); // 火水雷光 4 種
+});
+test("AS 解析＋引擎：任務中回答的問題類型的顏色數量（累計）達 5／10 種時提升連擊傷害", () => {
+  const t = "對敵方單體進行3次連續攻擊（效果值：100），任務中回答的問題類型的顏色數量為5種顏色以上時提升連擊傷害（效果值：500），10種顏色以上時又再提升（效果值：500）";
+  const r = parseAS(t);
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].extra, [{ cond: { colorsTotalAtLeast: 5 }, eff: 500 }, { cond: { colorsTotalAtLeast: 10 }, eff: 500 }]);
+  const s = team([{ as1: { fx: r.fx } }]);
+  const d = []; let prev = 0;
+  for (let i = 0; i < 3; i++) { runTurn(s, { ss: [], answer: { color: "ALL", colors: 5 } }); d.push(dealt(s) - prev); prev = dealt(s); }
+  // 第 1 題累計 5 色：+500；第 2 題累計 10 色：+1000；（連鎖加成逐題變大，所以比對 (100+eff) 的比例要除掉連鎖倍率）
+  const k = (i) => (1 + (i + 1) / 100);
+  assert.ok(Math.abs(d[1] / k(1) / (d[0] / k(0)) - 1200 / 700) < 1e-6); // (100＋100＋累計加成) 的比例
+  assert.ok(Math.abs(d[2] / k(2) / (d[1] / k(1)) - 1) < 1e-6); // 之後都到頂
+});
