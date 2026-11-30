@@ -770,12 +770,12 @@ export function parseAS(info) {
     return { value: t[0][1], extra: t.slice(1).map((x, i) => ({ cond: dimCond(k, x[0]), eff: x[1] - t[i][1] })), ...(t[0][0] > 1 ? { cond: dimCond(k, t[0][0]) } : {}) };
   };
   const DH = "依[照據]([^，。；（）]{2,16}?)", DB = "((?:（[^（）]*）)+)", lastM = (m) => m[m.length - 3];
-  take(c, R(DH + "回復(?:(AT)屬性)?(?:全體)?隊友的HP" + DB), (m) => { const d = dimFx(dimKey(m[1]), lastM(m)); if (!d) return false; const k = dimKey(m[1]), key = { chain: "byChain", colors: "byColors", ss: "bySsUsed" }[k]; // 同既有規則：能用 pick 分段的放 pct 表
+  take(c, R(DH + "回復(?:(AT)屬性)?(?:全體)?隊友的HP" + DB), (m) => { const d = dimFx(dimKey(m[1]), lastM(m)); if (!d) return false; const k = dimKey(m[1]), key = { chain: "byChain", colors: "byColors", ss: "bySsUsed", swap: "bySwaps" }[k]; // 同既有規則：能用 pick 分段的放 pct 表
     push({ type: "asHeal", ...(key && !d.cond ? { pct: { [key]: tiersOf(lastM(m), k) } } : { pct: d.value, extra: d.extra }), ...fAt(m[2]), ...(d.cond ? { cond: d.cond } : {}) }); });
   take(c, R(DH + BUFS + DB), (m) => { const d = dimFx(dimKey(m[1]), lastM(m)); if (!d) return false; push({ type: "asTeamBuff", value: d.value, ...fAt(m[2]), extra: d.extra, ...(d.cond ? { cond: d.cond } : {}) }); });
   take(c, R(DH + "減輕全體隊友的?全屬性傷害" + DB), (m) => { const d = dimFx(dimKey(m[1]), lastM(m)); if (!d) return false; push({ type: "asPartyReduce", value: d.value, stages: 1, cap: d.value, extra: d.extra, ...(d.cond ? { cond: d.cond } : {}) }); });
   take(c, R(DH + "連續攻擊敵方(單體|全體)(\\d+)次" + DB), (m) => { const k = dimKey(m[1]), d = dimFx(k, lastM(m)); if (!d) return false;
-    const key = { chain: "byChain", colors: "byColors", ss: "bySsUsed" }[k]; // 同既有規則：能用 pick 分段的就放 eff 表
+    const key = { chain: "byChain", colors: "byColors", ss: "bySsUsed", swap: "bySwaps" }[k]; // 同既有規則：能用 pick 分段的就放 eff 表
     push({ type: "asDamage", target: T(m[2]), hits: n(m[3]), ...(key ? { eff: { [key]: tiersOf(lastM(m), k) }, ...(d.cond ? { cond: dimCond(k, tiersOf(lastM(m), k)[0][0]) } : {}) } : { eff: d.value, extra: d.extra, ...(d.cond ? { cond: d.cond } : {}) }) }); });
   // 依顏色數：連擊數與傷害都分段（1種顏色的連擊數：3、傷害：400）
   take(c, /依照問題類型的顏色數量，對敵方(單體|全體)進行連續攻擊((?:（\d種顏色的連擊數：\d+[、，]傷害：\d+）)+)/, (m) => {
