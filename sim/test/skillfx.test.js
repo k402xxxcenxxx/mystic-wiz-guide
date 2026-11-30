@@ -227,3 +227,13 @@ test("捕食大魔術：消耗隊友全部充能 → damage.drainCharge，引擎
   assert.equal(left, 0);
   assert.ok(Math.abs(d1 / d0 - 46) < 0.01); // (100 + 9000×20/40) ÷ 100
 });
+
+test("SS：消耗問題類型依屬性種類數放大傷害（解析＋引擎）", () => {
+  const a = parseSS("無視技能反彈，消耗問題類型（部份特殊問題類型除外），依照消耗的問題類型屬性種類數給予敵方全體傷害（效果值：550×消耗數），隊伍中持有的屬性越多則再加重傷害（效果值：100）（上限：5階段）");
+  assert.deepEqual(a.fx[0], { type: "damage", target: "all", attrs: ["self"], pct: 550, perConsume: true, ignoreReflect: true });
+  const b = parseSS("無視技能反彈，消耗問題類型（部份特殊問題類型除外），依照消耗的問題類型屬性種類數給予敵方全體傷害（效果值：200）");
+  assert.equal(b.status, "full");
+  assert.equal(b.fx[0].perConsume, true);
+  const run = (k) => { const st = team([{ ss1: { name: "消耗", cd: 1, fx: b.fx } }]); st.lastColors = k; runTurn(st, { ss: [{ pos: 1 }], answer: null }); return dealt(st); };
+  assert.ok(Math.abs(run(3) / run(1) - 3) < 1e-9);
+});

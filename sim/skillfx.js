@@ -129,6 +129,8 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /(?:全體隊友)?蓄力(\d+)回合後?，?/, (m) => { fx.push({ type: "chargeUp", turns: n(m[1]) }); });
 
   // --- 傷害（時限要比一般大魔術先比對）---
+  // 消耗問題類型：傷害依消耗的屬性種類數放大（「×消耗數」寫或不寫皆同）
+  take(c, /消耗問題類型（部份特殊問題類型除外），依照消耗的問題類型屬性種類數給予敵方(全體|單體)傷害（效果值：(\d+)(?:×消耗數)?）/, (m) => { fx.push({ type: "damage", target: T(m[1]), attrs: ["self"], pct: n(m[2]), perConsume: true, ignoreReflect }); });
   take(c, /(\d+)回合後給予敵方單體(.)屬性傷害（效果值：(\d+)）/, (m) => { fx.push({ type: "timedDamage", after: n(m[1]), attr: m[2], pct: n(m[3]) }); });
   take(c, /再給予(.)屬性傷害(\d+)回合（效果值：(\d+)）/, (m) => { fx.push({ type: "dot", attr: m[1], pct: n(m[3]), turns: n(m[2]) }); });
   take(c, R("給予敵方(全體|單體)(?:連續(\\d+)次)?(AT)?(?:屬性)?傷害（效果值：(\\d+)(?:，(詛咒狀態時|若為隊長時|處於詛咒或異常狀態時)：(\\d+))?）"), (m) => {
