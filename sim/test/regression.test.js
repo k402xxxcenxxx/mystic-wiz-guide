@@ -61,7 +61,7 @@ test("第 1 戰：答 3 色題時用 AS 殺中間 → 偷竊 ≤33,750，全員�
   const st = b1Ready();
   applyStart(st, { enemies: { 左上: { dead: true, hp: 0 }, 右上: { dead: true, hp: 0 }, 左下: { dead: true, hp: 0 }, 右下: { dead: true, hp: 0 }, 中: { hp: 2220000, barrier: {} } } });
   byName(st, "純粹夢魔").charge = 5;
-  st.team.reserve = 2;
+  applyStart(st, { team: { reserve: 2 } });
   runTurn(st, { ss: [{ pos: 2, which: 2 }], answer: { color: "ALL", colors: 6 } });
   assert.ok(st.enemies.every((e) => e.dead), "中間要被 AS 打死");
   assert.ok(st.party.every((u) => !u.dead), "全員存活");

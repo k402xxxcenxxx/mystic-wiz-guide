@@ -93,18 +93,19 @@ export function parseTurn(body) {
     let used = false;
     if ((m = seg.match(/SP\s*\+\s*(\d+)/i))) {
       answered = used = true; const n = Number(m[1]);
-      Object.assign(turn.answer, { sp: n, color: n >= 7 ? "ALL" : turn.answer.color || "雷", colors: n >= 7 ? 3 : 1 });
+      Object.assign(turn.answer, { sp: n, ...(n >= 7 ? { color: "ALL", colors: 3 } : {}) });
     }
     if ((m = seg.match(/答\s*(雷|火|水|光|闇|ALL)/i))) {
       answered = used = true; const c = m[1].toUpperCase() === "ALL" ? "ALL" : m[1];
       Object.assign(turn.answer, { color: c, colors: c === "ALL" ? 6 : 1 });
     }
+    if (/答\s*(轉換|變換)\s*題|答\s*SP\s*題/i.test(seg)) { answered = used = true; turn.answer.converted = true; } // 答轉換格（部分轉換盤面才有差）
     if ((m = seg.match(/自傷\s*(\d+)/))) { turn.answer.selfDmgPct = Number(m[1]); used = true; }
     if ((m = seg.match(/(集火|鎖定|對象|対象)\D*?(中央|中間|左上|右上|左下|右下|左|右|中)/))) { turn.answer.target = POS[m[2]]; used = true; }
     if (/答題|解答|^答$/.test(seg)) { answered = used = true; }
     if (!used) turn.notes.push(seg);
   }
-  if (!answered) turn.answer = { ...turn.answer, implicit: true }; // 沒寫答題：敵人還活著就照常答（雷色）
+  if (!answered) turn.answer = { ...turn.answer, implicit: true }; // 沒寫答題：敵人還活著就照常答（顏色由盤面決定）
   return turn;
 }
 
@@ -126,7 +127,7 @@ export function formatTurn(t) {
   const a = t.answer;
   let ans = "";
   if (a && !a.implicit) {
-    ans = a.sp ? `答SP+${a.sp}題` : a.color && a.color !== "雷" ? `答${a.color}題` : "答題";
+    ans = a.sp ? `答SP+${a.sp}題` : a.color ? `答${a.color}題` : a.converted ? "答轉換題" : "答題";
     if (a.selfDmgPct) ans += ` 自傷${a.selfDmgPct}`;
   }
   const tgt = a && a.target ? `集火${a.target}` : "";

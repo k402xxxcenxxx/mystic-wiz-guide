@@ -5,7 +5,6 @@
 export const DEFAULT_RULES = {
   lMode: "ss2AndEx",            // L 型態＝SS2 充滿 且 EX-AS 條件達成（實測推得：伊萊恩 ATK、幫手神雷時機）
   baseChargeAt: "turnEnd",      // 答對的 +1 充能在敵方行動後才加（幫手神雷晚一回合）
-  panelSpecialKeptByReserve: true, // 純粹夢魔 SS2 的盤面效果，在 SS1 保留盤面期間延續
   amountBarrierOverflow: true,  // 數值型結界被打穿後，溢出的傷害打得進本體
   fixedDmgHitsBarrier: true,    // 神雷等固定傷害會被結界吸收（5-2 Boss 實測）
   selfDmgPanelBeforeAS: false,  // 自傷題的扣血在 AS 回血之後
@@ -105,7 +104,7 @@ export function buildParty(run, db, rules = DEFAULT_RULES) {
     rules: { ...DEFAULT_RULES, ...rules, ...(run.rules || {}) },
     party, benched, all: [...party, ...benched],
     enemies: [], battle: 0, turn: 0, chain: 0, answers: 0, log: [],
-    team: { limitBreak: 0, adversity: 0, panelSpecial: null, reserve: 0, panelReduce: 0, asReduce: 0, allyBlock: 0, allyBlockTurns: 0 },
+    panel: null, team: { limitBreak: 0, adversity: 0, panelSpecial: null, panelReduce: 0, asReduce: 0, allyBlock: 0, allyBlockTurns: 0 },
     warnings: [], unsupported: new Set(),
   };
   st.chain = sum(st.all.map((u) => u.chainStart));
@@ -360,6 +359,7 @@ function enemyAction(st, e, a, phase) {
       for (const o of targets) for (const at of Object.keys(one)) o.barrier[at] = a.shared ? one[at] : { ...one[at] };
       break;
     }
+    case "panelChange": st.team.panelSpecial = null; setPanel(st, a.colors || (a.attr === "ALL" ? "ALL" : [a.attr]), a.turns ? a.turns + 1 : 0, `${e.pos}行動`, a.partial); break; // 敵人行動在答題之後：回合數 +1 讓它蓋到「下一題」；蓋掉我方盤面與其特殊效果
     case "ironwall": (a.targets ? st.enemies.filter((o) => a.targets.includes(o.pos)) : [e]).forEach((o) => { o.ironwall = true; }); break;
     case "damageBlock": e.block = a.value; break;
     case "reflect": e.reflect = true; break;
@@ -505,8 +505,9 @@ function ssEffect(st, u, f, ctx, meta) {
       break;
     }
     case "adversity": st.team.adversity = f.turns; break;
-    case "reservePanels": st.team.reserve = f.turns; if (!f.needAttrs || ctx.attrCount >= f.needAttrs) addCharge(st, u, f.selfCharge || 0); break;
+    case "reservePanels": if (st.panel) st.panel.turns = Math.max(st.panel.turns, f.turns); else setPanel(st, "ALL", f.turns, "保留盤面", f.partial); if (!f.needAttrs || ctx.attrCount >= f.needAttrs) addCharge(st, u, f.selfCharge || 0); break;
     case "panelSpecial": st.team.panelSpecial = { ...f }; break;
+    case "panelSet": setPanel(st, f.colors, f.turns ?? 0, "技能", f.partial); break;
     case "damage": {
       // 基本倍率：死中（少的 HP）／依結晶數／一般效果值；條件替代值（詛咒時、隊長時）；條件加成；融合／純屬性加重
       let pct = f.pct?.missingHp ? Math.max(1, Math.min(f.pct.missingHp, maxHp(st, u) - u.hp)) : pick(f.pct, ctx);
@@ -514,8 +515,7 @@ function ssEffect(st, u, f, ctx, meta) {
       pct += extraSum(st, u, f.extra, "value");
       if (f.extraByAttrs) pct += f.extraByAttrs * tier(ATTR_SCALE, ctx.attrCount);
       if (f.extraByPure) pct += f.extraByPure.max * tier(ATTR_SCALE, st.party.filter((x) => !x.dead && x.attrs.length === 1 && x.attrs[0] === f.extraByPure.attr).length);
-      // shortcut: 引擎沒有盤面顏色，消耗種類數以最近一次答題的顏色數代替（尚未答題視為 1），上限 5；需要盤面模型時再升級
-      if (f.perConsume) pct *= Math.min(st.lastColors || 1, 5);
+      if (f.perConsume) pct *= Math.min(ctx.colors ?? panelColorCount(st), 5);
       if (f.perAlive) pct += f.perAlive * st.party.filter((x) => !x.dead).length;                     // 犧牲魔術：精靈數×N
       for (const b of f.byCounter || []) pct += b.max * Math.min(1, (st.counters?.[b.counter] || 0) / b.cap); // 依任務累計數字（線性；推測）
       if (f.consumeAllChain) { pct += f.consumeAllChain.max * Math.min(1, st.chain / f.consumeAllChain.cap); st.chain = 0; }
@@ -636,20 +636,45 @@ function ssEffect(st, u, f, ctx, meta) {
   }
 }
 
+// ---------- 盤面 ----------
+// st.panel = { colors: [屬性...] | "ALL", turns: 保留（期間答題不消耗格子）, cells: 剩幾格轉換格, partial?: 只有部分格轉換, src }；後設定的蓋掉先設定的（我方或敵方）。
+// 轉換格與盤面特殊效果（panelSpecial）一起留在盤上：保留結束後仍在，每次答轉換格消耗 1 格，用完為止。部分轉換時預設答自然單色題，手順寫 答SP／答轉換題／答ALL 才答轉換格。
+// shortcut: 整盤轉換假設 4 格，玩家確認格數不同再改
+function setPanel(st, colors, turns, src, partial) {
+  st.panel = { colors, turns, src, cells: partial ?? 4, ...(partial ? { partial } : {}) };
+  log(st, `　　盤面設定：${colors === "ALL" ? "全屬性" : colors.join("、")}${partial ? `（${partial} 格）` : "（整盤）"}，保留 ${turns} 回合（${src}）`);
+}
+const panelColorCount = (st) => (st.panel && !st.panel.partial ? (st.panel.colors === "ALL" ? 6 : st.panel.colors.length) : 1);
+// 預設答題顏色：隊伍潛能「較容易出現」加總最高者；同分看隊伍主屬性數；再同分照隊伍順序
+function defaultColor(st) {
+  const ATT = ["火", "水", "雷", "光", "闇"];
+  const bias = (a) => st.party.reduce((s, u) => s + openPots(u.card, u.spec).reduce((t, p) => t + p.fx.filter((f) => f.type === "panelBias" && f.attr === a).reduce((x, f) => x + f.value, 0), 0), 0);
+  const main = (a) => st.party.filter((u) => u.attrs[0] === a).length;
+  return ATT.sort((a, b) => bias(b) - bias(a) || main(b) - main(a))[0];
+}
+
 // ---------- 答題 ----------
 // ans: { color: "雷"|"水"|...|"ALL", colors?: 幾色, sp?: 7|3, selfDmgPct?, target?: 位置, wrong? }
 function answer(st, ans) {
   const alive = () => st.party.filter((u) => !u.dead);
-  const color = ans.color || "雷";
-  const colors = ans.colors ?? (color === "ALL" ? 6 : 1);
+  // 答題顏色：手順指定 > 轉換格（整盤，或部分轉換且手順寫答轉換格） > 預設自然單色
+  const pn = st.panel;
+  const wantConv = !!(ans.converted || ans.sp || ans.color === "ALL");
+  const onConv = !!pn && (!pn.partial || wantConv);
+  let cols, why;
+  if (ans.color) { cols = ans.color === "ALL" ? "ALL" : [ans.color]; why = "手順指定"; }
+  else if (onConv) { cols = pn.colors; why = `轉換格，${pn.src}，保留剩${pn.turns}回合、轉換格剩${pn.cells}`; }
+  else { cols = [defaultColor(st)]; why = pn ? `自然單色（預設）；另有 ${pn.cells} 格轉色未選` : "預設：潛能偏向／主屬性最多"; }
+  const color = cols === "ALL" ? "ALL" : cols.join("、");
+  log(st, `　盤面：${color === "ALL" ? "全屬性" : color}（${why}）`);
+  const colors = ans.colors ?? (cols === "ALL" ? 6 : cols.length);
   st.maxColors = Math.max(st.maxColors || 0, colors);
-  st.lastColors = colors;
   count(st, "colorsTotal", Math.min(colors, 5));
   log(st, `　答題：${color}${colors > 1 ? `（${colors >= 6 ? "ALL" : colors + "色"}）` : ""}${ans.selfDmgPct ? `，自傷 ${ans.selfDmgPct}%` : ""}`);
   const selfDmg = () => { if (ans.selfDmgPct) alive().forEach((u) => { u.hp = Math.max(1, u.hp - maxHp(st, u) * ans.selfDmgPct / 100); }); };
   if (st.rules.selfDmgPanelBeforeAS) selfDmg();
   // 盤面特殊效果（特殊變換問題類型）：依題目顏色數取 c3／c2／c1，欄位 reduce／charge／chain／atk
-  const sp = st.team.panelSpecial;
+  const sp = !pn || onConv ? st.team.panelSpecial : null; // 有盤面狀態時，特殊效果只在轉換格上
   st.team.panelAtk = 0;
   if (sp) {
     const t = (colors >= 3 ? sp.c3 : colors >= 2 ? sp.c2 : sp.c1 || sp.c2) || {};
@@ -661,6 +686,7 @@ function answer(st, ans) {
     st.team.panelAtk = t.atk || 0;
     log(st, `　　盤面效果：${[t.heal && `回復 ${t.heal}%`, t.hpCost && `消耗 HP ${t.hpCost}%`, t.reduce && `減傷 ${t.reduce}%`, t.charge && `全員充能 +${t.charge}`, t.chain && `連鎖 +${t.chain}`, t.atk && `攻擊 +${t.atk}`].filter(Boolean).join("、")}`);
   } else if (ans.sp) st.warnings.push(`第${st.battle}戰 T${st.turn}：手順寫了 SP+${ans.sp}，但盤面沒有特殊效果`);
+  if (pn && onConv && pn.turns <= 0 && --pn.cells <= 0) { st.panel = null; st.team.panelSpecial = null; } else if (pn && onConv && pn.turns <= 0) pn.partial = pn.cells;
   st.answers++;
   st.chain += 1;
   checkL(st, "答題", st.rules.lAfterAS); // 進 L 在 AS 之前（用 AS2），神雷等 AS 結算完才打
@@ -668,7 +694,7 @@ function answer(st, ans) {
   const target = (ans.target && st.enemies.find((e) => e.pos === ans.target && !e.dead)) || st.enemies.find((e) => !e.dead);
   st.team.asReduce = 0;
 
-  const actors = st.party.filter((u) => !u.dead && !(u.sealed > 0) && (color === "ALL" || u.attrs.includes(color)));
+  const actors = st.party.filter((u) => !u.dead && !(u.sealed > 0) && (cols === "ALL" || u.attrs.some((a) => cols.includes(a))));
   const asOf = (u) => (u.inL && u.card.as2 ? u.card.as2 : u.card.as1);
   // 強化攻擊（含隊友）的 AS 先算，這一題全員的 AS 都吃得到
   st.team.asTeamBuff = [];
@@ -801,8 +827,8 @@ export function runTurn(st, t) {
   if (st.team.limitBreak > 0) st.team.limitBreak--;
   if (st.team.adversity > 0) st.team.adversity--;
   if (st.team.allyBlockTurns > 0) st.team.allyBlockTurns--;
-  if (st.team.reserve > 0) st.team.reserve--;
-  if (!(st.rules.panelSpecialKeptByReserve && st.team.reserve > 0)) st.team.panelSpecial = null;
+  if (st.panel) st.panel.turns = Math.max(0, st.panel.turns - 1);
+  else { const sp = st.team.panelSpecial; if (sp && (sp.left = (sp.left ?? sp.turns ?? 1) - 1) <= 0) st.team.panelSpecial = null; } // 沒有盤面狀態的特殊效果：照 turns 回合數
   for (const e of st.enemies) {
     for (const at of Object.keys(e.weakenTurns)) if (--e.weakenTurns[at] <= 0) { delete e.weaken[at]; delete e.weakenTurns[at]; }
     if (!e.dead && e.poison) {
@@ -882,7 +908,9 @@ export function applyStart(st, s) {
     if (v.inL != null) u.inL = v.inL;
     if (v.hp != null) u.hp = v.hp;
   }
-  Object.assign(st.team, s.team || {});
+  const { reserve, ...team } = s.team || {};
+  Object.assign(st.team, team);
+  if (reserve > 0) setPanel(st, "ALL", reserve, "保留盤面（開場狀態）", 2); // 實戰中途開始：還在保留的上面 2 格
   if (s.chain != null) st.chain = s.chain;
   if (s.answers != null) st.answers = s.answers;
   if (s.maxColors != null) st.maxColors = s.maxColors;
