@@ -454,6 +454,8 @@ function useSS(st, u, want) {
   const ready = (ss) => ss && u.charge >= ssCd(u, ss);
   let ss = want === 1 ? u.card.ss1 : want === 2 ? u.card.ss2 : ready(u.card.ss2) ? u.card.ss2 : u.card.ss1;
   if (u.sealed > 0) { st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 封印中，不能放 SS`); return; }
+  const lim = ss?.fx?.find((g) => g.type === "ssLimit"); // 「於一次任務中，僅限N次」：每位精靈各自計次
+  if (lim && ready(ss)) { u.ssUses ||= {}; if ((u.ssUses[ss.name] || 0) >= lim.max) { st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的 ${ss.name} 本任務已用滿 ${lim.max} 次`); log(st, `　✗ ${u.name} SS 次數用完`); return; } u.ssUses[ss.name] = (u.ssUses[ss.name] || 0) + 1; }
   if (!ready(ss)) { st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的 ${ss?.name || "SS"} 還沒好（充能 ${u.charge}/${ssCd(u, ss)}）`); log(st, `　✗ ${u.name} SS 還沒好`); return; }
   if (ss.parse && ss.parse.status !== "full") st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的 ${ss.name} 只有部分建模${ss.parse.rest ? "（沒算到：" + ss.parse.rest + "）" : ""}`);
   const wasLB = st.team.limitBreak > 0;
@@ -575,6 +577,8 @@ function ssEffect(st, u, f, ctx, meta) {
     case "dot": (st.team.dots ||= []).push({ attr: f.attr, raw: atkOf(st, u) * (f.pct + 100) / 100 * ssMult(st, u), turns: f.turns }); log(st, `　　殘滅：之後 ${f.turns} 回合每回合 ${f.attr} ${f.pct + 100}%`); break;
     case "timedDamage": { const e = st.ssTarget && !st.ssTarget.dead ? st.ssTarget : alive[0]; if (e) (st.team.timed ||= []).push({ e, attr: f.attr, raw: atkOf(st, u) * f.pct / 100 * ssMult(st, u), after: f.after }); log(st, `　　時限：${f.after} 回合後打 ${e?.pos} ${f.pct}%`); break; }
     case "selfDamagePct": u.hp = Math.max(0, u.hp - maxHp(st, u) * f.pct / 100); if (u.hp <= 0) { u.dead = true; log(st, `　★ ${u.name} 犧牲倒下`); } break;
+    case "selfSacrifice": u.hp = 0; u.dead = true; log(st, `　★ ${u.name} 犧牲倒下`); break;
+    case "ssLimit": break; // 次數限制在 useSS 開頭檢查
     case "selfDamageFlat": u.hp = Math.max(0, u.hp - f.value); if (u.hp <= 0) u.dead = true; break;
     case "teamDamagePct": if (!condOK(st, u, f.cond)) break; st.party.filter((x) => !x.dead).forEach((x) => { x.hp = Math.max(0, x.hp - maxHp(st, x) * f.pct / 100); if (x.hp <= 0) x.dead = true; }); break;
     case "hpDrain": st.team.drain = { pct: f.pct, flat: f.flat, ...(f.self ? { self: u } : {}), ...(f.who ? { units: drainUnits(st, u, f.who) } : {}), turns: Math.max(...(meta.ss.fx.filter((g) => g.turns).map((g) => g.turns)), 1) }; break;
@@ -813,6 +817,7 @@ function asEffect(st, u, f, ctx, target, mult) {
       st.party.filter((x) => !x.dead).forEach((x) => { x.hp = Math.max(1, x.hp - maxHp(st, x) * pct / 100); });
       break;
     }
+    case "asSelfCost": u.hp = Math.max(1, u.hp - maxHp(st, u) * f.pct / 100); break; // shortcut: 至少剩 1 HP（同 asTeamCost），要算 AS 自殺時再改
     case "asSelfCharge": addCharge(st, u, pick(f.value, ctx)); break;
     case "asPartyReduce": st.team.asReduce = Math.min(f.cap, pick(f.value, ctx) * Math.min(ctx.attrCount, f.stages)) + extraSum(st, u, f.extra, "eff", ctx.colors); break; // 隊長加成不受 cap 限制
     case "asAllyBlock": st.team.allyBlock = pick(f.value, ctx); st.team.allyBlockTurns = f.turns; st.team.allyBlockMode = "subtract"; break;

@@ -159,7 +159,7 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /每回合消耗(?:全體)?隊友MAXHP的?(\d+)%/, (m) => { fx.push({ type: "hpDrain", pct: n(m[1]) }); });
   take(c, /每回合消耗(?:自己|自身)?MAXHP的(\d+)%/, (m) => { fx.push({ type: "hpDrain", self: true, pct: n(m[1]) }); }); // 自己每回合扣血（持續回合取本技能的效果回合）
   take(c, /使用(?:全體)?隊友MAXHP的(\d+)%與每回合(\d+)%/, (m) => { fx.push({ type: "teamDamagePct", pct: n(m[1]) }, { type: "hpDrain", pct: n(m[2]) }); });
-  take(c, /(?:HP100%時)?(?:使用|消耗)(?:自己)?(?:的)?MAXHP的(\d+)%/, (m) => { fx.push({ type: "selfDamagePct", pct: n(m[1]) }); });
+  take(c, /(?:HP100%時)?(?:使用|消耗)(?:自己|自身)?(?:的)?MAXHP的(\d+)%/, (m) => { fx.push({ type: "selfDamagePct", pct: n(m[1]) }); });
   take(c, /(HP100%時)?(?:使用|消耗)全體隊友MAXHP的(\d+)%/, (m) => { fx.push({ type: "teamDamagePct", pct: n(m[2]), ...(m[1] ? { cond: { hpAbove: 100 } } : {}) }); });  take(c, /使用(\d+)點HP/, (m) => { fx.push({ type: "selfDamageFlat", value: n(m[1]) }); });
   take(c, /(?:全體隊友)?蓄力(\d+)回合後?，?/, (m) => { fx.push({ type: "chargeUp", turns: n(m[1]) }); });
 
@@ -208,7 +208,7 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /，?再依照給予敵方致命傷害的次數賦予全體隊友(?:（包含自己）)?技能充填效果（效果值：(\d+)）(?:（上限：(\d+)階段）)?/, (m) => { fx.push({ type: "chargePerKill", value: n(m[1]), max: m[2] ? n(m[2]) : 99 }); });
 
   // --- 我方 ---
-  take(c, /回復全體隊友全部HP/, () => { fx.push({ type: "heal", pct: 100 }); });
+  take(c, /回復(?:其他)?(?:全體)?隊友全部HP/, () => { fx.push({ type: "heal", pct: 100 }); });
   take(c, R("回復(?:(AT)屬性)?(?:全體)?隊友的?[^，。；（\\[]{0,4}HP（效果值：(\\d+)）"), (m) => { fx.push({ type: "heal", pct: n(m[2]), ...(m[1] ? { filter: { attrs: attrList(m[1]) } } : {}) }); });
   take(c, /並?回復HP（效果值：(\d+)）/, (m) => { fx.push({ type: "heal", pct: n(m[1]) }); });
   take(c, R("回復(?:(AT)屬性)?(?:全體)?隊友[^，。；\\[]{0,6}HP\\s*\\[(\\d+)%\\]"), (m) => { fx.push({ type: "heal", pct: n(m[2]), ...(m[1] ? { filter: { attrs: attrList(m[1]) } } : {}) }); });
@@ -250,7 +250,16 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /(?:使(?:敵方(?:全體|單體)的)?)?攻擊延遲(\d+)回合/, (m) => { fx.push({ type: "delay", turns: n(m[1]) }); });
   take(c, /延遲敵方(?:全體|單體)的攻擊回合（效果值：(\d+)）/, (m) => { fx.push({ type: "delay", turns: n(m[1]) }); });
   take(c, /解除敵方全體的([^，。；]+?)(?=，|。|；|$)/, (m) => { fx.push({ type: "dispel", what: m[1] }); });
-  take(c, /使用技能後(全體隊友)?陷入封印狀態(\d+)回合/, (m) => { fx.push({ type: "selfSeal", turns: n(m[2]), team: !!m[1] }); });
+  take(c, /使用技能後，?(全體隊友|僅自己)?陷入封印狀態(\d+)回合/, (m) => { fx.push({ type: "selfSeal", turns: n(m[2]), team: m[1] === "全體隊友" }); });
+  // 施放者代價／限制：犧牲自己（fx 最後才讓自己倒下，復活才不會把自己救回來）、發動中僅自己無法行動、任務中限用 N 次
+  let sacrifice = false;
+  take(c, /犧牲自己來?/, () => { sacrifice = true; });
+  take(c, /使其他(?:全體)?隊友(?:以(\d+)%HP狀態|完全)復活/, (m) => { fx.push({ type: "revive", pct: m[1] ? n(m[1]) : 100 }); });
+  if (sacrifice) fx.push({ type: "selfSacrifice" });
+  // shortcut: 無法行動的回合數取原文第一個「N回合」，多段不同回合的技能要精準時再改
+  take(c, /（發動中僅自己無法行動）/, () => { const t = text.match(/(\d+)回合/); if (!t) return false; fx.push({ type: "selfSeal", turns: n(t[1]) }); });
+  take(c, /，?於一次任務中，?僅限(\d+)次/, (m) => { fx.push({ type: "ssLimit", max: n(m[1]) }); });
+  take(c, /（※在?協力戰鬥及部[分份]任務(?:中)?無效）/, () => { c.note.push("協力戰鬥及部分任務無效（單人模擬不受影響）"); });
 
   // --- 句型變體（2026-11-30 第二批）---
   // 犧牲魔術：效果值＝精靈數×N
@@ -559,6 +568,7 @@ export function parseAS(info) {
   });
   // 累計承受傷害次數
   take(c, /，?消耗全體隊友MAXHP的(\d+)%，?/, (m) => { push({ type: "asTeamCost", pct: n(m[1]) }); });
+  take(c, /使用(?:自己)?MAXHP的(\d+)%/, (m) => { push({ type: "asSelfCost", pct: n(m[1]) }); });
   take(c, /依照累計承受傷害次數提升給予敵方(單體|全體)的傷害（效果值：(\d+)((?:[、，]\d+次以上：\d+)*)）/, (m) => {
     const tiers = [[0, n(m[2])], ...[...m[3].matchAll(/(\d+)次以上：(\d+)/g)].map((x) => [n(x[1]), n(x[2])])];
     push({ type: "asDamage", target: T(m[1]), eff: { byHitsTaken: tiers } });

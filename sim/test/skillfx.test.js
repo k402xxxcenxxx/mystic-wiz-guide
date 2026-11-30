@@ -710,3 +710,51 @@ test("引擎：發動左方相鄰精靈的答題技能＝多打一次左邊的 A
   const lone = team([copy]); runTurn(lone, { ss: [], answer: { color: "火" } }); // 左邊沒人：無效
   assert.equal(dealt(lone), 0);
 });
+
+// ---- r2：施放者代價與使用限制 ----
+test("SS：發動中僅自己無法行動／僅自己封印／犧牲自己復活／自身MAXHP消耗／任務次數／協力備註", () => {
+  let r = parseSS("賦予全體隊友減輕全屬性傷害的效果4回合（效果值：40）（發動中僅自己無法行動）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "teamReduce", value: 40, turns: 4 }, { type: "selfSeal", turns: 4 }]);
+  r = parseSS("無視技能反彈，給予敵方全體火屬性傷害（效果值：900）（使用技能後，僅自己陷入封印狀態1回合）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx.at(-1), { type: "selfSeal", turns: 1, team: false });
+  r = parseSS("犧牲自己使其他隊友以75%HP狀態復活");
+  assert.deepEqual([r.status, r.fx], ["full", [{ type: "revive", pct: 75 }, { type: "selfSacrifice" }]]);
+  r = parseSS("犧牲自己使其他全體隊友完全復活");
+  assert.deepEqual(r.fx, [{ type: "revive", pct: 100 }, { type: "selfSacrifice" }]);
+  r = parseSS("犧牲自己來回復其他隊友全部HP，並回復異常狀態，又再使水屬性隊友以50%HP狀態復活");
+  assert.deepEqual([r.status, r.fx], ["full", [{ type: "heal", pct: 100 }, { type: "revive", pct: 50, filter: { attrs: ["水"] } }, { type: "selfSacrifice" }]]);
+  r = parseSS("無視技能反彈，消耗自身MAXHP的50%，給予敵方單體火屬性傷害（效果值：4000）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0], { type: "selfDamagePct", pct: 50 });
+  r = parseSS("於一次任務中，僅限3次無視技能反彈給予敵方全體雷屬性傷害（效果值：精靈數×1850）（使用技能後全體隊友陷入封印狀態10回合）");
+  assert.equal(r.status, "full");
+  assert.ok(r.fx.some((f) => f.type === "ssLimit" && f.max === 3));
+  r = parseSS("賦予全體隊友持續回復的效果4回合（效果值：40）（※在協力戰鬥及部分任務中無效）");
+  assert.ok(r.note.some((x) => /協力戰鬥/.test(x)) && !/協力/.test(r.rest));
+});
+test("AS：使用自己MAXHP的N%（可帶連鎖條件）", () => {
+  const r = parseAS("3連鎖時可使用MAXHP的15%，連續攻擊敵方單體3次（效果值：200）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx.find((f) => f.type === "asSelfCost"), { type: "asSelfCost", pct: 15, cond: { chainAtLeast: 3 } });
+});
+test("引擎：犧牲自己復活他人、SS 任務限用 N 次、僅自己封印、AS 自身 MAXHP 消耗", () => {
+  const sac = parseSS("犧牲自己使其他隊友以75%HP狀態復活").fx;
+  const st = team([{ ss1: { name: "犧", cd: 1, fx: sac } }, { attr: ["水"] }]);
+  st.party[1].dead = true; st.party[1].hp = 0;
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.ok(st.party[0].dead && !st.party[1].dead);
+  assert.ok(Math.abs(st.party[1].hp - maxHp(st, st.party[1]) * 0.75) < 1);
+  const lim = team([{ ss1: { name: "限", cd: 1, fx: [{ type: "ssLimit", max: 1 }, { type: "damage", target: "single", attrs: ["火"], pct: 100, hits: 1 }] } }]);
+  runTurn(lim, { ss: [{ pos: 1 }], answer: null });
+  const d1 = dealt(lim); lim.party[0].charge = 9;
+  runTurn(lim, { ss: [{ pos: 1 }], answer: null });
+  assert.ok(d1 > 0 && dealt(lim) === d1, "第二次不能放");
+  const sl = team([{ ss1: { name: "封", cd: 1, fx: [{ type: "selfSeal", turns: 2, team: false }] } }, { attr: ["水"] }]);
+  runTurn(sl, { ss: [{ pos: 1 }], answer: null });
+  assert.ok(sl.party[0].sealed > 0 && !(sl.party[1].sealed > 0));
+  const ast = team([{ as1: { fx: [{ type: "asSelfCost", pct: 15 }, { type: "asDamage", target: "single", eff: 100 }] } }]);
+  runTurn(ast, { ss: [], answer: { color: "火" } });
+  assert.ok(Math.abs(ast.party[0].hp - maxHp(ast, ast.party[0]) * 0.85) < 1);
+});
