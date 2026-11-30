@@ -1418,3 +1418,80 @@ test("引擎：poisoned 條件與 byHealed 分段", () => {
   runTurn(a, { ss: [], answer: { color: "火" } }); runTurn(b, { ss: [], answer: { color: "火" } });
   assert.ok(dealt(b) > dealt(a) * 3);
 });
+
+// ---- s5：特效／多重／斬擊／時限／反動／大魔術(全體)／統一 ----
+test("s5 解析：特效大魔術 [A%,B%]＝效果值A−100、特效值B−A", () => {
+  const r = parseSS("給予敵方全體雷屬性傷害，並給予水屬性敵方特效傷害[300%,600%]", { type: "特效大魔術(全體)" });
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0], { type: "damage", target: "all", attrs: ["雷"], pct: 200, hits: 1, ignoreReflect: false, special: { attrs: ["水"], except: false, eff: 300 }, plus100: true });
+});
+test("s5 解析＋引擎：特效依連鎖數分段、擊殺才加連鎖（chainPerKill 上限階段）", () => {
+  const r = parseSS("無視技能反彈給予敵方全體闇屬性傷害（效果值：800），並依照連鎖數提升給予光屬性敵方的特效傷害（效果值：1000，15ch以上：2000），再依照給予敵方最後一擊的次數增加連鎖數（效果值：2）（上限：5階段）", { type: "特效大魔術(全體)" });
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].special.eff, { byChain: [[0, 1000], [15, 2000]] });
+  assert.deepEqual(r.fx[1], { type: "chainPerKill", value: 2, max: 5 });
+  const run = (chain) => { const s = team([{ attr: ["火"], ss1: { name: "x", cd: 1, fx: r.fx } }], [{ pos: "中", attr: "光", hp: 1e9 }]); s.chain = chain; runTurn(s, { ss: [{ pos: 1 }], answer: { color: "水" } }); return dealt(s); };
+  assert.ok(run(15) > run(0)); // 15 連鎖特效值較高
+});
+test("s5 解析：特效單體 若給予最後一擊再賦予增加連鎖數＝擊殺才加（不是無條件）", () => {
+  const r = parseSS("全體隊友蓄力2回合後，無視技能反彈給予敵方單體雷屬性傷害（效果值：1000），並提升給予水屬性敵方的特效傷害（效果值：8000），若給予敵方最後一擊，再賦予增加連鎖數的效果（效果值：20）", { type: "特效大魔術(單體)" });
+  assert.deepEqual(r.fx.map((f) => f.type), ["chargeUp", "damage", "chainPerKill"]);
+  assert.equal(r.fx[2].value, 20);
+});
+test("s5 解析：特效 單屬性／持有屬性越多＝perCount；HP 條件特效值", () => {
+  const a = parseSS("給予敵方全體火屬性傷害（效果值：400），並提升給予火屬性以外敵方的特效傷害（效果值：600），單屬性的精靈數越多則又再提升（效果值：200）（上限：5階段）", { type: "特效大魔術(全體)" });
+  assert.equal(a.status, "full"); assert.deepEqual(a.fx[0].perCount, [{ who: { anyPure: true }, eff: 200 }]);
+  const b = parseSS("無視技能反彈，給予敵方全體火屬性傷害（效果值：400），並提升給予雷屬性敵方的特效傷害（效果值：2600，HP50%以上時：4100）", { type: "特效大魔術(全體)" });
+  assert.equal(b.status, "full"); assert.deepEqual(b.fx[0].special.alt, { cond: { hpAbove: 50 }, eff: 4100 });
+});
+test("s5 解析：多重魔術 連續N次[共N%]／又再追加／無視技能反擊", () => {
+  const a = parseSS("給予敵方單體連續10次火屬性傷害[共180%]", { type: "多重魔術(單體)" });
+  assert.equal(a.status, "full"); assert.deepEqual(a.fx[0], { type: "damage", target: "single", attrs: ["火"], pct: 180, hits: 10, ignoreReflect: false });
+  const b = parseSS("無視技能反擊給予敵方單體連續5次水、光屬性傷害（效果值：270），並回復全體隊友的HP（效果值：50）", { type: "多重魔術(單體)" });
+  assert.equal(b.status, "full"); assert.equal(b.fx[0].ignoreReflect, true);
+  const c = parseSS("無視技能反彈給予敵方單體連續5次雷、水屬性傷害（效果值：500），15連鎖時又再追加5次傷害（效果值：800）", { type: "多重魔術(單體)" });
+  assert.equal(c.status, "full"); assert.deepEqual(c.fx[0].hits, { byChain: [[0, 5], [15, 10]] });
+});
+test("s5 解析＋引擎：斬擊大魔術 N連擊＋依連擊數增加連鎖數（chainPerHit）", () => {
+  const r = parseSS("無視技能反彈，發動火、雷屬性的4連擊（效果值：360），與自己鄰近的同屬性精靈越多時再提升連擊數（1名：2、2名：4），再依照連擊數增加連鎖數", { type: "斬擊大魔術" });
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].hitsByNeighbor, [2, 4]);
+  const s = team([{ attr: ["火"], ss1: { name: "x", cd: 1, fx: r.fx } }]);
+  runTurn(s, { ss: [{ pos: 1 }], answer: { color: "水" } });
+  assert.ok(s.chain >= 8); // 4 擊 × 2 屬性
+  const q = parseSS("給予敵方單體水屬性的5連擊（效果值：180），再依照連擊數增加連鎖數", { type: "斬擊大魔術" });
+  assert.equal(q.status, "full");
+});
+test("s5 解析＋引擎：時限大魔術 賦予對敵方單體「N回合後依照特殊技能的使用次數給予…」", () => {
+  const r = parseSS("無視技能反彈，賦予對敵方單體「2回合後依照特殊技能的使用次數給予火屬性傷害（效果值：3750，15次以上：7500）」的效果（上限設置數：5）", { type: "時限大魔術" });
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0], { type: "timedDamage", target: "single", after: 2, attr: "火", pct: { bySsUsed: [[0, 3750], [15, 7500]] } });
+  const w = parseSS("無視技能反彈，賦予對敵方全體「5回合後給予闇屬性傷害（效果值：8250）」的效果（上限設置數：5）", { type: "時限大魔術" });
+  assert.equal(w.fx[0].target, "all");
+  const s = team([{ attr: ["火"], ss1: { name: "x", cd: 1, fx: w.fx } }], [{ pos: "左", attr: "雷", hp: 1e9 }, { pos: "右", attr: "雷", hp: 1e9 }]);
+  runTurn(s, { ss: [{ pos: 1 }], answer: { color: "水" } });
+  assert.equal(s.team.timed.length, 2); // 全體：每隻各掛一個
+});
+test("s5 解析＋引擎：反動大魔術 傷害後封印；HP 以下效果值改變；剩餘HP條件回復", () => {
+  const a = parseSS("給予敵方全體雷屬性傷害，使用技能後陷入封印狀態1回合[400%]", { type: "反動大魔術(全體)" });
+  assert.equal(a.status, "full"); assert.equal(a.fx[0].pct, 400); assert.deepEqual(a.fx[1], { type: "selfSeal", turns: 1, team: false });
+  const b = parseSS("無視技能反彈給予敵方全體火屬性傷害（效果值：3000，HP50%以下時：10000），剩餘HP在50%以下時回復全體隊友的HP（效果值：50）（使用技能後，僅自己陷入封印狀態7回合）", { type: "反動大魔術(全體)" });
+  assert.equal(b.status, "full"); assert.deepEqual(b.fx[0].alt, { cond: { hpBelow: 50 }, pct: 10000 }); assert.deepEqual(b.fx[1].cond, { hpBelow: 50 });
+  const run = (hpPct) => { const s = team([{ attr: ["火"], ss1: { name: "x", cd: 1, fx: b.fx } }]); s.party[0].hp = maxHp(s, s.party[0]) * hpPct / 100; runTurn(s, { ss: [{ pos: 1 }], answer: { color: "水" } }); return dealt(s); };
+  assert.ok(run(40) > run(100) * 2);
+});
+test("s5 解析＋引擎：大魔術(全體) 依連鎖消耗數／使用次數／顏色總數分段、傷害＋回復括號", () => {
+  const r = parseSS("無視技能反彈，並依照連鎖消耗數給予敵方全體火、水屬性傷害（效果值：200，消耗7ch時：1800，消耗15ch時：2800）", { type: "大魔術(全體)" });
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].pct, { byChain: [[0, 200], [7, 1800], [15, 2800]] }); assert.equal(r.fx[0].consumeTiers, true);
+  const s = team([{ attr: ["火"], ss1: { name: "x", cd: 1, fx: r.fx } }]); s.chain = 9;
+  runTurn(s, { ss: [{ pos: 1 }], answer: { color: "水" } });
+  assert.ok(s.chain <= 9 - 7 + 1); // 消耗 7（之後答題 +1）
+  const u = parseSS("無視技能反彈，依照特殊技能使用次數給予敵方全體火、雷屬性傷害（效果值：180，15次以上：660，30次以上：1200）", { type: "大魔術(全體)" });
+  assert.equal(u.status, "full"); assert.deepEqual(u.fx[0].pct, { bySsUsed: [[0, 180], [15, 660], [30, 1200]] });
+  const c = parseSS("依照回答的問題類型顏色總數量給予敵方全體火屬性的傷害（效果值：250、15種顏色以上：2800、30種顏色色以上：4600）", { type: "大魔術(全體)" });
+  assert.deepEqual(c.fx[0].pct, { byColorsTotal: [[0, 250], [15, 2800], [30, 4600]] });
+  const h = parseSS("給予敵方全體火屬性傷害，並回復全體隊友的HP[120%,15%]", { type: "大魔術(全體)" });
+  assert.equal(h.status, "full"); assert.deepEqual(h.fx[1], { type: "heal", pct: 15 });
+});
+test("s5 解析：統一大魔術 無視技能反彈夾在全體與屬性之間也能解析", () => {
+  const r = parseSS("給予敵方全體無視技能反彈火、水屬性傷害，隊伍中精靈持有的火、水屬性越多則再加重傷害（上限值：900、900）", { type: "統一大魔術" });
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].extraByUnify, { caps: [900, 900] }); assert.equal(r.fx[0].ignoreReflect, true);
+});

@@ -47,6 +47,7 @@ const pick = (v, ctx) => {
   if (v.bySwaps) return tier(v.bySwaps, ctx.swaps ?? 0);
   if (v.byHealed) return tier(v.byHealed, ctx.healed ?? 0);
   if (v.byDmgTaken) return tier(v.byDmgTaken, ctx.dmgTaken ?? 0);
+  if (v.byColorsTotal) return tier(v.byColorsTotal, ctx.colorsTotal ?? 0);
   throw new Error("看不懂的數值 " + JSON.stringify(v));
 };
 function tier(table, x) { // table: [[門檻, 值], ...] 由小到大
@@ -468,7 +469,7 @@ function onLEnter(st, u, when, batch = false) {
 }
 
 // ---------- SS ----------
-function ctxOf(st, u) { return { attrCount: attrCount(st), crystals: u.crystals.filter((c) => c.active).length, chain: st.chain, ssUsed: st.ssUsedTotal || 0, hitsTaken: st.hitsTaken || 0, asHits: st.counters?.asHits || 0, swaps: st.counters?.swaps || 0, healed: st.counters?.healed || 0, dmgTaken: st.counters?.damageTaken || 0 }; }
+function ctxOf(st, u) { return { attrCount: attrCount(st), crystals: u.crystals.filter((c) => c.active).length, chain: st.chain, ssUsed: st.ssUsedTotal || 0, hitsTaken: st.hitsTaken || 0, asHits: st.counters?.asHits || 0, swaps: st.counters?.swaps || 0, healed: st.counters?.healed || 0, dmgTaken: st.counters?.damageTaken || 0, colorsTotal: st.counters?.colorsTotal || 0 }; }
 
 function useSS(st, u, want) {
   const ready = (ss) => ss && u.charge >= ssCd(u, ss);
@@ -492,6 +493,7 @@ function useSS(st, u, want) {
   if (boost) log(st, `　　秘技結晶：效果值 +${boost}`);
   const dead0 = st.enemies.filter((e) => e.dead).length;
   for (const f of ss.fx) ssEffect(st, u, boost && f.pct != null && typeof f.pct === "number" ? { ...f, pct: f.pct + boost } : f, ctx, { wasLB, totalBefore, ss });
+  for (const f of ss.fx) if (f.type === "chainPerKill") { const k = Math.min(f.max ?? 99, st.enemies.filter((e) => e.dead).length - dead0); if (k > 0) { st.chain += f.value * k; log(st, `　　擊殺 ${k} 隻 → 連鎖 +${f.value * k}`); } } // 擊殺才加連鎖
   for (const f of ss.fx) if (f.type === "chargePerKill") { // 逆襲大魔術：依這次的擊殺數給全體隊友充填
     const kills = Math.min(f.max, st.enemies.filter((e) => e.dead).length - dead0);
     if (kills > 0) { st.party.filter((x) => !x.dead).forEach((x) => addCharge(st, x, f.value * kills)); log(st, `　　擊殺 ${kills} 隻 → 全員充能 +${f.value * kills}`); }
@@ -513,6 +515,7 @@ function ssEffect(st, u, f, ctx, meta) {
   }
   if (f.extra && ["teamReduce", "allyBlock", "delay"].includes(f.type)) f = { ...f, turns: f.turns + extraSum(st, u, f.extra, "turns") };
   else if (f.extra && f.type === "chargeTeam") f = { ...f, value: f.value + extraSum(st, u, f.extra, "value") };
+  if (f.cond && f.type !== "teamDamagePct" && !condOK(st, u, f.cond)) return; // SS 效果自帶條件（剩餘 HP 等）
   const alive = targetsOf(st);
   const R = st.rules.rand;
   switch (f.type) {
@@ -557,6 +560,7 @@ function ssEffect(st, u, f, ctx, meta) {
       // 基本倍率：死中（少的 HP）／依結晶數／一般效果值；條件替代值（詛咒時、隊長時）；條件加成；融合／純屬性加重
       let pct = f.pct?.missingHp ? Math.max(1, Math.min(f.pct.missingHp, maxHp(st, u) - u.hp)) : pick(f.pct, ctx);
       if (f.alt && condOK(st, u, f.alt.cond)) pct = f.alt.pct;
+      if (f.consumeTiers) { const th = Math.max(0, ...f.pct.byChain.map((t) => t[0]).filter((t) => t > 0 && t <= st.chain)); st.chain -= th; } // 依連鎖消耗數：消耗達標的最高一階
       if (f.allyDecay) pct *= f.allyDecay.factor ** Math.min(u.allyAtkSS || 0, f.allyDecay.times); // 奇襲：隊友放過攻擊 SS 後遞減
       pct += extraSum(st, u, f.extra, "value");
       pct += perCountSum(st, f.perCount, u);                                                       // 「X 的精靈越多提升初期效果值」
@@ -574,6 +578,7 @@ function ssEffect(st, u, f, ctx, meta) {
       const leaveOne = f.leaveOneUnder && meta.totalBefore < f.leaveOneUnder;
       const attrs = (f.attrs || [f.attr]).map((a) => (a === "self" ? u.attrs[0] : a === "sub" ? u.attrs[1] : a)).filter(Boolean);
       let hits = pick(f.hits ?? 1, ctx) || 1;
+      if (f.hitsByNeighbor) hits += f.hitsByNeighbor[sameNeighbors(st, u) - 1] ?? 0; // 鄰近同屬性隊友 1／2 名多幾連擊（總倍率不變）
       if (f.hitsByK) { hits = Math.max(1, Math.min(f.hitsByK, u.k ?? meta.ss.cd)); pct *= hits; } // 詠唱多重：連擊數＝答對數，效果值是每一擊
       if (f.fastHits && st.rules.assumeFastAnswer) { pct *= (hits + f.fastHits) / hits; hits += f.fastHits; } // 回答快追加傷害：每擊權重同原本
       if (f.consumeEach) { // 每消耗 1 連鎖＝多 1 次攻擊，效果值線性推到上限
@@ -590,7 +595,7 @@ function ssEffect(st, u, f, ctx, meta) {
       for (const e of targets) {
         if (e.reflect && f.ignoreReflect === false && !reflectOK) { st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的 SS 會被 ${e.pos} 反彈（沒有無視技能反彈）`); continue; }
         // 特效：對符合屬性的敵人 +效果值，且倍率另加 100（維基實測）
-        const sp = f.special && (!f.special.fast || st.rules.assumeFastAnswer) && (f.special.except ? !f.special.attrs.includes(e.attr) : f.special.attrs.includes(e.attr)) ? f.special.eff : 0;
+        const sp = f.special && (!f.special.fast || st.rules.assumeFastAnswer) && (f.special.except ? !f.special.attrs.includes(e.attr) : f.special.attrs.includes(e.attr)) ? pick(f.special.alt && condOK(st, u, f.special.alt.cond) ? f.special.alt.eff : f.special.eff, ctx) : 0;
         const p = pct + sp + (f.plus100 ? 100 : 0);
         attrs.forEach((at, ai) => {
           // 統一大魔術：每個屬性依「持有該屬性的隊友數」各自取上限的比例
@@ -599,6 +604,7 @@ function ssEffect(st, u, f, ctx, meta) {
           for (let h = 0; h < nh; h++) tot.set(e, (tot.get(e) || 0) + hitEnemy(st, e, atkOf(st, u) * (p + pu) / 100 / hits * ssMult(st, u) * R, at, "ss", { leaveOne, phase: f.atTurnEnd ? "turnEnd" : undefined }));
         });
       }
+      if (f.chainPerHit) st.chain += hits * attrs.length; // 斬擊：每一擊加 1 連鎖
       if (f.chainPerKill) st.chain += f.chainPerKill * (st.enemies.filter((e) => e.dead).length - kills0);
       log(st, `　　${attrs.join("、")} ${fmt(pct)}%${hits > 1 ? `×${hits}連` : ""}：${[...tot].map(([e, d]) => e.pos + fmt(d)).join("、")}${leaveOne ? "（留 1 滴血）" : ""}`);
       break;
@@ -621,7 +627,11 @@ function ssEffect(st, u, f, ctx, meta) {
     case "enemyCurse": for (const e of alive) e.curse = { ...f }; log(st, `　　敵全體咒印：攻擊力 −${f.atkDown}%、回合結束 −${f.pct}%（下限 ${f.floor}%）× ${f.turns}`); break;
     case "enemyPoison": for (const e of f.target === "single" ? alive.slice(0, 1) : alive) { e.poison = f.value; e.poisonTurns = f.turns; } log(st, `　　敵人中毒 ${fmt(f.value)}／回合 × ${f.turns}`); break;
     case "dot": (st.team.dots ||= []).push({ attr: f.attr, raw: atkOf(st, u) * (f.pct + 100) / 100 * ssMult(st, u), turns: f.turns }); log(st, `　　殘滅：之後 ${f.turns} 回合每回合 ${f.attr} ${f.pct + 100}%`); break;
-    case "timedDamage": { const e = st.ssTarget && !st.ssTarget.dead ? st.ssTarget : alive[0]; if (e) (st.team.timed ||= []).push({ e, attr: f.attr, raw: atkOf(st, u) * f.pct / 100 * ssMult(st, u), after: f.after }); log(st, `　　時限：${f.after} 回合後打 ${e?.pos} ${f.pct}%`); break; }
+    case "timedDamage": { // target all＝每隻敵人各掛一個；威力可依 SS 使用次數分段、連鎖加成（放技能當下決定）
+      const pctT = pick(f.pct, ctx) + extraSum(st, u, f.extra, "value"), t1 = st.ssTarget && !st.ssTarget.dead ? st.ssTarget : alive[0];
+      for (const e of f.target === "all" ? alive : [t1].filter(Boolean)) (st.team.timed ||= []).push({ e, attr: f.attr, raw: atkOf(st, u) * pctT / 100 * ssMult(st, u), after: f.after });
+      log(st, `　　時限：${f.after} 回合後打 ${f.target === "all" ? "全體" : t1?.pos} ${pctT}%`); break;
+    }
     case "selfDamagePct": u.hp = Math.max(0, u.hp - maxHp(st, u) * f.pct / 100); if (u.hp <= 0) { u.dead = true; log(st, `　★ ${u.name} 犧牲倒下`); } break;
     case "selfSacrifice": u.hp = 0; u.dead = true; log(st, `　★ ${u.name} 犧牲倒下`); break;
     case "ssLimit": break; // 次數限制在 useSS 開頭檢查
