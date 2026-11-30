@@ -32,6 +32,9 @@ export function parsePotential(raw, { isL = false } = {}) {
     label.push(`SS「${skills.join("、")}」效果值 +${s[2]}`);
   }
   if ((m = desc.match(/(火|水|雷|光|闇)屬性問題類型較容易出現(?:（效果值：([\d０-９]+)）)?/))) { const v = m[2] ? Number(m[2].replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 65248))) : 1; fx.push({ type: "panelBias", attr: m[1], value: v }); label.push(`${m[1]}屬性題較易出現（${v}）`); }
+  // 爆擊：selfCrit＝自己答題攻擊的爆擊率（%，與盤面／強化相加）；lCrit＝進 L 時給自己 N 回合爆擊率。「極低機率」沒數字不套用
+  if ((m = desc.match(/^有(\d+)[%％]的機率發動爆擊/))) { fx.push({ type: "selfCrit", value: Number(m[1]) }); label.push(`自己爆擊率 +${m[1]}%`); }
+  if ((m = desc.match(/^傳奇型態時(?:僅自己)?(?:必定爆擊(\d+)回合|有(\d+)[%％]的機率發動爆擊(\d+)回合)/))) { const p = m[1] ? 100 : Number(m[2]), t = Number(m[1] || m[3]); fx.push({ type: "lCrit", p, turns: t }); label.push(`進 L 時爆擊率 ${p}%（${t} 回合）`); }
   if (/候補清單/.test(desc)) { fx.push({ type: "swapToHelper" }); label.push("換上幫手"); }
   if ((m = desc.match(/給予敵方全體(火|水|雷|光|闇)屬性固定傷害（效果值：(\d+)萬）/)) && /傳奇型態發動時/.test(desc)) {
     fx.push({ type: "onLEnter", fx: [{ type: "fixedDamage", value: Number(m[2]) * 1e4, attr: m[1], pierceIronwall: /貫穿鐵壁/.test(desc) }] });
@@ -71,7 +74,7 @@ export function parsePotential(raw, { isL = false } = {}) {
     label.push("免疫：" + desc.replace(/^.*使敵方技能的/, "").replace(/失效.*$/, ""));
   }
   // 有沒模擬的條件（種族、技能型態、機率、回合後…）→ 部分套用
-  const partial = /種族|型態，|技能型態|機率|回合後|若裝備|裝備此結晶之精靈若/.test(desc);
+  const partial = /種族|型態，|技能型態|機率|回合後|若裝備|裝備此結晶之精靈若/.test(desc.replace(/^(傳奇型態時(僅自己)?)?有\d+[%％]的機率發動爆擊/, ""));
   if (/種族的全體隊友/.test(desc)) return { text: raw, fx: [], applied: false, label: "未套用（種族條件）" };
   if (fx.length) return { text: raw, fx, applied: partial ? "partial" : true, label: label.join("；") + (partial ? "（條件部分未模擬）" : "") };
   if (NOOP.some((re) => re.test(text))) return { text: raw, fx: [], applied: true, label: "不影響模擬" };

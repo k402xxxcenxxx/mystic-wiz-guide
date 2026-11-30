@@ -230,6 +230,14 @@ export function parseSS(info, { type = "" } = {}) {
   // 任務累積回復量（不重置）→ 強化攻擊線性再提升；解答給予傷害（每題 +N，上限＝總值上限）
   take(c, /，?任務中的累積回復量越多則又再提升（上限值：(\d+)萬回復(\d+)）/, (m) => { const b = last(fx, "atkBuff"); if (!b) return false; (b.byCounter ||= []).push({ counter: "healed", cap: n(m[1]) * 1e4, max: n(m[2]) }); });
   take(c, /，?於任務中解答給予傷害時又再提升（效果值：(\d+)；上限值：(\d+)）/, (m) => { const b = last(fx, "atkBuff"); if (!b) return false; b.perHit = { value: n(m[1]), cap: n(m[2]) }; });
+  // 爆擊：掛在前面的強化上（crit＝爆擊機率 %，引擎答題攻擊吃期望值）。「極低／高機率」沒有數字，仍由 NOOP 吃掉；「N連鎖時爆擊率提升」等升級段留在 rest
+  take(c, /，?(?:並|且)?有(?:(\d+)[%％]的?機率|中等機率\((\d+)%\))發動爆擊/, (m) => { const b = last(fx, "atkBuff"); if (!b || b.crit != null) return false; b.crit = n(m[1] || m[2]); });
+  take(c, /，?(?:並|且)?必定發動爆擊/, () => { const b = last(fx, "atkBuff"); if (!b || b.crit != null) return false; b.crit = 100; });
+  // 「提升傷害和爆擊率，並於回合結束後消耗MAXHP」（效果值：傷害、爆擊率%、消耗%）；括號內的條件升級段留在 rest
+  take(c, /賦予提升(全體隊友|單一隊友|自己)的傷害和爆擊率，並(?:於回合結束後|賦予回合結束後)消耗MAXHP的效果(\d+)回合?（效果值：(\d+)、(\d+)%、(\d+)%）/, (m) => {
+    const who = { 全體隊友: undefined, 單一隊友: "one", 自己: "self" }[m[1]];
+    fx.push({ type: "hpDrain", pct: n(m[5]), ...(who === "self" ? { self: true } : who ? { who } : {}) }, { type: "atkBuff", value: n(m[3]), crit: n(m[4]), turns: n(m[2]), ...(who === "self" ? { self: true } : who ? { to: who } : {}) });
+  });
   take(c, /提升全體隊友(\d+)(攻擊力和HP|HP|攻擊力)（上限值：(\d+)）/, (m) => { fx.push({ type: "statUp", value: n(m[1]), cap: n(m[3]), only: m[2] === "HP" ? "hp" : m[2] === "攻擊力" ? "atk" : undefined }); });
   take(c, /(?:賦予全體隊友)?減輕全屬性傷害的效果(\d+)回合（效果值：(\d+)）/, (m) => { fx.push({ type: "teamReduce", value: n(m[2]), turns: n(m[1]) }); });
   take(c, R("減輕(\\d+)%(全|AT)屬性傷害(?:(\\d+)回合|\\s*\\[持續(\\d+)回合\\])?"), (m) => { fx.push({ type: "teamReduce", value: n(m[1]), turns: n(m[3] || m[4] || 1), ...(m[2] !== "全" ? { attrs: attrList(m[2]) } : {}) }); });
@@ -343,7 +351,8 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, R("(?:使(?:(AT)屬性)?(?:全體|(一位))?隊友)?縮短發動特殊技能回合數(\\d+)回合"), (m) => { fx.push({ type: "chargeTeam", value: n(m[3]), ...(m[1] ? { filter: { attrs: attrList(m[1]) } } : {}), ...(m[2] ? { one: true } : {}) }); });
   // 特殊技能使用次數+N：approx 成「下次放 SS 不扣充能」（見引擎 ssReuse）
   take(c, /賦予(全體隊友|隊友|一名隊友|鄰近隊友|自己)特殊技能使用次數\+(\d+)的效果(\d+)回合（特殊技能使用次數增加的效果不會重複）/, (m) => { fx.push({ type: "ssReuse", uses: n(m[2]), turns: n(m[3]), to: { 一名隊友: "one", 鄰近隊友: "neighbors", 自己: "self" }[m[1]] || "all" }); });
-  take(c, /攻擊方向毫無章法，但必定會發動爆擊\d+回合/, () => { c.note.push("必定爆擊、攻擊方向隨機（未模擬）"); });
+  // shortcut: 對象假設全體隊友（維基沒寫；消耗 MAXHP 的句子也是全體）；攻擊方向隨機不模擬，要模擬再改
+  take(c, /攻擊方向毫無章法，但必定會發動爆擊(\d+)回合/, (m) => { fx.push({ type: "atkBuff", value: 0, crit: 100, turns: n(m[1]) }); c.note.push("攻擊方向隨機（未模擬）"); });
   take(c, /延長\d+秒EXCELLENT回答時間\d+回合(?:（上限值：\d+秒）)?/, () => {});
   take(c, /，?於一次任務中，僅限一次/, () => { c.note.push("一次任務限一次"); });
 

@@ -358,7 +358,7 @@ test("解析：每回合消耗鄰近／一名隊友 MAXHP 換攻擊、全體固�
   r = parseSS("每回合消耗單一隊友MAXHP的15%，提升單一隊友的攻擊力1回合（效果值：1500），並有20%的機率發動爆擊");
   assert.deepEqual(r.fx.map((f) => f.who || f.to), ["one", "one"]);
   r = parseSS("在4回合之內，每回合消耗自己與鄰近隊友MAXHP的10%，賦予自己與鄰近隊友提升傷害的效果（效果值：1200），並有10%機率發動爆擊");
-  assert.deepEqual(r.fx[1], { type: "atkBuff", to: "selfNeighbors", value: 1200, turns: 4 });
+  assert.deepEqual(r.fx[1], { type: "atkBuff", to: "selfNeighbors", value: 1200, turns: 4, crit: 10 });
   r = parseSS("全體隊友每回合HP減少500，隊伍中精靈越多，賦予提升AS攻擊倍率的效果3回合（上限值：1.5倍），剩餘HP在20%以下時上限值提升至3倍");
   assert.deepEqual(r.fx, [{ type: "hpDrain", flat: 500 }, { type: "asMult", who: null, max: 1.5, turns: 3, alt: { cond: { hpBelow: 20 }, max: 3 } }]);
 });
@@ -549,7 +549,7 @@ test("解析：q4 鐵壁‧極／自己行動反擊／使一位隊友充填／�
   r = parseSS("蓄力3回合後，賦予全體隊友特殊技能使用次數+1的效果3回合（特殊技能使用次數增加的效果不會重複）");
   assert.deepEqual(r.fx, [{ type: "chargeUp", turns: 3 }, { type: "ssReuse", uses: 1, turns: 3, to: "all" }]);
   assert.equal(parseSS("賦予鄰近隊友特殊技能使用次數+1的效果3回合（特殊技能使用次數增加的效果不會重複）").fx[0].to, "neighbors");
-  r = parseSS("攻擊方向毫無章法，但必定會發動爆擊5回合"); assert.equal(r.fx.length, 0); assert.equal(r.status, "full");
+  r = parseSS("攻擊方向毫無章法，但必定會發動爆擊5回合"); assert.deepEqual(r.fx, [{ type: "atkBuff", value: 0, crit: 100, turns: 5 }]); assert.equal(r.status, "full");
 });
 
 test("引擎：鐵壁‧極讓敵方攻擊 0 傷害；使一位隊友只充右邊；使用次數+1 讓下一次 SS 不扣充能", () => {
@@ -757,4 +757,27 @@ test("引擎：犧牲自己復活他人、SS 任務限用 N 次、僅自己封�
   const ast = team([{ as1: { fx: [{ type: "asSelfCost", pct: 15 }, { type: "asDamage", target: "single", eff: 100 }] } }]);
   runTurn(ast, { ss: [], answer: { color: "火" } });
   assert.ok(Math.abs(ast.party[0].hp - maxHp(ast, ast.party[0]) * 0.85) < 1);
+});
+// ---- r7：爆擊 ----
+test("解析：強化附帶爆擊率（N%／必定／傷害和爆擊率）", () => {
+  let r = parseSS("每回合消耗隊友MAXHP的20%，提升隊友的攻擊力5回合（效果值：1200），並有50%機率發動爆擊");
+  assert.equal(r.fx.find((f) => f.type === "atkBuff").crit, 50);
+  r = parseSS("每回合消耗鄰近精靈MAXHP的10%，提升鄰近精靈的攻擊力5回合（效果值：500），並有中等機率(10%)發動爆擊");
+  assert.equal(r.fx.find((f) => f.type === "atkBuff").crit, 10);
+  r = parseSS("回復全體隊友全部HP，每回合消耗隊友MAXHP的30%，提升隊友的攻擊力3回合（效果值：300），並必定發動爆擊");
+  assert.equal(r.fx.find((f) => f.type === "atkBuff").crit, 100);
+  r = parseSS("賦予提升全體隊友的傷害和爆擊率，並於回合結束後消耗MAXHP的效果20回合（效果值：350、5%、5%）");
+  assert.deepEqual(r.fx, [{ type: "hpDrain", pct: 5 }, { type: "atkBuff", value: 350, crit: 5, turns: 20 }]); assert.equal(r.status, "full");
+  r = parseSS("賦予提升單一隊友的傷害和爆擊率，並於回合結束後消耗MAXHP的效果3回合（效果值：900、5%、15%）");
+  assert.deepEqual(r.fx.map((f) => f.who || f.to), ["one", "one"]);
+  assert.equal(parseSS("提升隊友的攻擊力5回合（效果值：400），並有極低機率發動爆擊").fx[0].crit, undefined);
+});
+test("引擎：爆擊率＝盤面（複色20／全色40）＋強化，期望值 ×(1＋p×0.5)，上限 100%", () => {
+  const run = (text, ans) => { const st = team([{ ...asOnly, ss1: { name: "x", cd: 1, fx: text ? parseSS(text).fx : [] } }]); runTurn(st, { ss: text ? [{ pos: 1 }] : [], answer: ans }); return dealt(st); };
+  const one = run("", { color: "火" });
+  assert.ok(Math.abs(run("", { color: "火", colors: 2 }) / one - 1.1) < 1e-9);
+  assert.ok(Math.abs(run("", { color: "ALL" }) / one - 1.2) < 1e-9);
+  const b0 = run("提升隊友的攻擊力5回合（效果值：1200）", { color: "火" });
+  assert.ok(Math.abs(run("提升隊友的攻擊力5回合（效果值：1200），並有20%機率發動爆擊", { color: "火" }) / b0 - 1.1) < 1e-9);
+  assert.ok(Math.abs(run("提升隊友的攻擊力5回合（效果值：1200），並有80%機率發動爆擊", { color: "ALL" }) / b0 - 1.5) < 1e-9); // 80+40 → 上限 100%
 });
