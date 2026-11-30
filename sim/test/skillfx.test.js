@@ -841,3 +841,59 @@ test("AS：依照累計承受傷害次數（上限值）線性提升、N次以�
   runTurn(st, { ss: [], answer: { color: "火" } });
   assert.equal(st.chain, ch0 + 1 + 6); // 答題 +1，再 +6
 });
+
+// ---- r5：回復範圍寫法／以外／敵人／種族 ----
+test("AS：回復範圍寫法 [基本,條件總量]（HP／連鎖／隊長／顏色／種族）", () => {
+  let r = parseAS("回復雷屬性隊友的HP，剩餘HP在20%以下時回復更多[11%,36%]");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "asHeal", pct: 11, filter: { attrs: ["雷"] }, extra: [{ cond: { hpBelow: 20 }, eff: 25 }] }]);
+  assert.deepEqual(parseAS("回復火屬性隊友的HP，7連鎖時回復更多[8%,13%]").fx[0].extra, [{ cond: { chainAtLeast: 7 }, eff: 5 }]);
+  assert.deepEqual(parseAS("回復雷屬性隊友超大量HP，若為隊長時回復更多[11%,13%]").fx[0].extra, [{ cond: { leader: true }, eff: 2 }]);
+  assert.deepEqual(parseAS("回復水屬性隊友的HP，問題類型的顏色增加時回復更多[11%,15%,17%]").fx[0].extra, [{ cond: { colorsAtLeast: 2 }, eff: 4 }, { cond: { colorsAtLeast: 3 }, eff: 2 }]);
+  r = parseAS("回復全體隊友的HP，若為妖精或天使時回復更多[11%,17%]");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "asHeal", pct: 11, raceBonus: { races: ["妖精", "天使"], eff: 6 } }]);
+});
+test("引擎：回復的種族加成逐人比對（被回復者是妖精才多回）", () => {
+  const heal = { as1: { fx: parseAS("回復全體隊友的HP，若為妖精時回復更多[10%,30%]").fx } };
+  const st = team([{ ...heal, race: "戰士" }, { race: "妖精" }]);
+  st.party.forEach((u) => { u.hp = 1; });
+  runTurn(st, { ss: [], answer: { color: "火" } });
+  const [a, b] = st.party;
+  assert.ok(Math.abs((b.hp - a.hp) - 0.2 * maxHp(st, a)) < 1);
+});
+test("SS：複屬性為雷屬性時回復更多（效果值）→ heal.subBonus", () => {
+  const r = parseSS("回復水屬性隊友的HP（效果值：40），複屬性為雷屬性時回復更多（效果值：40）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "heal", pct: 40, filter: { attrs: ["水"] }, subBonus: { attr: "雷", except: false, value: 40 } }]);
+});
+test("AS：「以外」屬性特效（以外的敵方單體／以外敵方的）與依 SS 使用次數分段", () => {
+  const want = (eff) => [{ type: "asDamage", target: "single", eff, onlyAttr: { attrs: ["雷"], except: true } }];
+  assert.deepEqual(parseAS("給予雷屬性以外的敵方單體特效傷害（效果值：375）").fx, want(375));
+  assert.deepEqual(parseAS("提升給予雷屬性以外敵方的特效傷害（效果值：375）").fx, want(375));
+  const r = parseAS("依照特殊技能的使用次數提升給予光屬性以外敵方的特效傷害（效果值：700，10次以上：1150，20次以上：2150）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "asDamage", target: "single", eff: { bySsUsed: [[0, 700], [10, 1150], [20, 2150]] }, onlyAttr: { attrs: ["光"], except: true } }]);
+});
+test("AS：提升給予水、闇屬性敵方的特效傷害／給予雷屬性敵方單體大量傷害", () => {
+  const r = parseAS("依照連鎖數連續攻擊敵方單體4次（效果值：100，20ch以上：1500）。提升給予水、闇屬性敵方的特效傷害（效果值：900）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].special, { attrs: ["水", "闇"], eff: 900 });
+  assert.deepEqual(parseAS("5連鎖時可給予雷屬性敵方單體大量傷害（效果值：450）").fx, [{ type: "asDamage", target: "single", eff: 450, onlyAttr: { attrs: ["雷"] }, cond: { chainAtLeast: 5 } }]);
+});
+test("AS：提升給予敵人的傷害＝加到前一個攻擊的條件加成；敵方若為天使或魔族＝多種族特效", () => {
+  const r = parseAS("依照連鎖數提升給予敵方單體的傷害（效果值：100，10ch以上：720）。剩餘HP在50%以上時提升給予敵人的傷害（效果值：720）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].extra, [{ cond: { hpAbove: 50 }, eff: 720 }]);
+  const q = parseAS("4連鎖時可提升給予敵方的傷害（效果值：300），敵方若為天使或魔族時又再提升（效果值：350）");
+  assert.equal(q.status, "full");
+  assert.deepEqual(q.fx[0].raceSpecial, { races: ["天使", "魔族"], eff: 350 });
+  const mk = (race) => { const st = team([{ as1: { fx: parseAS("提升給予敵方單體的傷害（效果值：100），敵方若為天使或魔族時又再提升（效果值：400）").fx } }], [{ pos: "中", attr: "雷", hp: 1e9, race }]); runTurn(st, { ss: [], answer: { color: "火" } }); return dealt(st); };
+  assert.ok(mk("魔族") > mk("龍族") * 1.5);
+});
+test("AS：提升戰士隊友的攻擊力→ asTeamBuff.filter.race，引擎只加給該種族", () => {
+  const r = parseAS("提升戰士隊友的攻擊力（效果值：100）");
+  assert.deepEqual(r.fx, [{ type: "asTeamBuff", value: 100, filter: { race: "戰士" } }]);
+  const mk = (race) => { const st = team([{ as1: { fx: r.fx } }, { ...asOnly, race }]); runTurn(st, { ss: [], answer: { color: "火" } }); return dealt(st); };
+  assert.ok(Math.abs(mk("戰士") / mk("術士") - 1.5) < 1e-9); // (100+100+100)% ÷ (100+100)%
+});

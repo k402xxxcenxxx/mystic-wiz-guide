@@ -756,7 +756,7 @@ function asBuffFor(st, u) {
   for (const b of [...(st.team.buffs || []), ...(st.team.asTeamBuff || [])]) {
     if (b.owner && b.owner !== u) continue;
     if (b.units && !b.units.includes(u)) continue;
-    if (!attrMatch(b.filter, u) || (b.filter?.attr && !u.attrs.includes(b.filter.attr)) || !whoMatch(u, b.who)) continue;
+    if (!attrMatch(b.filter, u) || (b.filter?.attr && !u.attrs.includes(b.filter.attr)) || (b.filter?.race && u.card.race !== b.filter.race) || !whoMatch(u, b.who)) continue;
     v += b.value + perCountSum(st, b.perCount, u);
     for (const bc of b.byCounter || []) v += bc.max * Math.min(1, counterVal(st, bc) / bc.cap); // 任務累計（回復量）
     if (b.subBonus && subBonusOK(u, b.subBonus)) v += b.subBonus.value;
@@ -798,7 +798,7 @@ function asEffect(st, u, f, ctx, target, mult) {
   switch (f.type) {
     case "asHeal": {
       const pct = (pick(f.pct, ctx) + extraSum(st, u, f.extra, "eff", ctx.colors) + perCountSum(st, f.perCount, u)) * advFor(st, u).heal;
-      st.party.filter((x) => !x.dead && matches(st, f.filter, x) && attrMatch(f.filter, x)).forEach((x) => healUnit(st, x, maxHp(st, x) * (pct + (f.subBonus && subBonusOK(x, f.subBonus) ? f.subBonus.value * advFor(st, u).heal : 0)) / 100));
+      st.party.filter((x) => !x.dead && matches(st, f.filter, x) && attrMatch(f.filter, x)).forEach((x) => healUnit(st, x, maxHp(st, x) * (pct + (f.subBonus && subBonusOK(x, f.subBonus) ? f.subBonus.value * advFor(st, u).heal : 0) + (f.raceBonus?.races.includes(x.card.race) ? f.raceBonus.eff * advFor(st, u).heal : 0)) / 100));
       log(st, `　　${u.name} 回復 ${pct.toFixed(1)}%`);
       break;
     }
@@ -817,7 +817,7 @@ function asEffect(st, u, f, ctx, target, mult) {
       const split = f.target === "spread" ? Math.max(1, targets.length) : 1;
       let tot = 0;
       for (const e of targets) {
-        const sp = (f.special && f.special.attrs.includes(e.attr) ? f.special.eff : 0) + (f.raceSpecial && f.raceSpecial.races.includes(e.race) ? f.raceSpecial.eff : 0);
+        const sp = (f.special && f.special.attrs.includes(e.attr) && condOK(st, u, f.special.cond, ctx.colors) ? f.special.eff : 0) + (f.raceSpecial && f.raceSpecial.races.includes(e.race) ? f.raceSpecial.eff : 0);
         const cp = critOf(st, u, ctx.colors);
         const raw = (1 + cp / 100 * (st.rules.critMult - 1)) * atkOf(st, u) * (100 + eff + sp) / 100 * (1 + (st.chain + (st.team.chainTemp || 0)) / 100) * advFor(st, u).dealt * u.dmgMult * selfMult * mult / split;
         // AS 連擊：每一下都是完整效果值（沿用 5-1 校驗過的算法）；SS 多重魔術才是平分
