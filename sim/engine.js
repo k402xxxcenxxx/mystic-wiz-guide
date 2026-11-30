@@ -100,7 +100,7 @@ function makeUnit(card, spec, db, slot) {
 
 export function buildParty(run, db, rules = DEFAULT_RULES) {
   const roster = run.team.map((t, i) => makeUnit(db.cards[t.card], t, db, i));
-  const helper = run.helper ? makeUnit(db.cards[run.helper.card], { mana: 400, ...run.helper }, db, -1) : null;
+  const helper = run.helper ? makeUnit(db.cards[run.helper.card], run.helper, db, -1) : null;
   const party = [...roster];
   const benched = [];
   // 幫手在候補：帶蛋糕結晶的精靈在手順裡「NP換幫手」才換上場（swapToHelper）

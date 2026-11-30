@@ -102,10 +102,12 @@ export function createTeamBuilder({ db, root, statusEl, onChange }) {
         <button class="pic" data-act="card" title="換卡／看技能">${c ? (c.img ? `<img referrerpolicy="no-referrer" src="${esc(im(c.img))}" alt="">` : `<span>${esc(c.short || c.name)}</span>`) : `<span class="muted">＋ 選卡</span>`}</button>
         ${c ? `<div class="cname" title="${esc(c.name)}">${(c.attr || []).map((a) => `<i style="background:${ATTR_COLOR[a] || "#888"}"></i>`).join("")}${esc(c.short || c.name)}</div>
         <div class="hpatk">${st ? `HP ${st.hp}<br>攻 ${st.atk}` : ""}</div>
+        <label class="mana">瑪娜<input data-mana type="number" min="0" max="400" step="10" value="${s.spec.mana ?? 200}"></label>
         <button class="potrow" data-act="pots" title="潛能">${c.potentials.map((p, i) => p.icon ? `<img referrerpolicy="no-referrer" src="${esc(im(p.icon))}" class="${i < n ? "" : "off"}">` : `<b class="${i < n ? "" : "off"}">${i + 1}</b>`).join("")}<span>${n === 10 ? "滿潛" : n + "潛"}</span></button>
         <div class="crrow">${[0, 1, 2].map((i) => { const name = (s.spec.crystals || [])[i]; const cr = name && db.crystals[name]; return `<button data-act="crystal" data-i="${i}" title="${esc(name || "潛在結晶")}">${cr?.icon ? `<img referrerpolicy="no-referrer" src="${esc(im(cr.icon))}">` : name ? `<span>${esc(name.slice(0, 4))}</span>` : "＋"}</button>`; }).join("")}</div>` : ""}
       </div>`;
     }).join("");
+    tiles.querySelectorAll("[data-mana]").forEach((el) => { el.onchange = () => { slots[Number(el.closest(".tile").dataset.s)].spec.mana = Math.max(0, Math.min(400, Number(el.value) || 0)); changed(); }; });
     tiles.querySelectorAll("[data-act]").forEach((b) => {
       const s = slots[Number(b.closest(".tile").dataset.s)];
       b.onclick = () => ({ card: cardModal, pots: potModal, crystal: crystalModal })[b.dataset.act](s, Number(b.dataset.i));
@@ -184,7 +186,7 @@ export function createTeamBuilder({ db, root, statusEl, onChange }) {
     const bindPick = (b) => { b.onclick = async () => {
       b.textContent = "讀取中…";
       try { await ensureCard(Number(b.dataset.id)); } catch (e) { statusEl.textContent = `卡片讀取失敗：${e.message}`; return; }
-      s.spec = { card: Number(b.dataset.id), pots: 10, crystals: [], ...(s.isHelper ? { mana: 400 } : {}) };
+      s.spec = { card: Number(b.dataset.id), pots: 10, crystals: [], mana: 200 }; // 瑪娜最多 +400，預設 +200
       close(); changed();
     }; };
     body.querySelectorAll(".pick").forEach(bindPick);
@@ -196,7 +198,7 @@ export function createTeamBuilder({ db, root, statusEl, onChange }) {
   function read() {
     const toSpec = (s) => {
       if (!s || !s.spec.card) return null;
-      return { card: s.spec.card, pots: potCount(s), ...(s.spec.potsOn ? { potsOn: s.spec.potsOn } : {}), crystals: (s.spec.crystals || []).filter((c) => db.crystals[c]), ...(s.spec.mana ? { mana: s.spec.mana } : {}) };
+      return { card: s.spec.card, pots: potCount(s), ...(s.spec.potsOn ? { potsOn: s.spec.potsOn } : {}), crystals: (s.spec.crystals || []).filter((c) => db.crystals[c]), ...(s.spec.mana != null ? { mana: s.spec.mana } : {}) };
     };
     return { team: slots.filter((s) => !s.isHelper).map(toSpec).filter(Boolean), helper: toSpec(slots.find((s) => s.isHelper)) };
   }
