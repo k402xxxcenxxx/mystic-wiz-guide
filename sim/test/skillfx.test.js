@@ -226,6 +226,40 @@ test("捕食大魔術：消耗隊友全部充能 → damage.drainCharge，引擎
   const [d0] = hit(0), [d1, left] = hit(20);
   assert.equal(left, 0);
   assert.ok(Math.abs(d1 / d0 - 46) < 0.01); // (100 + 9000×20/40) ÷ 100
+
+test("解析：變換問題類型的盤面效果（回復／減傷／連鎖／攻擊／消耗 HP／依顏色數）", () => {
+  const P = (t) => parseSS(t);
+  let p = P("依照問題類型顏色數量賦予問題類型增加連鎖數及技能充填的效果（1種顏色效果值：2、1）（2種顏色效果值：3、1）（3種顏色效果值：5、2）");
+  assert.equal(p.status, "full");
+  assert.deepEqual(p.fx, [{ type: "panelSpecial", c1: { chain: 2, charge: 1 }, c2: { chain: 3, charge: 1 }, c3: { chain: 5, charge: 2 } }]);
+  p = P("將問題類型化為水、光屬性，並賦予回復HP的效果（效果值：40）");
+  assert.equal(p.status, "full");
+  assert.deepEqual(p.fx[0].c1, { heal: 40 });
+  assert.deepEqual(P("將問題類型化為火、水、雷屬性，並賦予減輕25%傷害和回復HP的效果（效果值：40）").fx[0].c1, { reduce: 25, heal: 40 });
+  assert.deepEqual(P("將問題類型化為火、水、雷屬性，並賦予減輕全屬性傷害和回復的效果（效果值：25、40）").fx[0].c1, { reduce: 25, heal: 40 });
+  assert.deepEqual(P("將問題類型化為火、闇屬性，並賦予連鎖數加2和提升攻擊力的效果（效果值：80）").fx[0].c1, { chain: 2, atk: 80 });
+  p = P("將問題類型化為火、水、雷屬性，並賦予減輕全屬性傷害、技能充填及消耗HP的效果（效果值：35、1、15）");
+  assert.equal(p.status, "full");
+  assert.deepEqual(p.fx[0].c1, { reduce: 35, charge: 1, hpCost: 15 });
+  p = P("賦予問題類型提升攻擊力的效果（效果值：30），問題類型擁有3種顏色以上時又再提升（效果值：270）");
+  assert.equal(p.status, "full");
+  assert.deepEqual([p.fx[0].c2, p.fx[0].c3], [{ atk: 30 }, { atk: 300 }]);
+  p = P("賦予問題類型增加連鎖數與技能充填的效果（效果值：1、1），問題類型的顏色越多時則又再提升（上限值：3、2）");
+  assert.equal(p.status, "full");
+  assert.deepEqual(p.fx[0].c3, { chain: 3, charge: 2 });
+  assert.deepEqual(P("賦予問題類型連鎖數加2的效果").fx[0].c1, { chain: 2 });
+  assert.equal(P("隨機賦予問題類型減輕傷害、技能充填、連鎖及提升攻擊力其中之一的效果（效果值：25、1、2、50）").status, "none"); // 隨機四選一：未模擬
+});
+
+test("引擎：盤面效果 heal／hpCost", () => {
+  const st = team([{ ss1: { name: "盤", cd: 1, fx: parseSS("將問題類型化為火、水屬性，並賦予減輕全屬性傷害、技能充填及消耗HP的效果（效果值：35、1、15）").fx } }]);
+  st.party[0].hp = maxHp(st, st.party[0]) * 0.5;
+  runTurn(st, { ss: [{ pos: 1 }], answer: { color: "火" } });
+  assert.ok(st.party[0].hp <= maxHp(st, st.party[0]) * 0.35 + 1e-6); // 消耗 15% MAXHP（敵方反擊可能再扣）
+  const h = team([{ ss1: { name: "盤", cd: 1, fx: parseSS("將問題類型化為火屬性，並賦予回復HP的效果（效果值：40）").fx } }]);
+  h.party[0].hp = maxHp(h, h.party[0]) * 0.5;
+  runTurn(h, { ss: [{ pos: 1 }], answer: { color: "火" } });
+  assert.ok(Math.abs(h.party[0].hp - maxHp(h, h.party[0]) * 0.9) < 1e-6);
 });
 
 test("SS：消耗問題類型依屬性種類數放大傷害（解析＋引擎）", () => {
