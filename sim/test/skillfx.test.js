@@ -226,6 +226,7 @@ test("捕食大魔術：消耗隊友全部充能 → damage.drainCharge，引擎
   const [d0] = hit(0), [d1, left] = hit(20);
   assert.equal(left, 0);
   assert.ok(Math.abs(d1 / d0 - 46) < 0.01); // (100 + 9000×20/40) ÷ 100
+});
 
 test("解析：變換問題類型的盤面效果（回復／減傷／連鎖／攻擊／消耗 HP／依顏色數）", () => {
   const P = (t) => parseSS(t);
