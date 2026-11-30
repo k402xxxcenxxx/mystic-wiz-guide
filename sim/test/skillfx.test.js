@@ -249,7 +249,7 @@ test("解析：變換問題類型的盤面效果（回復／減傷／連鎖／�
   assert.equal(p.status, "full");
   assert.deepEqual(p.fx[0].c3, { chain: 3, charge: 2 });
   assert.deepEqual(P("賦予問題類型連鎖數加2的效果").fx[0].c1, { chain: 2 });
-  assert.equal(P("隨機賦予問題類型減輕傷害、技能充填、連鎖及提升攻擊力其中之一的效果（效果值：25、1、2、50）").status, "none"); // 隨機四選一：未模擬
+  assert.equal(P("隨機賦予問題類型減輕傷害、技能充填、連鎖及提升攻擊力其中之一的效果（效果值：25、1、2、50）").status, "full"); // 隨機四選一：期望值（各 ÷4），見 r8 測試
 });
 
 test("引擎：盤面效果 heal／hpCost", () => {
@@ -1066,3 +1066,150 @@ test("解析：消耗N連鎖時無視技能反彈再加重傷害", () => {
   assert.equal(r.fx[0].ignoreReflectAt, 5);
   assert.deepEqual(r.fx[0].extra, [{ cond: { consumeChain: 5 }, value: 2500 }]);
 });
+
+// ---------- r8：詠唱多重／回答時間／反轉屬性／連結問題 等 ----------
+{
+  const R8 = (t) => parseSS(t);
+  const fxOf = (t) => R8(t).fx;
+  const ss1of = (t, cd = 1) => ({ ss1: { name: "x", cd, fx: fxOf(t) } });
+
+  test("r8 解析：詠唱多重大魔術——連擊數＝答對數、屬性輪流", () => {
+    const r = R8("無視技能反彈，依照回答正確的回答數輪流給予敵方單體連續的雷、光屬性傷害（效果值：180）（上限：15階段）");
+    assert.equal(r.status, "full");
+    assert.deepEqual(r.fx, [{ type: "damage", target: "single", attrs: ["雷", "光"], pct: 180, hitsByK: 15, alternate: true, ignoreReflect: true }]);
+  });
+  test("r8 引擎：詠唱多重——每擊 180%、擊數＝所需答對數（上限 15）", () => {
+    const t = "依照回答正確的回答數輪流給予敵方單體連續的雷、光屬性傷害（效果值：180）（上限：15階段）";
+    const run = (cd) => { const st = team([ss1of(t, cd)], [{ pos: "中", attr: "無", hp: 1e9 }]); st.party[0].charge = 99; runTurn(st, { ss: [{ pos: 1 }], answer: null }); return dealt(st); };
+    assert.ok(Math.abs(run(4) / run(2) - 2) < 1e-9);
+    assert.ok(Math.abs(run(20) / run(2) - 15 / 2) < 1e-9, "上限 15 擊");
+  });
+
+  test("r8 解析：隊友承受傷害 5 次減少所需答對數", () => {
+    const r = R8("無視技能反彈給予敵方全體闇屬性傷害（效果值：30000），隊友承受傷害5次時，減少所需答對數（減少值：1，下限值：10）（不會成為敵方技能「盜取」、特殊技能「技能複製」的對象）");
+    assert.equal(r.status, "full");
+    assert.deepEqual(r.fx[1], { type: "cdReduce", per: 5, by: 1, min: 10 });
+  });
+  test("r8 引擎：承受傷害次數換算所需答對數（cd 12 → 5 次後 11，下限 10）", () => {
+    const fx = [...fxOf("給予敵方全體火屬性傷害（效果值：100）"), ...fxOf("隊友承受傷害5次時，減少所需答對數（減少值：1，下限值：10）")];
+    const st = team([{ ss1: { name: "x", cd: 12, fx } }], [{ pos: "中", attr: "無", hp: 1e9, cycle: [[{ type: "attackAll", dmg: 1 }]] }]);
+    const u = st.party[0];
+    u.charge = 11;
+    runTurn(st, { ss: [{ pos: 1 }], answer: null });
+    assert.equal(dealt(st), 0, "cd 12、充能 11 還不能放");
+    for (let i = 0; i < 5; i++) runTurn(st, { ss: [], answer: null }); // 敵人每回合打一下
+    assert.ok(u.cdHits >= 5, "累計承受次數");
+    u.charge = 11;
+    runTurn(st, { ss: [{ pos: 1 }], answer: null });
+    assert.ok(dealt(st) > 0, "5 次後 cd 11，充能 11 可以放");
+    u.cdHits = 99; u.charge = 9;
+    const b = dealt(st); runTurn(st, { ss: [{ pos: 1 }], answer: null });
+    assert.equal(dealt(st), b, "下限 10：充能 9 仍不能放");
+  });
+
+  test("r8 解析：隨機賦予問題類型效果 → 期望值（÷4）；區間取中間值", () => {
+    let r = R8("隨機賦予問題類型減輕傷害、技能充填、連鎖及提升攻擊力其中之一的效果（效果值：25、1、2、50），並有極低機率中獎（效果值：65、5、10、300）");
+    assert.equal(r.status, "full");
+    const o = { reduce: 6.25, charge: 0.25, chain: 0.5, atk: 12.5 };
+    assert.deepEqual(r.fx, [{ type: "panelSpecial", c1: o, c2: o, c3: o }]);
+    r = R8("將問題類型化為雷屬性，並隨機賦予減輕傷害、技能充填、連鎖及提升攻擊力其中之一的效果（效果值：25、1、2、50）");
+    assert.equal(r.status, "full"); assert.equal(r.fx[0].c1.atk, 12.5);
+    assert.equal(R8("隨機賦予問題類型減輕傷害、技能充填、連鎖及提升攻擊力其中之一的效果（效果值：25～35、1～2、2～5、50～150）").fx[0].c1.chain, 0.875);
+  });
+  test("r8 解析：AS 憑運氣提升傷害 → 區間平均；N連鎖的又再提升", () => {
+    assert.deepEqual(parseAS("憑運氣提升給予敵方的傷害（效果值：50～100）").fx, [{ type: "asDamage", target: "single", eff: 75 }]);
+    const r = parseAS("4連鎖時可憑運氣提升給予敵方單體的傷害（效果值：200～1000），10連鎖時又再提升（效果值：200～1000）");
+    assert.equal(r.status, "full");
+    assert.deepEqual(r.fx, [{ type: "asDamage", target: "single", eff: 600, cond: { chainAtLeast: 4 }, extra: [{ cond: { chainAtLeast: 10 }, eff: 600 }] }]);
+  });
+
+  test("r8 解析：若平均回答時間越快（加重／特效／追加次數／又再提升）", () => {
+    let r = R8("無視技能反彈給予敵方全體火、闇屬性傷害（效果值：120），若平均回答時間越快則再加重傷害（效果值：80）（上限：4階段）");
+    assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].extra, [{ cond: { fastAnswer: true }, value: 320 }]);
+    r = R8("給予敵方全體雷屬性傷害（效果值：500），若平均回答時間越快則再給予水屬性敵方特效傷害（效果值：125）（上限值：500）");
+    assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].special, { attrs: ["水"], except: false, eff: 500, fast: true });
+    r = R8("無視技能反彈給予敵方單體連續2次火、闇屬性傷害（效果值：250），若平均回答時間越快則再追加1次傷害（上限：4階段）");
+    assert.equal(r.status, "full"); assert.equal(r.fx[0].fastHits, 4);
+    r = R8("每回合消耗隊友MAXHP的10%，提升隊友的攻擊力4回合（效果值：90），若平均回答時間越快則又再提升（效果值：40）（上限值：160）");
+    assert.equal(r.status, "full"); assert.deepEqual(r.fx[1].extra, [{ cond: { fastAnswer: true }, value: 160 }]);
+  });
+  test("r8 引擎：回答快追加傷害／特效傷害只在 assumeFastAnswer 時生效", () => {
+    const run = (t, fast) => { const st = team([ss1of(t)], [{ pos: "中", attr: "水", hp: 1e9 }]); st.rules.assumeFastAnswer = fast; runTurn(st, { ss: [{ pos: 1 }], answer: null }); return dealt(st); };
+    const hits = "給予敵方單體連續2次火、闇屬性傷害（效果值：250），若平均回答時間越快則再追加1次傷害（上限：4階段）";
+    assert.ok(Math.abs(run(hits, true) / run(hits, false) - 3) < 1e-9, "2 擊 → 6 擊");
+    const sp = "給予敵方全體雷屬性傷害（效果值：500），若平均回答時間越快則再給予水屬性敵方特效傷害（效果值：125）（上限值：500）";
+    assert.ok(run(sp, true) > run(sp, false));
+  });
+
+  test("r8 解析＋引擎：依據回答時間賦予特殊效果——假設最快，不付 HP 代價；答不快時只付代價", () => {
+    const t = "3回合之內依據回答時間賦予特殊效果（3秒內連鎖數增加「效果值：2」；2秒內再減輕傷害「效果值：10」；1秒內再強化傷害「效果值：800」）非EXCELLENT回答時消耗隊友MAXHP的10%";
+    const r = R8(t); assert.equal(r.status, "full");
+    const o = { chain: 2, reduce: 10, atk: 800 };
+    assert.deepEqual(r.fx, [{ type: "panelSpecial", c1: o, c2: o, c3: o, fast: true, slowHpCost: 10, turns: 3 }]);
+    const run = (fast) => { const st = team([ss1of(t)]); st.rules.assumeFastAnswer = fast; runTurn(st, { ss: [{ pos: 1 }], answer: { color: "火" } }); return st; };
+    const a = run(true), b = run(false);
+    assert.equal(a.chain, 3, "答 1 題 +1，加上 +2"); assert.equal(a.party[0].hp, maxHp(a, a.party[0]));
+    assert.equal(b.chain, 1); assert.ok(b.party[0].hp < maxHp(b, b.party[0]), "慢：付 10% MAXHP");
+    // 又再＝累加；不同種類各自算；回復異常狀態沒有數值
+    const r2 = R8("3回合之內依據回答時間賦予特殊效果（4秒內減輕全屬性傷害「效果值：10」；3秒內又再減輕「效果值：15」；2秒內又再減輕「效果值：25」；1秒內又再減輕「效果值：25」）");
+    assert.equal(r2.status, "full"); assert.equal(r2.fx[0].c1.reduce, 75);
+    const r3 = R8("3回合之內依據回答時間賦予特殊效果（4秒內連鎖數增加「效果值：2」；3秒內再回復「效果值：30」；2秒內再回復異常狀態；1秒內再減輕所受傷害「效果值：50」），非EXCELLENT回答時消耗全體隊友MAXHP的10%");
+    assert.equal(r3.status, "full"); assert.deepEqual(r3.fx[0].c1, { chain: 2, heal: 30, reduce: 50 });
+  });
+
+  test("r8 解析：蓄積解放大魔術——累積承受傷害量加重傷害", () => {
+    const r = R8("無視技能反彈給予敵方全體闇屬性傷害（效果值：100），當回合數累積的技能為此時，依照累積的承受傷害量再加重傷害（上限值：18萬傷害7000）");
+    assert.equal(r.status, "full");
+    assert.deepEqual(r.fx[0].byCounter, [{ counter: "damageTaken", cap: 180000, max: 7000 }]);
+  });
+
+  test("r8 解析＋引擎：給予自己以外的某主屬性隊友固定傷害（貫穿防禦）", () => {
+    const t = "無視技能反彈給予敵方全體雷屬性傷害（效果值：5000），並給予自己以外的「主屬性：雷」的全體隊友雷屬性貫穿防禦固定傷害（傷害值：10000）";
+    const r = R8(t); assert.equal(r.status, "full");
+    assert.deepEqual(r.fx[1], { type: "allyFixedDmg", who: { main: "雷" }, exceptSelf: true, attr: "雷", value: 10000 });
+    const st = team([{ attr: ["雷"], ss1: { name: "x", cd: 1, fx: r.fx } }, { attr: ["雷"] }, { attr: ["水"] }]);
+    const hp0 = st.party.map((u) => u.hp);
+    runTurn(st, { ss: [{ pos: 1 }], answer: null });
+    assert.deepEqual(st.party.map((u, i) => hp0[i] - u.hp), [0, 10000, 0]);
+    const r2 = R8("給予自己以外的「主屬性：雷」的全體隊友雷屬性貫穿防禦固定大量傷害（傷害值：10000），再給予「主屬性：雷」以外的全體隊友雷屬性貫穿防禦固定少量傷害（傷害值：500）");
+    assert.equal(r2.status, "full"); assert.deepEqual(r2.fx[1], { type: "allyFixedDmg", who: { main: "雷" }, not: true, attr: "雷", value: 500 });
+  });
+
+  test("r8 解析＋引擎：強化反轉——主複屬性對調 N 回合、基礎能力數值倍率，到期還原", () => {
+    const r = R8("反轉隊伍中＜主屬性：水、複屬性：光＞精靈的屬性8回合，並提升基礎能力數值（首次發動2倍，6次上限值2.5倍）");
+    assert.equal(r.status, "full");
+    assert.deepEqual(r.fx, [{ type: "attrSwap", who: { main: "水", sub: "光" }, turns: 8, first: 2, capAt: 6, cap: 2.5 }]);
+    const st = team([{ attr: ["水", "光"], ss1: { name: "x", cd: 1, fx: r.fx } }, { attr: ["火"] }]);
+    const u = st.party[0], hp0 = maxHp(st, u);
+    runTurn(st, { ss: [{ pos: 1 }], answer: null });
+    assert.deepEqual(u.attrs, ["光", "水"]); assert.deepEqual(st.party[1].attrs, ["火"]);
+    assert.ok(Math.abs(maxHp(st, u) / hp0 - 2) < 0.01, "HP 約 ×2（瑪那不倍）");
+    for (let i = 0; i < 8; i++) runTurn(st, { ss: [], answer: null });
+    assert.deepEqual(u.attrs, ["水", "光"]); assert.equal(maxHp(st, u), hp0);
+    const rr = R8("反轉隊伍中＜主屬性：雷、複屬性：光＞精靈的屬性8回合，並提升基礎能力數值（首次發動2倍，3次上限值3倍），再賦予持續回復的效果（效果值：15）");
+    assert.equal(rr.status, "full"); assert.deepEqual(rr.fx[1], { type: "regen", pct: 15, turns: 8 });
+  });
+
+  test("r8 解析＋引擎：賦予 AS 倍率強化的效果（盤面特殊）——該題 AS 倍率相加", () => {
+    const r = R8("將問題類型化為光屬性，並賦予AS倍率強化的效果（效果值：2倍）");
+    assert.equal(r.status, "full");
+    assert.deepEqual(r.fx[0], { type: "panelSpecial", c1: { asMult: 2 }, c2: { asMult: 2 }, c3: { asMult: 2 } });
+    const base = team([{ attr: ["光"], ...asOnly }]); runTurn(base, { ss: [], answer: { color: "光" } });
+    const st = team([{ attr: ["光"], ...asOnly, ss1: { name: "x", cd: 1, fx: r.fx } }]); runTurn(st, { ss: [{ pos: 1 }], answer: {} });
+    assert.ok(Math.abs(dealt(st) / dealt(base) - 2) < 1e-9);
+    assert.equal(R8("將問題類型化為光屬性，並賦予AS倍率強化的效果（效果值：1.2倍）").fx[0].c1.asMult, 1.2);
+  });
+
+  test("r8 解析：縮短全體隊友發動特殊技能回合數1回合", () => {
+    const r = R8("縮短全體隊友發動特殊技能回合數1回合，並使敵方單體的攻擊延遲1回合");
+    assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "delay", turns: 1 }, { type: "chargeTeam", value: 1 }]);
+  });
+
+  test("r8 解析：連結同屬性問題——每題答對傷害減少（減傷）／提升（攻擊）", () => {
+    let r = R8("連結2個同屬性問題3回合；每1題回答正確時造成的傷害會減少（效果值：40）（※在協力戰鬥及部分任務中無效）");
+    assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "panelSpecial", c1: { reduce: 40 }, c2: { reduce: 40 }, c3: { reduce: 40 }, turns: 3 }]);
+    r = R8("連結2個同屬性問題3回合（每1題回答正確時造成的傷害會減少「效果值：20」）（※在部分任務中無效）");
+    assert.equal(r.status, "full"); assert.equal(r.fx[0].c1.reduce, 20);
+    assert.equal(R8("連結2個同屬性問題1回合；每1題回答正確時造成的傷害會提升（效果值：50）（※在協力戰鬥及部分任務中無效）").fx[0].c1.atk, 50);
+  });
+}

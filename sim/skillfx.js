@@ -145,6 +145,36 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /賦予問題類型減輕全屬性傷害和技能充填的效果（效果值：(\d+)、(\d+)）/, (m) => panel({ reduce: n(m[1]), charge: n(m[2]) }));
   take(c, /賦予連鎖數加(\d+)和問題類型技能充填加(\d+)的效果（效果在使用特殊技能前不會重複）/, (m) => panel({ chain: n(m[1]), charge: n(m[2]) }));
   take(c, /賦予問題類型連鎖數加(\d+)的效果/, (m) => panel({ chain: n(m[1]) }));
+  // 隨機賦予「減輕傷害／技能充填／連鎖／提升攻擊力」其中之一：每種 1/4 機率 → 期望值＝各效果值 ÷4（效果值可寫成 25～35 區間，取中間值）
+  // shortcut: 用期望值取代亂數（連鎖、充填會出現小數），要精確再用 st.rules.rand 每題抽一種；「極低機率中獎」忽略
+  const RV = "(\\d+(?:[～~]\\d+)?)", avgR = (s) => { const p = s.split(/[～~]/).map(n); return p.reduce((a, b) => a + b) / p.length; };
+  take(c, new RegExp("隨機賦予(?:問題類型)?減輕傷害、技能充填、連鎖及提升攻擊力其中之一的效果（效果值：" + [RV, RV, RV, RV].join("、") + "）(?:，?並有極低機率中獎（效果值：[\\d、]+）)?"), (m) => {
+    const o = { reduce: avgR(m[1]) / 4, charge: avgR(m[2]) / 4, chain: avgR(m[3]) / 4, atk: avgR(m[4]) / 4 };
+    fx.push({ type: "panelSpecial", c1: o, c2: o, c3: o });
+    if (/中獎/.test(m[0])) c.note.push("極低機率中獎（未模擬）");
+  });
+  // 賦予 AS 倍率強化：該題的 AS 倍率與其他來源「相加再減 1」（引擎 panelAsMult）
+  take(c, /賦予(?:問題類型)?AS倍率強化的效果（效果值：([\d.]+)倍?）/, (m) => panel({ asMult: Number(m[1]) }));
+  take(c, /賦予提升攻擊力和AS倍率強化的效果（效果值：(\d+)、([\d.]+)倍?）/, (m) => panel({ atk: n(m[1]), asMult: Number(m[2]) }));
+  // 連結同屬性問題 N 回合，每題答對傷害減少／提升：當成每題答題效果（panelSpecial）
+  // shortcut: 連結題數（2～4 個）不模擬，每題都吃效果；「造成的傷害會減少」是猜成「我方受到的傷害減少」（因為是增益技），有實戰資料再改
+  take(c, /連結(\d+)個同屬性問題(\d+)回合[；，（]每(\d+)題回答正確時造成的傷害會(減少|提升)(?:（效果值：(\d+)）|「效果值：(\d+)」）)(?:（※[^）]*無效）)?/, (m) => {
+    const o = { [m[4] === "減少" ? "reduce" : "atk"]: n(m[5] || m[6]) };
+    fx.push({ type: "panelSpecial", c1: o, c2: o, c3: o, turns: n(m[2]) });
+  });
+  // 依據回答時間賦予特殊效果：假設都答最快（rules.assumeFastAnswer，取最高階段）；「又再」＝與前一階段同類累加，同類無「再」＝取較大
+  // 非EXCELLENT 才付 HP 代價 → 都答最快時不付；assumeFastAnswer 關掉時（engine）只付代價、沒有效果
+  take(c, /(?:(\d+)回合之內，?)?依據回答時間賦予特殊效果（((?:[^（）]|（[^（）]*）)*)）(?:，?非EXCELLENT回答時消耗(?:全體)?隊友MAXHP的(\d+)%)?/, (m) => {
+    const o = {}, KEY = (s) => (/連鎖/.test(s) ? "chain" : /異常/.test(s) ? null : /回復/.test(s) ? "heal" : /減輕|減傷/.test(s) ? "reduce" : /強化|提升/.test(s) ? "atk" : undefined);
+    for (const x of m[2].matchAll(/\d秒(?:內|未滿)：?(又再|再)?([^；，「（]*?)(?:[「（]效果值：(\d+)[」）])?(?=[；，）]|$)/g)) {
+      const k = KEY(x[2]);
+      if (k === null && x[3] == null) continue; // 回復異常狀態：沒有數值
+      if (!k || x[3] == null) return false;
+      o[k] = x[1] && o[k] != null ? o[k] + n(x[3]) : Math.max(o[k] ?? 0, n(x[3]));
+    }
+    const cost = m[3] || (m[2].match(/非EXCELLENT回答時消耗(?:全體)?隊友MAXHP的(\d+)%/) || [])[1];
+    fx.push({ type: "panelSpecial", c1: o, c2: o, c3: o, fast: true, ...(cost ? { slowHpCost: n(cost) } : {}), ...(m[1] ? { turns: n(m[1]) } : {}) });
+  });
 
   // --- 代價 ---
   // 扣別人血換攻擊：to = 受影響者（neighbors 鄰近、one 一名/單一＝右鄰否則左鄰、selfNeighbors 自己與鄰近）
@@ -182,12 +212,30 @@ export function parseSS(info, { type = "" } = {}) {
     fx.push({ type: "damage", target: "single", attrs: attrList(m[1]), pct: n(m[3]), hits: n(m[2]), ignoreReflect });
     if (m[4]) fx.push({ type: "chainAdd", value: n(m[2]) * attrList(m[1]).length });
   });
+  // 回答快才有的特效傷害（要在一般特效規則之前取走）：假設答最快，取滿階段（效果值×階段，或直接取上限值）；引擎看 assumeFastAnswer
+  take(c, /[；，]?若平均回答時間越快則再給予(.)屬性敵方特效傷害（效果值：(\d+)）[（(]上限(值)?：(\d+)(階段)?[）)]/, (m) => {
+    const d = last(fx, "damage"); if (!d || d.special) return false;
+    d.special = { attrs: [m[1]], except: false, eff: m[5] ? n(m[2]) * n(m[4]) : n(m[4]), fast: true }; d.plus100 = true;
+  });
   take(c, R("並?(?:提升)?給予(AT)屬性(以外)?敵方的?特效傷害（效果值：(\\d+)）"), (m) => {
     const d = last(fx, "damage");
     if (!d) return false;
     d.special = { attrs: attrList(m[1]), except: !!m[2], eff: n(m[3]) }; d.plus100 = true;
   });
   take(c, R("並給予鄰近敵人(AT)屬性傷害（效果值：(\\d+)）"), (m) => { fx.push({ type: "damage", target: "neighbors", attrs: attrList(m[1]), pct: n(m[2]), ignoreReflect }); });
+  // 詠唱多重大魔術：連擊數＝回答正確數（＝所需答對數，上限 N 階段），屬性輪流（雷、光、雷、光…），效果值是每一擊
+  // shortcut: 「回答正確的回答數」用 SS 現在的所需答對數代替（放技能時剛好湊滿），之後可改成放技能前的實際充能
+  take(c, R("依照回答正確的回答數輪流給予敵方(全體|單體)連續的(AT)屬性傷害（效果值：(\\d+)）(?:（上限：(\\d+)階段）)?"), (m) => { fx.push({ type: "damage", target: T(m[1]), attrs: attrList(m[2]), pct: n(m[3]), hitsByK: m[4] ? n(m[4]) : 15, alternate: true, ignoreReflect }); });
+  // 隊友被打 N 次，所需答對數 −M（下限 L）；引擎在 ssCd 依累計承受傷害次數換算
+  take(c, /，?隊友承受傷害(\d+)次時，減少所需答對數（減少值：(\d+)，下限值：(\d+)）(?:（不會成為敵方技能「盜取」、特殊技能「技能複製」的對象）)?/, (m) => { fx.push({ type: "cdReduce", per: n(m[1]), by: n(m[2]), min: n(m[3]) }); });
+  // 雙滅大魔術：自己以外的某主屬性隊友（以及「以外」的隊友）吃貫穿防禦的固定傷害（無視減傷，直接扣 HP）
+  take(c, /，?並?給予自己以外的「主屬性：(.)」的全體隊友(.)屬性貫穿防禦固定(?:大量)?傷害（傷害值：(\d+)）/, (m) => { fx.push({ type: "allyFixedDmg", who: { main: m[1] }, exceptSelf: true, attr: m[2], value: n(m[3]) }); });
+  take(c, /，?再給予「主屬性：(.)」以外的全體隊友(.)屬性貫穿防禦固定少量傷害（傷害值：(\d+)）/, (m) => { fx.push({ type: "allyFixedDmg", who: { main: m[1] }, not: true, attr: m[2], value: n(m[3]) }); });
+  // 強化反轉：指定主／複屬性的我方精靈屬性對調 N 回合，並依發動次數提升基礎能力數值（首次 A 倍，第 K 次起上限 B 倍，線性）
+  take(c, /反轉隊伍中([＜「]主屬性：[^＞」]+[＞」])精靈的屬性(\d+)回合，並提升基礎能力數值（首次發動([\d.]+)倍，(\d+)次上限值([\d.]+)倍）(?:，再賦予持續回復的效果（效果值：(\d+)）)?/, (m) => {
+    fx.push({ type: "attrSwap", who: parseWho(m[1]), turns: n(m[2]), first: Number(m[3]), capAt: n(m[4]), cap: Number(m[5]) });
+    if (m[6]) fx.push({ type: "regen", pct: n(m[6]), turns: n(m[2]) }); // shortcut: 持續回復的回合數寫成與反轉相同（原文沒寫）
+  });
   take(c, /，?隊伍中精靈持有的屬性越多則再加重傷害（上限值：5屬性(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByAttrs = n(m[1]); });
   take(c, /，?單(.)屬性的精靈越多則再加重傷害（上限值：(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByPure = { attr: m[1], max: n(m[2]) }; });
   // 比例削減
@@ -306,6 +354,13 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /，再加重傷害（效果值：(\d+)）/, (m) => { const t = last(fx, "teamDamagePct"), d = last(fx, "damage"); if (!t?.cond || !d) return false; (d.extra ||= []).push({ cond: t.cond, value: n(m[1]) }); });
   // 回答時間越快加重：假設都答得快（rules.assumeFastAnswer），取滿階段
   take(c, /[；，]?若\d+題問答的回答時間越快則再加重傷害（效果值：(\d+)）（上限(?:值)?：(\d+)階段）/, (m) => { const d = last(fx, "damage"); if (!d) return false; (d.extra ||= []).push({ cond: { fastAnswer: true }, value: n(m[1]) * n(m[2]) }); });
+  // 「若平均回答時間越快則…（上限：N階段／上限值：M）」：假設答得最快，取滿階段（＝效果值×階段，或直接取上限值）
+  // 加重傷害／又再提升（傷害或攻擊強化）→ extra；再給予X屬性敵方特效傷害 → special（引擎看 assumeFastAnswer）；再追加N次傷害 → fastHits
+  take(c, /[；，]?若平均回答時間越快(?:則)?(?:(再加重傷害|傷害又再提升|又再提升|提升更多)|再追加(\d+)次傷害)(?:（效果值：(\d+)）)?[（(]上限(值)?：(\d+)(階段)?[）)]/, (m) => {
+    const d = last(fx, m[1] ? ["damage", "atkBuff"] : "damage"); if (!d) return false;
+    if (m[1]) (d.extra ||= []).push({ cond: { fastAnswer: true }, value: m[3] && m[6] ? n(m[3]) * n(m[5]) : n(m[5]) });
+    else d.fastHits = n(m[2]) * (m[6] ? n(m[5]) : 1);
+  });
   // 奇襲大魔術：隊友（非自己）每放一次攻擊 SS，本技能效果值 ×factor，最多 times 次（下限值＝效果值×factor^times）
   take(c, /，?自己以外的隊友精靈每次發動攻擊特殊技能時，效果值減少至1\/(\d+)（下限值：(\d+)次\d+），攻擊特殊技能以技能名單裡的攻擊（單體）、攻擊（全體）為對象/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.allyDecay = { factor: 1 / n(m[1]), times: n(m[2]) }; });
   // 提昇(自身)：沒寫對象的「提升攻擊力N回合」就是自己
@@ -315,6 +370,9 @@ export function parseSS(info, { type = "" } = {}) {
   // 依任務中的累計數字加重（線性推到上限；推測）
   const COUNTERS = [
     [/依照任務中的累積承受傷害量再加重傷害（上限值：(\d+)萬傷害(\d+)）/, "damageTaken", 1e4],
+    // 蓄積解放大魔術：「當回合數累積的技能為此時」依累積的承受傷害量／回復量加重。shortcut: 累積量取任務累計（不是「蓄積期間」才算），要精確再讓蓄積開始時歸零
+    [/當回合數累積的技能為此時，依照累積的承受傷害量再加重傷害（上限值：(\d+)萬傷害(\d+)）/, "damageTaken", 1e4],
+    [/當回合數累積的技能為此時，依照累積的回復量再加重傷害（上限值：(\d+)萬回復(\d+)）/, "healed", 1e4],
     [/依照任務中的累積回復量再加重傷害（上限值：(\d+)萬回復(\d+)）/, "healed", 1e4],
     [/依照任務中的累計承受傷害次數再加重傷害（上限值：(\d+)次(\d+)）/, "hitsTaken", 1],
     [/依照任務中發動傳奇型態的次數再加重傷害（上限值：(\d+)次(\d+)）/, "lCount", 1],
@@ -368,6 +426,7 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /使敵方集中攻擊自己，並減輕(\d+)%傷害(\d+)回合/, (m) => { fx.push({ type: "teamReduce", value: n(m[1]), turns: n(m[2]), selfOnly: true }); c.note.push("挑釁：敵人集中攻擊自己（未模擬）"); });
   take(c, /使用隊友MAXHP的(\d+)%/, (m) => { fx.push({ type: "teamDamagePct", pct: n(m[1]) }); });
   take(c, /使鄰近精靈縮短發動特殊技能回合數(\d+)回合/, (m) => { fx.push({ type: "chargeNeighbors", value: n(m[1]) }); }); // 先於一般縮短規則，免得被當全隊
+  take(c, /縮短全體隊友發動特殊技能回合數(\d+)回合/, (m) => { fx.push({ type: "chargeTeam", value: n(m[1]) }); });
   take(c, R("(?:使(?:(AT)屬性)?(?:全體|(一位))?隊友)?縮短發動特殊技能回合數(\\d+)回合"), (m) => { fx.push({ type: "chargeTeam", value: n(m[3]), ...(m[1] ? { filter: { attrs: attrList(m[1]) } } : {}), ...(m[2] ? { one: true } : {}) }); });
   // 特殊技能使用次數+N：approx 成「下次放 SS 不扣充能」（見引擎 ssReuse）
   take(c, /賦予(全體隊友|隊友|一名隊友|鄰近隊友|自己)特殊技能使用次數\+(\d+)的效果(\d+)回合（特殊技能使用次數增加的效果不會重複）/, (m) => { fx.push({ type: "ssReuse", uses: n(m[2]), turns: n(m[3]), to: { 一名隊友: "one", 鄰近隊友: "neighbors", 自己: "self" }[m[1]] || "all" }); });
@@ -556,6 +615,11 @@ export function parseAS(info) {
   take(c, /連續攻擊敵方(單體|全體)(\d+)次（效果值：(\d+)）/, (m) => { push({ type: "asDamage", target: T(m[1]), eff: n(m[3]), hits: n(m[2]) }); });
   take(c, /連續攻擊敵方(單體|全體)(\d+)次\s*\[共?(\d+)%\??\]/, (m) => { push({ type: "asDamage", target: T(m[1]), eff: n(m[3]) - 100, hits: n(m[2]) }); });
   take(c, /給予敵方(單體|全體)(?:屬性)?傷害（效果值：(\d+)）/, (m) => { push({ type: "asDamage", target: T(m[1]), eff: n(m[2]) }); });
+  // 賭博攻擊：憑運氣提升傷害（效果值：A～B）→ 期望值（A、B 之間均勻 → 取平均）；有 N 連鎖條件的「又再提升」接到前面的 asDamage
+  // shortcut: 用平均值取代亂數，要精確再用 st.rules.rand 抽
+  const mid = (a, b) => (n(a) + n(b)) / 2;
+  take(c, /(?:可)?憑運氣提升給予敵方(單體|全體)?的傷害（效果值：(-?\d+)[～~](-?\d+)）/, (m) => { push({ type: "asDamage", target: T(m[1] || "單體"), eff: mid(m[2], m[3]) }); });
+  take(c, /(?:又)?再?提升（效果值：(-?\d+)[～~](-?\d+)）/, (m) => { const d = last(fx, "asDamage"); if (!c.cur || !d) return false; (d.extra ||= []).push({ cond: c.cur, eff: mid(m[1], m[2]) }); });
   take(c, R("(?:對|給予)(AT)屬性(以外)?敵方(單體|全體)(?:發動)?特(?:攻|效)(\\d+)連擊（效果值：(\\d+)）"), (m) => { push({ type: "asDamage", target: T(m[3]), eff: n(m[5]), hits: n(m[4]), onlyAttr: { attrs: attrList(m[1]), except: !!m[2] } }); });
   take(c, /對敵方全體發動分散攻擊（效果值：(\d+)）/, (m) => { push({ type: "asDamage", target: "spread", eff: n(m[1]) }); });
   take(c, /對敵方全體發動分散攻擊\[(\d+)%平均分散\]/, (m) => { push({ type: "asDamage", target: "spread", eff: n(m[1]) - 100 }); });

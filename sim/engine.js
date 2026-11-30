@@ -152,12 +152,14 @@ function teamStat(st, u, stat) {
   }
   return v;
 }
-export function maxHp(st, u) { return u.cardHp + teamStat(st, u, "hp") + u.statUp.hp - u.curse; }
-export function atkOf(st, u) { return u.cardAtk + teamStat(st, u, "atk") + u.statUp.atk - u.curse; }
+export function maxHp(st, u) { return u.cardHp * (u.swap?.mult ?? 1) + teamStat(st, u, "hp") + u.statUp.hp - u.curse; } // swap＝強化反轉：基礎能力數值倍率
+export function atkOf(st, u) { return u.cardAtk * (u.swap?.mult ?? 1) + teamStat(st, u, "atk") + u.statUp.atk - u.curse; }
 function maxCd(u) { return Math.max(ssCd(u, u.card.ss1), ssCd(u, u.card.ss2)); }
 function ssCd(u, ss) {
   if (!ss) return 0;
-  return ss.cdGrows ? (u.k ?? ss.cd) : ss.cd;
+  const base = ss.cdGrows ? (u.k ?? ss.cd) : ss.cd;
+  const r = ss.fx?.find((g) => g.type === "cdReduce"); // 隊友每承受 N 次傷害，所需答對數 −M（下限 L；累計次數由 hurtAlly 記在 u.cdHits）
+  return r ? Math.max(Math.min(r.min, base), base - r.by * Math.floor((u.cdHits || 0) / r.per)) : base;
 }
 function enemyTotal(st) { return sum(st.enemies.filter((e) => !e.dead).map((e) => e.hp)); }
 function adversityTier(st) {
@@ -318,7 +320,7 @@ function takenMult(st, u, phase, attr) {
 function hurtAlly(st, u, raw, phase, why) {
   if (u.dead) return;
   let d = raw * takenMult(st, u, phase);
-  if (phase === "enemy" || phase === "pre" || phase === "anger") { st.hitsTaken = (st.hitsTaken || 0) + 1; count(st, "hitsTaken", 1); count(st, "damageTaken", d); } // 累計承受傷害（每位隊友被打一下算一次；推測）
+  if (phase === "enemy" || phase === "pre" || phase === "anger") { st.hitsTaken = (st.hitsTaken || 0) + 1; count(st, "hitsTaken", 1); count(st, "damageTaken", d); st.party.forEach((x) => { x.cdHits = st.hitsTaken; }); } // 累計承受傷害（每位隊友被打一下算一次；推測）；cdHits 給 cdReduce 用（shortcut: 累計不歸零，放過 SS 也不重算）
   // 阻隔傷害兩種：EX-AS（純粹夢魔 L）每一下扣固定值（5-2 實戰 HP 對得上）；SS「使 N 以下的傷害失效」是門檻
   if (st.team.allyBlockTurns > 0 && phase === "enemy") d = st.team.allyBlockMode === "threshold" ? (d <= st.team.allyBlock ? 0 : d) : Math.max(0, d - st.team.allyBlock);
   u.hp -= d;
@@ -543,6 +545,8 @@ function ssEffect(st, u, f, ctx, meta) {
       const leaveOne = f.leaveOneUnder && meta.totalBefore < f.leaveOneUnder;
       const attrs = (f.attrs || [f.attr]).map((a) => (a === "self" ? u.attrs[0] : a === "sub" ? u.attrs[1] : a)).filter(Boolean);
       let hits = pick(f.hits ?? 1, ctx) || 1;
+      if (f.hitsByK) { hits = Math.max(1, Math.min(f.hitsByK, u.k ?? meta.ss.cd)); pct *= hits; } // 詠唱多重：連擊數＝答對數，效果值是每一擊
+      if (f.fastHits && st.rules.assumeFastAnswer) { pct *= (hits + f.fastHits) / hits; hits += f.fastHits; } // 回答快追加傷害：每擊權重同原本
       if (f.consumeEach) { // 每消耗 1 連鎖＝多 1 次攻擊，效果值線性推到上限
         const per = f.consumeEach.per || 1, k = Math.min(f.consumeEach.maxHits, Math.floor(st.chain / per)); st.chain -= k * per;
         hits = Math.max(1, k); pct += (f.consumeEach.max - (f.pct || 0)) * k / f.consumeEach.maxHits;
@@ -557,12 +561,13 @@ function ssEffect(st, u, f, ctx, meta) {
       for (const e of targets) {
         if (e.reflect && f.ignoreReflect === false && !reflectOK) { st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的 SS 會被 ${e.pos} 反彈（沒有無視技能反彈）`); continue; }
         // 特效：對符合屬性的敵人 +效果值，且倍率另加 100（維基實測）
-        const sp = f.special && (f.special.except ? !f.special.attrs.includes(e.attr) : f.special.attrs.includes(e.attr)) ? f.special.eff : 0;
+        const sp = f.special && (!f.special.fast || st.rules.assumeFastAnswer) && (f.special.except ? !f.special.attrs.includes(e.attr) : f.special.attrs.includes(e.attr)) ? f.special.eff : 0;
         const p = pct + sp + (f.plus100 ? 100 : 0);
         attrs.forEach((at, ai) => {
           // 統一大魔術：每個屬性依「持有該屬性的隊友數」各自取上限的比例
           const pu = f.extraByUnify ? f.extraByUnify.caps[ai] * tier(UNIFY_SCALE, st.party.filter((x) => !x.dead && x.attrs.includes(at)).length) : 0;
-          for (let h = 0; h < hits; h++) tot.set(e, (tot.get(e) || 0) + hitEnemy(st, e, atkOf(st, u) * (p + pu) / 100 / hits * ssMult(st, u) * R, at, "ss", { leaveOne, phase: f.atTurnEnd ? "turnEnd" : undefined }));
+          const nh = f.alternate ? Math.floor(hits / attrs.length) + (ai < hits % attrs.length ? 1 : 0) : hits; // 輪流：第 h 擊用 attrs[h % 屬性數]
+          for (let h = 0; h < nh; h++) tot.set(e, (tot.get(e) || 0) + hitEnemy(st, e, atkOf(st, u) * (p + pu) / 100 / hits * ssMult(st, u) * R, at, "ss", { leaveOne, phase: f.atTurnEnd ? "turnEnd" : undefined }));
         });
       }
       if (f.chainPerKill) st.chain += f.chainPerKill * (st.enemies.filter((e) => e.dead).length - kills0);
@@ -599,6 +604,26 @@ function ssEffect(st, u, f, ctx, meta) {
     case "chainByTargets": { const k = alive.length; st.chain += f.list[Math.min(k, f.list.length) - 1] || 0; break; } // 一閃斬擊
     case "chainPerKill": break; // 由 damage 結算
     case "chargePerKill": break; // 由 useSS 結算
+    case "cdReduce": break; // 由 ssCd 結算
+    case "allyFixedDmg": { // 貫穿防禦固定傷害：無視減傷直接扣 HP（同 teamDamagePct；屬性不影響）
+      const hit = st.party.filter((x) => !x.dead && !(f.exceptSelf && x === u) && (f.not ? !whoMatch(x, f.who) : whoMatch(x, f.who)));
+      hit.forEach((x) => { x.hp = Math.max(0, x.hp - f.value); if (x.hp <= 0) x.dead = true; });
+      log(st, `　　隊友固定傷害 ${fmt(f.value)}：${hit.map((x) => x.name).join("、") || "無對象"}`);
+      break;
+    }
+    case "attrSwap": { // 強化反轉：主／複屬性對調 N 回合，基礎能力數值倍率依發動次數線性升到上限
+      u.swapUses = (u.swapUses || 0) + 1;
+      const mult = f.capAt > 1 ? f.first + (f.cap - f.first) * (Math.min(u.swapUses, f.capAt) - 1) / (f.capAt - 1) : f.cap;
+      const hit = st.party.filter((x) => !x.dead && (x.swap ? x.swap.who === f.who : x.attrs.length > 1 && whoMatch(x, f.who)));
+      hit.forEach((x) => {
+        const before = maxHp(st, x);
+        x.swap = { who: f.who, turns: f.turns, mult, orig: x.swap?.orig || x.attrs };
+        x.attrs = [x.swap.orig[1], x.swap.orig[0], ...x.swap.orig.slice(2)];
+        x.hp = Math.max(1, x.hp + maxHp(st, x) - before);
+      });
+      log(st, `　　屬性反轉 ${f.turns} 回合，基礎能力 ×${mult.toFixed(2)}：${hit.map((x) => x.name).join("、") || "無對象"}`);
+      break;
+    }
     case "heal": {
       const pct = (f.pct + extraSum(st, u, f.extra, "value")) * advFor(st, u).heal;
       (f.self ? [u] : st.party.filter((x) => !x.dead && attrMatch(f.filter, x))).forEach((x) => healUnit(st, x, maxHp(st, x) * (pct + (f.subBonus && subBonusOK(x, f.subBonus) ? f.subBonus.value * advFor(st, u).heal : 0)) / 100));
@@ -709,18 +734,20 @@ function answer(st, ans) {
   if (st.rules.selfDmgPanelBeforeAS) selfDmg();
   // 盤面特殊效果（特殊變換問題類型）：依題目顏色數取 c3／c2／c1，欄位 reduce／charge／chain／atk
   const sp = !pn || onConv ? st.team.panelSpecial : null; // 有盤面狀態時，特殊效果只在轉換格上
-  st.team.panelAtk = 0;
+  st.team.panelAtk = 0; st.team.panelAsMult = 0;
   if (sp) {
-    let t = (colors >= 3 ? sp.c3 : colors >= 2 ? sp.c2 : sp.c1 || sp.c2) || {};
+    // fast＝「依據回答時間」的效果：assumeFastAnswer 關掉時（答不快）只付 HP 代價（slowHpCost）
+    let t = (sp.fast && !st.rules.assumeFastAnswer ? { hpCost: sp.slowHpCost } : colors >= 3 ? sp.c3 : colors >= 2 ? sp.c2 : sp.c1 || sp.c2) || {};
     // shortcut: 低 HP 判斷取「任一存活隊友 HP 在門檻以下」，之後要更精確再改成隊伍總 HP
     if (sp.alt && alive().some((u) => condOK(st, u, sp.alt.cond))) t = { ...t, reduce: sp.alt.reduce };
+    st.team.panelAsMult = t.asMult ? t.asMult - 1 : 0;
     st.team.panelReduce = t.reduce || 0;
     if (t.charge) alive().forEach((u) => addCharge(st, u, t.charge));
     if (t.chain) st.chain = Math.max(0, st.chain + t.chain);
     if (t.heal) alive().forEach((u) => healUnit(st, u, maxHp(st, u) * t.heal / 100));
     if (t.hpCost) alive().forEach((u) => { u.hp = Math.max(1, u.hp - maxHp(st, u) * t.hpCost / 100); });
     st.team.panelAtk = t.atk || 0;
-    log(st, `　　盤面效果：${[t.heal && `回復 ${t.heal}%`, t.hpCost && `消耗 HP ${t.hpCost}%`, t.reduce && `減傷 ${t.reduce}%`, t.charge && `全員充能 +${t.charge}`, t.chain && `連鎖 +${t.chain}`, t.atk && `攻擊 +${t.atk}`].filter(Boolean).join("、")}`);
+    log(st, `　　盤面效果：${[t.heal && `回復 ${t.heal}%`, t.hpCost && `消耗 HP ${t.hpCost}%`, t.reduce && `減傷 ${t.reduce}%`, t.charge && `全員充能 +${t.charge}`, t.chain && `連鎖 +${t.chain}`, t.atk && `攻擊 +${t.atk}`, t.asMult && `AS 倍率 ×${t.asMult}`].filter(Boolean).join("、")}`);
   } else if (ans.sp) st.warnings.push(`第${st.battle}戰 T${st.turn}：手順寫了 SP+${ans.sp}，但盤面沒有特殊效果`);
   if (pn && onConv && pn.turns <= 0 && --pn.cells <= 0) { st.panel = null; st.team.panelSpecial = null; } else if (pn && onConv && pn.turns <= 0) pn.partial = pn.cells;
   st.answers++;
@@ -746,7 +773,8 @@ function answer(st, ans) {
     if (pen) mult *= pick(pen.value, ctxOf(st, left));
     // AS 倍率強化：多個來源「相加再減 1」（維基）
     const mults = (st.team.asMults || []).filter((m) => whoMatch(u, m.who));
-    if (mults.length) mult *= 1 + mults.reduce((a, m) => a + (m.mult - 1), 0);
+    const pm = st.team.panelAsMult || 0; // 盤面特殊效果的 AS 倍率強化，一樣「相加再減 1」
+    if (mults.length || pm) mult *= 1 + mults.reduce((a, m) => a + (m.mult - 1), 0) + pm;
     // 賦予雙重 AS：多發動幾次，並加傷害
     const extras = (st.team.asExtras || []).filter((x) => whoMatch(u, x.who));
     const times = 1 + extras.reduce((a, x) => a + x.times, 0);
@@ -886,6 +914,7 @@ export function runTurn(st, t) {
   if (st.team.limitBreak > 0) st.team.limitBreak--;
   if (st.team.adversity > 0) st.team.adversity--;
   if (st.team.allyBlockTurns > 0) st.team.allyBlockTurns--;
+  for (const x of st.party) if (x.swap && --x.swap.turns <= 0) { x.attrs = x.swap.orig; x.swap = null; x.hp = Math.min(x.hp, maxHp(st, x)); } // 反轉屬性到期
   if (st.panel) st.panel.turns = Math.max(0, st.panel.turns - 1);
   else { const sp = st.team.panelSpecial; if (sp && (sp.left = (sp.left ?? sp.turns ?? 1) - 1) <= 0) st.team.panelSpecial = null; } // 沒有盤面狀態的特殊效果：照 turns 回合數
   for (const e of st.enemies) {
