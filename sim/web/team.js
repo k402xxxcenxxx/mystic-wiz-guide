@@ -41,7 +41,7 @@ function fxLabel(f) {
 const label = (p) => p.label || (p.fx?.length ? p.fx.map(fxLabel).join("、") : "不影響模擬");
 const applied = (p) => p.applied ?? true;
 
-export function createTeamBuilder({ db, root, statsRoot, statusEl, onChange }) {
+export function createTeamBuilder({ db, root, statusEl, onChange }) {
   const slots = [];
   root.innerHTML = `<div class="tiles"></div>`;
   const tiles = root.querySelector(".tiles");
@@ -110,7 +110,6 @@ export function createTeamBuilder({ db, root, statsRoot, statusEl, onChange }) {
       const s = slots[Number(b.closest(".tile").dataset.s)];
       b.onclick = () => ({ card: cardModal, pots: potModal, crystal: crystalModal })[b.dataset.act](s, Number(b.dataset.i));
     });
-    renderStatsTable(stats);
   }
 
   // ---------- 彈窗：潛能（點哪一條＝開到那一條）----------
@@ -202,34 +201,18 @@ export function createTeamBuilder({ db, root, statsRoot, statusEl, onChange }) {
     return { team: slots.filter((s) => !s.isHelper).map(toSpec).filter(Boolean), helper: toSpec(slots.find((s) => s.isHelper)) };
   }
   // 每格的戰鬥 HP／ATK（含隊伍潛能、結晶、融強；幫手會被蛋糕換上場）
+  // 卡片下方的 HP／攻：上場時的數值（含隊友潛能、結晶；不含戰鬥中 SS 的能力提升）
   function computeStats() {
     const run = read();
     if (!run.team.length) return null;
-    const statup = Number(document.getElementById("statup")?.value ?? 24000);
     try {
       const st = buildParty(run, db);
-      st.party.forEach((u) => { u.statUp = { hp: statup, atk: statup }; });
-      // party 照隊伍順序（幫手在候補，手順「NP換幫手」才上場）
       const bySlot = {};
       const teamSlots = slots.filter((s) => !s.isHelper && s.spec.card);
       st.party.forEach((u, i) => { bySlot[slots.indexOf(teamSlots[i])] = { hp: maxHp(st, u), atk: atkOf(st, u) }; });
-      if (st.helper) { st.helper.statUp = { hp: statup, atk: statup }; bySlot[slots.findIndex((s) => s.isHelper)] = { hp: maxHp(st, st.helper), atk: atkOf(st, st.helper) }; }
-      bySlot.st = st; bySlot.statup = statup;
+      if (st.helper) bySlot[slots.findIndex((s) => s.isHelper)] = { hp: maxHp(st, st.helper), atk: atkOf(st, st.helper) };
       return bySlot;
-    } catch (e) { return { error: e.message }; }
-  }
-  function renderStatsTable(stats) {
-    if (!stats) { statsRoot.innerHTML = ""; return; }
-    if (stats.error) { statsRoot.innerHTML = `<div class="warn">${esc(stats.error)}</div>`; return; }
-    const st = stats.st;
-    const ac = new Set(st.party.flatMap((u) => u.attrs)).size;
-    // 「戰鬥」欄＝沒有人在傳奇型態；「傳奇型態中」欄＝全隊都進 L（L 潛能、隊友的 L 加成都算）
-    st.party.forEach((u) => { u.inL = false; });
-    const plain = st.party.map((u) => [maxHp(st, u), atkOf(st, u)]);
-    st.party.forEach((u) => { u.inL = !!u.card.lPotentials; });
-    statsRoot.innerHTML = `<table><tr><th>上場</th><th>卡面 HP／攻</th><th>戰鬥 HP／攻（能力提升 +${stats.statup}）</th><th>全隊傳奇型態中 攻</th><th>首次 SS 縮短</th></tr>` +
-      st.party.map((u, i) => `<tr><td>${i + 1}. ${esc(u.name)}</td><td>${u.cardHp}／${u.cardAtk}</td><td>${plain[i][0]}／${plain[i][1]}</td><td>${atkOf(st, u)}</td><td>${u.quick}</td></tr>`).join("") +
-      `</table><div class="muted">隊伍屬性數 ${ac}${st.party.filter((u) => st.helper && u.crystals.some((c) => c.fx.some((f) => f.type === "swapToHelper"))).map((u) => `；${st.party.indexOf(u) + 1}P ${esc(u.name)} 帶蛋糕，手順寫「${st.party.indexOf(u) + 1}P換人」就換上幫手（幫手也帶蛋糕的話可以再換回來；候補中不充能、不被打）`).join("")}</div>`;
+    } catch { return null; }
   }
   function changed() { render(); onChange?.(); }
 
@@ -242,6 +225,6 @@ export function createTeamBuilder({ db, root, statsRoot, statusEl, onChange }) {
       slots.push({ label: "幫手", isHelper: true, spec: { ...(run.helper || {}) } });
       render();
     },
-    read, renderStats: render, ensureCard,
+    read, ensureCard,
   };
 }

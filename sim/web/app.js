@@ -17,8 +17,7 @@ const W = (n) => (n >= 1e4 ? (n / 1e4).toFixed(n >= 1e6 ? 0 : 1) + "萬" : Strin
 
 // ---------- 隊伍（team.js）----------
 db.localCrystals = { ...db.crystals };
-const team = createTeamBuilder({ db, root: $("team"), statsRoot: $("teamStats"), statusEl: $("wikiStatus") });
-$("statup").onchange = () => team.renderStats();
+const team = createTeamBuilder({ db, root: $("team"), statusEl: $("wikiStatus") });
 const setTeam = (run) => team.set(run);
 function readRun() {
   return { ...team.read(), stage: $("stage").value, quest: $("quest").value, hands: $("hands").value, start: $("start").value || undefined, rules: readRules() };

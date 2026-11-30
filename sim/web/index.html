@@ -15,7 +15,7 @@
   main { display:grid; grid-template-columns: minmax(480px, 680px) 1fr; gap:16px; padding:16px 24px 40px; }
   @media (max-width: 960px) { main { grid-template-columns: minmax(0, 1fr); } }
   main > div, section { min-width:0; }
-  #teamStats, #out { overflow-x:auto; }
+  #out { overflow-x:auto; }
   section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
   h2 { font-size:15px; margin:0 0 12px; }
   .member { border-top:1px solid var(--line); padding:10px 0; }
@@ -149,9 +149,6 @@
       <div id="wikiStatus" class="muted">讀取維基潛在結晶清單中…</div>
       <div id="team"></div>
       <datalist id="crystal-list"></datalist>
-      <div class="row"><b>隊伍數值預覽</b> <span class="muted">假設已吃到融合強化的能力提升</span><select id="statup"><option value="24000">+24000（突破後兩次）</option><option value="12000">+12000</option><option value="0">無</option></select></div>
-      <div class="muted">只影響下面這張表（看隊伍上場後大概多少 HP／攻）；模擬時能力提升照手順裡實際放的 SS 計算。</div>
-      <div id="teamStats"></div>
     </section>
     <section style="margin-top:16px">
       <h2>關卡</h2>
