@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseSS, parseAS } from "../skillfx.js";
 import { parsePotential } from "../potfx.js";
-import { buildParty, startBattle, runTurn, maxHp } from "../engine.js";
+import { buildParty, startBattle, runTurn, maxHp, condOK } from "../engine.js";
 import { loadDb, SIM_ROOT } from "../load-node.js";
 
 const db = loadDb();
@@ -1677,8 +1677,9 @@ test("s1 引擎：多種族／以外的 raceSpecial、onlyRace、多種族隊友
   const atk = "提升給予敵方單體的傷害（效果值：100）。";
   assert.ok(run(atk + "提升術士、戰士隊友的攻擊力（效果值：100）") > plain);
   assert.equal(run(atk + "提升神族、天使隊友的攻擊力（效果值：100）"), plain);
+});
+
 // ---- s3：強化攻擊系 AS（隊友增益）----
-import { condOK } from "../engine.js";
 test("s3 解析：依連鎖／顏色／SS 次數分段的回復與強化（extra 差額）", () => {
   let r = parseAS("依照連鎖數回復水屬性全體隊友的HP（效果值：10，5ch以上：14）。依照連鎖數提水屬性全體隊友的攻擊力（效果值：100，5ch以上：140）");
   assert.equal(r.status, "full");
