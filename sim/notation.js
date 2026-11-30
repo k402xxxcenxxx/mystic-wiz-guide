@@ -90,6 +90,7 @@ export function parseTurn(body) {
   const segs = body.split(/→|->|⇒/).flatMap((s) => s.split(/[、,，]/)).map((s) => s.trim()).filter(Boolean);
   for (const seg of segs) {
     let m;
+    if ((m = seg.match(/^(\d)\s*P\s*(換幫手|吃蛋糕)$/i))) { turn.ss.push({ pos: Number(m[1]), swap: true }); continue; } // 蛋糕結晶：換上幫手
     if ((m = seg.match(/^(\d)\s*P\s*SS\s*([12])?$/i))) { turn.ss.push({ pos: Number(m[1]), ...(m[2] ? { which: Number(m[2]) } : {}) }); continue; }
     if ([...seg].every((c) => CIRCLED.includes(c))) { for (const c of seg) turn.ss.push({ pos: CIRCLED.indexOf(c) + 1 }); continue; }
     let used = false;
@@ -131,7 +132,7 @@ export function selectSections(sections, questKey, nBattles) {
 }
 
 export function formatTurn(t) {
-  const ss = t.ss.map((s) => `${s.pos}PSS${s.which ? s.which : ""}`).join("、");
+  const ss = t.ss.map((s) => (s.swap ? `${s.pos}P換幫手` : `${s.pos}PSS${s.which ? s.which : ""}`)).join("、");
   const a = t.answer;
   let ans = "";
   if (a && !a.implicit) {

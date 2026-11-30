@@ -2,7 +2,7 @@
 // 跑法：node --test sim/test/
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildParty, startBattle, runTurn, applyStart, maxHp, atkOf, simulate, questOf } from "../engine.js";
+import { buildParty, startBattle, runTurn, applyStart, maxHp, atkOf, simulate, questOf, swapToHelper } from "../engine.js";
 import { parseHands } from "../notation.js";
 import { loadDb, loadStage, loadJson, SIM_ROOT } from "../load-node.js";
 import fs from "node:fs";
@@ -10,20 +10,21 @@ import path from "node:path";
 
 const db = loadDb();
 const run = loadJson(path.join(SIM_ROOT, "runs/k402x-thunder.json"));
+const party = () => { const st = buildParty(run, db); swapToHelper(st, 1); return st; }; // 秋辛吃蛋糕換上幫手（實戰在第 1 回合前）
 const stage = loadStage("rethread-hard5");
 const NAMES = ["幫手莉菲爾", "純粹夢魔", "伊萊恩", "拉吉特", "美幌"];
 const full = (st) => st.party.forEach((u) => { u.statUp = { hp: 24000, atk: 24000 }; u.hp = maxHp(st, u); });
 const byName = (st, n) => st.party.find((u) => u.name === n);
 
 test("戰鬥 HP 與隊伍畫面／戰鬥畫面一致（融強 24000）", () => {
-  const st = buildParty(run, db);
+  const st = party();
   assert.deepEqual(st.party.map((u) => u.name), NAMES);
   full(st);
   assert.deepEqual(st.party.map((u) => maxHp(st, u)), [35825, 36405, 36903, 34605, 34835]);
 });
 
 test("ATK：傳奇型態的 L 潛能與煌眼（實測 41066/37900/36545/40679/40721、伊萊恩非 L 35045）", () => {
-  const st = buildParty(run, db);
+  const st = party();
   full(st);
   st.party.forEach((u) => { u.inL = true; });
   assert.deepEqual(st.party.map((u) => atkOf(st, u)), [41066, 37900, 36545, 40679, 40721]);
@@ -32,14 +33,14 @@ test("ATK：傳奇型態的 L 潛能與煌眼（實測 41066/37900/36545/40679/4
 });
 
 test("開場不會觸發神雷（還沒答對過題目），幫手首次充能 8", () => {
-  const st = buildParty(run, db);
+  const st = party();
   startBattle(st, stage.battles.b1, 1);
   assert.equal(byName(st, "幫手莉菲爾").charge, 8);
   assert.ok(st.party.every((u) => !u.inL));
 });
 
 function b1Ready() {
-  const st = buildParty(run, db);
+  const st = party();
   startBattle(st, stage.battles.b1, 1);
   full(st);
   st.answers = 3; st.chain = 5;
@@ -79,7 +80,7 @@ test("5-1 實戰手順第 1～2 戰：全員存活；兩發神雷一起收掉上
 
 test("第 2 戰：伊萊恩 30,878 HP 時死中打不穿 1500 萬阻隔；少 1 萬以上就打得穿（實測）", () => {
   for (const [hp, kills] of [[30878, false], [26900, true]]) {
-    const st = buildParty(run, db);
+    const st = party();
     startBattle(st, stage.battles.b2, 2);
     full(st);
     st.answers = 10; st.chain = 9; st.team.adversity = 17; st.team.limitBreak = 8;
@@ -94,7 +95,7 @@ test("第 2 戰：伊萊恩 30,878 HP 時死中打不穿 1500 萬阻隔；少 1 
 test("5-2 Boss 實戰重現：神雷時機、T2 回滿、T3 開始左右 2750 萬、T4 怒並收掉三隻", () => {
   const quest = questOf(stage, "HARD5-2");
   const hands = parseHands(fs.readFileSync(path.join(SIM_ROOT, "runs/k402x-hard5-2-boss.txt"), "utf8"))[0].turns;
-  const st = buildParty(run, db);
+  const st = party();
   startBattle(st, quest.battles[3], 4);
   full(st);
   applyStart(st, {

@@ -103,15 +103,10 @@ export function buildParty(run, db, rules = DEFAULT_RULES) {
   const helper = run.helper ? makeUnit(db.cards[run.helper.card], { mana: 400, ...run.helper }, db, -1) : null;
   const party = [...roster];
   const benched = [];
-  // 蛋糕：開場換上幫手（換下場的精靈潛能仍有效）
-  party.forEach((u, i) => {
-    if (helper && u.crystals.some((c) => c.fx.some((f) => f.type === "swapToHelper"))) {
-      benched.push(u); helper.slot = i; party[i] = helper;
-    }
-  });
+  // 幫手在候補：帶蛋糕結晶的精靈在手順裡「NP換幫手」才換上場（swapToHelper）
   const st = {
     rules: { ...DEFAULT_RULES, ...rules, ...(run.rules || {}) },
-    party, benched, all: [...party, ...benched],
+    party, benched, all: [...party], helper,
     enemies: [], battle: 0, turn: 0, chain: 0, answers: 0, log: [],
     panel: null, team: { limitBreak: 0, adversity: 0, panelSpecial: null, panelReduce: 0, asReduce: 0, allyBlock: 0, allyBlockTurns: 0 },
     warnings: [], unsupported: new Set(),
@@ -122,6 +117,16 @@ export function buildParty(run, db, rules = DEFAULT_RULES) {
     u.hp = maxHp(st, u);
   }
   return st;
+}
+
+// 蛋糕結晶「換成候補清單中的精靈」：第 pos 位換成幫手，換下場的精靈潛能仍有效
+export function swapToHelper(st, pos) {
+  const u = st.party[pos - 1], h = st.helper;
+  const why = !u ? `沒有第 ${pos} 位` : !h ? "沒有設定幫手" : st.party.includes(h) ? "幫手已經上場" : !u.crystals.some((c) => c.fx.some((f) => f.type === "swapToHelper")) ? `${u.name} 沒帶換人的結晶（蛋糕）` : u.dead ? `${u.name} 已倒下` : null;
+  if (why) { st.warnings.push(`第${st.battle}戰 T${st.turn}：不能換幫手（${why}）`); return; }
+  st.benched.push(u); h.slot = pos - 1; st.party[pos - 1] = h; st.all = [...st.party, ...st.benched];
+  h.hp = maxHp(st, h); h.charge = Math.min(h.quick, maxCd(h)); // shortcut: 上場時滿血、充能＝開場值（含加速潛能；候補期間不充能），有實測再改
+  log(st, `　${u.name} 吃蛋糕，換上幫手 ${h.name}`);
 }
 
 // ---------- 數值 ----------
@@ -1017,7 +1022,7 @@ function nextActs(e) {
 function snapshot(st) {
   return {
     battle: st.battle, turn: st.turn,
-    allies: st.party.map((u) => ({ name: u.name, attrs: u.attrs, hp: Math.round(u.hp), max: maxHp(st, u), atk: atkOf(st, u), charge: u.charge, need1: ssCd(u, u.card.ss1), need2: u.card.ss2 ? ssCd(u, u.card.ss2) : null, inL: u.inL, dead: u.dead, sealed: u.sealed > 0, poison: u.poison || 0 })),
+    allies: st.party.map((u) => ({ name: u.name, attrs: u.attrs, canSwap: !!st.helper && !st.party.includes(st.helper) && u.crystals.some((c) => c.fx.some((f) => f.type === "swapToHelper")), hp: Math.round(u.hp), max: maxHp(st, u), atk: atkOf(st, u), charge: u.charge, need1: ssCd(u, u.card.ss1), need2: u.card.ss2 ? ssCd(u, u.card.ss2) : null, inL: u.inL, dead: u.dead, sealed: u.sealed > 0, poison: u.poison || 0 })),
     enemies: st.enemies.map((e) => ({ pos: e.pos, name: e.name, attr: e.attr, hp: Math.round(e.hp), max: e.maxHp, dead: e.dead, angry: e.angry, ironwall: e.ironwall, barrier: Object.keys(e.barrier || {}).length > 0, next: nextActs(e) })),
     chain: st.chain,
     panel: st.panel ? { colors: st.panel.colors, turns: st.panel.turns, cells: st.panel.cells } : null,
@@ -1029,6 +1034,7 @@ export function runTurn(st, t) {
   st.turn++;
   log(st, `T${st.turn}`);
   for (const s of t.ss || []) {
+    if (s.swap) { swapToHelper(st, s.pos); continue; }
     const u = st.party[s.pos - 1];
     if (!u || u.dead) { st.warnings.push(`第${st.battle}戰 T${st.turn}：第 ${s.pos} 位不能放 SS`); continue; }
     useSS(st, u, s.which);
@@ -1099,6 +1105,7 @@ export function simulate(run, db, quest, hands, opts = {}) {
     startBattle(st, b, i + 1);
     if (opts.start && opts.start[i + 1]) {
       const s0 = opts.start[i + 1];
+      if (s0.swap && !st.party.includes(st.helper)) swapToHelper(st, s0.swap); // 要在加能力值前換，幫手才吃得到
       if (s0.fullStats) st.party.forEach((u) => { u.statUp = { hp: s0.fullStats, atk: s0.fullStats }; u.hp = maxHp(st, u); });
       applyStart(st, s0);
     }
@@ -1121,6 +1128,7 @@ export function simulate(run, db, quest, hands, opts = {}) {
 
 // 從實戰中途開始（例：進 Boss 時的狀態）
 export function applyStart(st, s) {
+  if (s.swap && !st.party.includes(st.helper)) swapToHelper(st, s.swap); // 中途狀態：第 swap 位已經換成幫手
   for (const [name, v] of Object.entries(s.allies || {})) {
     const u = st.party.find((x) => x.name === name);
     if (!u) throw new Error("找不到隊員 " + name);

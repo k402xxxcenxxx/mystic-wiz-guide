@@ -72,7 +72,7 @@ export function createHandsEditor({ root, textarea, getCtx }) {
       ${!e.dead && e.next?.length ? `<div class="next">下回合：${esc(fmtTurn(e.next))}</div>` : ""}</button>`).join("")}</div>`;
     // 我方
     html += `<div class="side">我方<span class="muted">（點一下＝放 SS，再點換 SS2／取消）</span></div><div class="cards allies">${before.allies.map((u, k) => {
-      const ord = t.ss.findIndex((s) => s.pos === k + 1), s = t.ss[ord];
+      const sss = t.ss.filter((s) => !s.swap), ord = sss.findIndex((s) => s.pos === k + 1), s = sss[ord];
       const r1 = u.charge >= u.need1, r2 = u.need2 != null && u.charge >= u.need2;
       return `<button class="card ${u.dead ? "dead" : ""} ${ord >= 0 ? "on" : ""} ${r1 || r2 ? "ready" : ""}" data-ally="${k + 1}" ${u.dead ? "disabled" : ""}>
         ${ord >= 0 ? `<span class="ord">${"①②③④⑤"[ord]}${s.which === 2 ? "²" : ""}</span>` : ""}
@@ -80,6 +80,8 @@ export function createHandsEditor({ root, textarea, getCtx }) {
         ${bar(u.hp, u.max)}<div class="num">${u.dead ? "倒" : W(u.hp)}</div>
         <div class="muted">充 ${u.charge}${u.inL ? " L" : ""}${u.sealed ? " 封" : ""}</div><div class="muted">SS ${u.need1}${u.need2 != null ? `/${u.need2}` : ""}</div></button>`;
     }).join("")}</div>`;
+    const swaps = before.allies.map((u, k) => (u.canSwap || t.ss.some((s) => s.swap && s.pos === k + 1) ? k + 1 : 0)).filter(Boolean);
+    if (swaps.length) html += `<div class="chips">${swaps.map((k) => `<button data-swap="${k}" class="${t.ss.some((s) => s.swap && s.pos === k) ? "on" : ""}">${k}P 吃蛋糕換幫手</button>`).join("")}</div>`;
     html += `<div class="muted">連鎖 ${before.chain}${before.panel ? `｜盤面 ${before.panel.colors === "ALL" ? "ALL" : before.panel.colors.join("")}（保留 ${before.panel.turns}、剩 ${before.panel.cells} 格）` : ""}</div>`;
     // 答題
     const cur = a.wrong ? "錯" : a.converted ? "轉換" : a.color === "ALL" ? "ALL" : a.color || (a.colors > 1 ? a.colors + "色" : "");
@@ -114,8 +116,9 @@ export function createHandsEditor({ root, textarea, getCtx }) {
     if (d.b != null) { bi = Number(d.b); ti = 0; return render(); }
     if (d.t != null) { ti = Number(d.t); return render(); }
     if (d.foe != null) return edit((t) => { t.answer = { ...t.answer }; if (t.answer.target === d.foe) delete t.answer.target; else t.answer.target = d.foe; });
+    if (d.swap != null) return edit((t) => { const k = Number(d.swap), i = t.ss.findIndex((s) => s.swap && s.pos === k); if (i >= 0) t.ss.splice(i, 1); else t.ss.unshift({ pos: k, swap: true }); }); // 換人放在這回合最前面
     if (d.ally != null) return edit((t) => {
-      const pos = Number(d.ally), i = t.ss.findIndex((s) => s.pos === pos);
+      const pos = Number(d.ally), i = t.ss.findIndex((s) => s.pos === pos && !s.swap);
       const u = (ti === 0 ? res.battles.find((y) => y.index === bi + 1).start : res.battles.find((y) => y.index === bi + 1).turns[ti - 1])?.allies[pos - 1];
       if (i < 0) t.ss.push({ pos });
       else if (!t.ss[i].which && u?.need2 != null) t.ss[i].which = 2; // 有 SS2：第二下改放 SS2

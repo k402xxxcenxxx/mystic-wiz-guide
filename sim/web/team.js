@@ -209,15 +209,11 @@ export function createTeamBuilder({ db, root, statsRoot, statusEl, onChange }) {
     try {
       const st = buildParty(run, db);
       st.party.forEach((u) => { u.statUp = { hp: statup, atk: statup }; });
-      // party 照隊伍順序；被蛋糕換下的那格由幫手頂替
+      // party 照隊伍順序（幫手在候補，手順「NP換幫手」才上場）
       const bySlot = {};
       const teamSlots = slots.filter((s) => !s.isHelper && s.spec.card);
-      const helperIdx = slots.findIndex((s) => s.isHelper);
-      st.party.forEach((u, i) => {
-        const swapped = st.benched.some((b) => b.slot === i);
-        bySlot[swapped ? helperIdx : slots.indexOf(teamSlots[i])] = { hp: maxHp(st, u), atk: atkOf(st, u) };
-        if (swapped) bySlot[slots.indexOf(teamSlots[i])] = { hp: "換下場", atk: "（蛋糕）" };
-      });
+      st.party.forEach((u, i) => { bySlot[slots.indexOf(teamSlots[i])] = { hp: maxHp(st, u), atk: atkOf(st, u) }; });
+      if (st.helper) { st.helper.statUp = { hp: statup, atk: statup }; bySlot[slots.findIndex((s) => s.isHelper)] = { hp: maxHp(st, st.helper), atk: atkOf(st, st.helper) }; }
       bySlot.st = st; bySlot.statup = statup;
       return bySlot;
     } catch (e) { return { error: e.message }; }
@@ -233,7 +229,7 @@ export function createTeamBuilder({ db, root, statsRoot, statusEl, onChange }) {
     st.party.forEach((u) => { u.inL = !!u.card.lPotentials; });
     statsRoot.innerHTML = `<table><tr><th>上場</th><th>卡面 HP／攻</th><th>戰鬥 HP／攻（能力提升 +${stats.statup}）</th><th>全隊傳奇型態中 攻</th><th>首次 SS 縮短</th></tr>` +
       st.party.map((u, i) => `<tr><td>${i + 1}. ${esc(u.name)}</td><td>${u.cardHp}／${u.cardAtk}</td><td>${plain[i][0]}／${plain[i][1]}</td><td>${atkOf(st, u)}</td><td>${u.quick}</td></tr>`).join("") +
-      `</table><div class="muted">隊伍屬性數 ${ac}${st.benched.length ? `；換下場（潛能仍有效）：${st.benched.map((u) => esc(u.name)).join("、")}` : ""}</div>`;
+      `</table><div class="muted">隊伍屬性數 ${ac}${st.party.filter((u) => st.helper && u.crystals.some((c) => c.fx.some((f) => f.type === "swapToHelper"))).map((u) => `；${st.party.indexOf(u) + 1}P ${esc(u.name)} 帶蛋糕，手順寫「${st.party.indexOf(u) + 1}P換幫手」就換上幫手（換下場的潛能仍有效）`).join("")}</div>`;
   }
   function changed() { render(); onChange?.(); }
 
