@@ -171,3 +171,18 @@ test("引擎：AS 句型變體——句中連鎖條件、擁有複屬性再提�
   const base = team([{ as1: { fx: parseAS("提升給予敵方單體的傷害（效果值：100）").fx } }, {}, {}]); base.chain = 0; runTurn(base, { ss: [], answer: { color: "火" } });
   assert.ok(Math.abs(dealt(p) / dealt(base) - 350 / 200) < 1e-9); // 3 隻單屬性 × 50
 });
+
+test("SS 句型：統一大魔術兩個上限值、延遲後的傷害、N連鎖以上可再加重、自身提升攻擊力", () => {
+  const u = parseSS("無視技能反彈給予敵方全體水、光屬性傷害，隊伍中精靈持有的水、光屬性越多則再加重傷害（上限值：2000、250）", { type: "統一大魔術" });
+  assert.equal(u.status, "full");
+  assert.deepEqual(u.fx[0].extraByUnify, { caps: [2000, 250] });
+  const d = parseSS("使敵方單體的攻擊延遲1回合，並給予雷屬性傷害（效果值：800）", { type: "延遲大魔術(單體)" });
+  assert.equal(d.status, "full");
+  assert.deepEqual(d.fx.map((f) => f.type), ["delay", "damage"]);
+  assert.equal(d.fx[1].pct, 800);
+  const e = parseSS("給予敵方單體雷屬性傷害（效果值：400），並給予水、闇屬性敵方特效傷害（效果值：5600），5連鎖以上可無視技能反彈再加重傷害（效果值：3000）", { type: "特效大魔術(單體)" });
+  assert.equal(e.status, "full");
+  assert.deepEqual(e.fx[0].extra, [{ cond: { chainAtLeast: 5 }, value: 3000 }]);
+  const b = parseSS("每回合消耗MAXHP的15%，提升攻擊力5回合（效果值：1200），並有極低機率發動爆擊", { type: "提昇(自身)" });
+  assert.deepEqual(b.fx.find((f) => f.type === "atkBuff"), { type: "atkBuff", self: true, value: 1200, turns: 5 });
+});
