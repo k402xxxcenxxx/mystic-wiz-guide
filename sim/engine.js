@@ -511,6 +511,8 @@ function ssEffect(st, u, f, ctx, meta) {
       pct += extraSum(st, u, f.extra, "value");
       if (f.extraByAttrs) pct += f.extraByAttrs * tier(ATTR_SCALE, ctx.attrCount);
       if (f.extraByPure) pct += f.extraByPure.max * tier(ATTR_SCALE, st.party.filter((x) => !x.dead && x.attrs.length === 1 && x.attrs[0] === f.extraByPure.attr).length);
+      // shortcut: 引擎沒有盤面顏色，消耗種類數以最近一次答題的顏色數代替（尚未答題視為 1），上限 5；需要盤面模型時再升級
+      if (f.perConsume) pct *= Math.min(st.lastColors || 1, 5);
       if (f.perAlive) pct += f.perAlive * st.party.filter((x) => !x.dead).length;                     // 犧牲魔術：精靈數×N
       for (const b of f.byCounter || []) pct += b.max * Math.min(1, (st.counters?.[b.counter] || 0) / b.cap); // 依任務累計數字（線性；推測）
       if (f.consumeAllChain) { pct += f.consumeAllChain.max * Math.min(1, st.chain / f.consumeAllChain.cap); st.chain = 0; }
@@ -637,6 +639,7 @@ function answer(st, ans) {
   const color = ans.color || "雷";
   const colors = ans.colors ?? (color === "ALL" ? 6 : 1);
   st.maxColors = Math.max(st.maxColors || 0, colors);
+  st.lastColors = colors;
   count(st, "colorsTotal", Math.min(colors, 5));
   log(st, `　答題：${color}${colors > 1 ? `（${colors >= 6 ? "ALL" : colors + "色"}）` : ""}${ans.selfDmgPct ? `，自傷 ${ans.selfDmgPct}%` : ""}`);
   const selfDmg = () => { if (ans.selfDmgPct) alive().forEach((u) => { u.hp = Math.max(1, u.hp - maxHp(st, u) * ans.selfDmgPct / 100); }); };

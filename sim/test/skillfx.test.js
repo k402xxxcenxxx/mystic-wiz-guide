@@ -171,3 +171,13 @@ test("引擎：AS 句型變體——句中連鎖條件、擁有複屬性再提�
   const base = team([{ as1: { fx: parseAS("提升給予敵方單體的傷害（效果值：100）").fx } }, {}, {}]); base.chain = 0; runTurn(base, { ss: [], answer: { color: "火" } });
   assert.ok(Math.abs(dealt(p) / dealt(base) - 350 / 200) < 1e-9); // 3 隻單屬性 × 50
 });
+
+test("SS：消耗問題類型依屬性種類數放大傷害（解析＋引擎）", () => {
+  const a = parseSS("無視技能反彈，消耗問題類型（部份特殊問題類型除外），依照消耗的問題類型屬性種類數給予敵方全體傷害（效果值：550×消耗數），隊伍中持有的屬性越多則再加重傷害（效果值：100）（上限：5階段）");
+  assert.deepEqual(a.fx[0], { type: "damage", target: "all", attrs: ["self"], pct: 550, perConsume: true, ignoreReflect: true });
+  const b = parseSS("無視技能反彈，消耗問題類型（部份特殊問題類型除外），依照消耗的問題類型屬性種類數給予敵方全體傷害（效果值：200）");
+  assert.equal(b.status, "full");
+  assert.equal(b.fx[0].perConsume, true);
+  const run = (k) => { const st = team([{ ss1: { name: "消耗", cd: 1, fx: b.fx } }]); st.lastColors = k; runTurn(st, { ss: [{ pos: 1 }], answer: null }); return dealt(st); };
+  assert.ok(Math.abs(run(3) / run(1) - 3) < 1e-9);
+});
