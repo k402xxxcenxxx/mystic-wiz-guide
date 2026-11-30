@@ -228,7 +228,7 @@ const JUMP_KEY = { enemy: "敵人", ally: "隊友", exas: "EX-AS", field: "領�
 export function fmtAction(a) {
   const L = LABEL[a.type] || a.type;
   switch (a.type) {
-    case "attackAll": case "pierceAttackAll": return `${L} ${a.dmg}${a.perDead ? ` 每倒一隻+${a.perDead}` : ""}`;
+    case "attackAll": case "pierceAttackAll": return `${L} ${a.dmg}${a.perDead ? ` 每倒一隻加${a.perDead}` : ""}`;
     case "attack": case "pierceAttack": return `${L} ${a.dmg}${a.hits > 1 ? ` 連擊${a.hits}` : ""}${a.all ? " 全體" : a.targets > 1 ? ` 對象${a.targets}` : ""}`;
     case "hpUp": case "chargeAllies": return `${L} ${a.value}`;
     case "allyPoison": return `${L} ${a.value}${a.turns ? ` 回合${a.turns}` : ""}`;
@@ -274,7 +274,7 @@ export function parseAction(s) {
   const N = num(arg), kv = (k) => num((arg.match(new RegExp(k + "\\s*(\\d+)")) || [])[1]);
   switch (type) {
     case undefined: if (rest.length === 0 && head.startsWith("{")) return JSON.parse(head); throw new Error(`看不懂的行動「${s}」（可用：${ACTION_HELP}）`);
-    case "attackAll": case "pierceAttackAll": return { type, dmg: N ?? 0, ...(kv("每倒一隻\\+") ? { perDead: kv("每倒一隻\\+") } : {}) };
+    case "attackAll": case "pierceAttackAll": return { type, dmg: N ?? 0, ...(kv("每倒一隻[加+]") ? { perDead: kv("每倒一隻[加+]") } : {}) };
     case "attack": case "pierceAttack": return { type, dmg: N ?? 0, ...(kv("連擊") > 1 ? { hits: kv("連擊") } : {}), ...(/全體/.test(arg) ? { all: true } : kv("對象") ? { targets: kv("對象") } : {}) };
     case "hpUp": case "chargeAllies": return { type, value: N ?? 0 };
     case "allyPoison": return { type, value: N ?? 0, ...(kv("回合") ? { turns: kv("回合") } : {}) };
