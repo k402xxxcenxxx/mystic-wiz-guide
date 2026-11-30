@@ -280,6 +280,7 @@ export function condOK(st, u, cond, colors = 1) {
   if (cond.cursed && !(u.curse > 0)) return false;
   if (cond.leader && u.slot !== 0) return false;
   if (cond.poisoned && !(u.poison > 0)) return false; // 「自身處於中毒狀態時」
+  if (cond.abnormal && !(u.curse > 0 || u.poison || u.sealed > 0)) return false; // 異常狀態：詛咒／中毒／封印
   if (cond.colorsAtLeast != null && colors < cond.colorsAtLeast) return false;
   if (cond.colorsTotalAtLeast != null && (st.counters?.colorsTotal || 0) < cond.colorsTotalAtLeast) return false; // 任務中回答過的顏色累計（每題最多算 5）
   if (cond.hitsTakenAtLeast != null && (st.hitsTaken || 0) < cond.hitsTakenAtLeast) return false;
@@ -619,13 +620,19 @@ function ssEffect(st, u, f, ctx, meta) {
     }
     case "ratioDamage": {
       const targets = f.target === "single" ? [st.ssTarget && !st.ssTarget.dead ? st.ssTarget : alive[0]].filter(Boolean) : alive;
-      log(st, `　　比例削減 ${f.pct}%：${targets.map((e) => e.pos + fmt(hitEnemy(st, e, e.hp * f.pct / 100, "無", "fixed"))).join("、")}`);
+      let rp = pick(f.pct, ctx);
+      if (f.alt && condOK(st, u, f.alt.cond)) { rp = f.alt.pct; if (f.alt.cond.consumeChain) st.chain -= f.alt.cond.consumeChain; } // 「則減少」換成較大比例
+      log(st, `　　比例削減 ${rp}%：${targets.map((e) => e.pos + fmt(hitEnemy(st, e, e.hp * rp / 100, "無", "fixed"))).join("、")}`);
       const more = extraSum(st, u, f.extra, "pct"); // 消耗連鎖才有的第二刀：砍剩下的目前血量
       if (more) log(st, `　　再削減 ${more}%：${targets.map((e) => e.pos + fmt(hitEnemy(st, e, e.hp * more / 100, "無", "fixed"))).join("、")}`);
       break;
     }
     case "enemyCurse": for (const e of alive) e.curse = { ...f }; log(st, `　　敵全體咒印：攻擊力 −${f.atkDown}%、回合結束 −${f.pct}%（下限 ${f.floor}%）× ${f.turns}`); break;
-    case "enemyPoison": for (const e of f.target === "single" ? alive.slice(0, 1) : alive) { e.poison = f.value; e.poisonTurns = f.turns; } log(st, `　　敵人中毒 ${fmt(f.value)}／回合 × ${f.turns}`); break;
+    case "enemyPoison": {
+      const v = pick(f.value, ctx) + extraSum(st, u, f.extra, "value"), tn = f.turns + extraSum(st, u, f.extraTurns, "turns"); // 顏色累計達標時提升效果值、多撐回合
+      for (const e of f.target === "single" ? alive.slice(0, 1) : alive) { e.poison = v; e.poisonTurns = tn; }
+      log(st, `　　敵人中毒 ${fmt(v)}／回合 × ${tn}`); break;
+    }
     case "dot": (st.team.dots ||= []).push({ attr: f.attr, raw: atkOf(st, u) * (f.pct + 100) / 100 * ssMult(st, u), turns: f.turns }); log(st, `　　殘滅：之後 ${f.turns} 回合每回合 ${f.attr} ${f.pct + 100}%`); break;
     case "timedDamage": { // target all＝每隻敵人各掛一個；威力可依 SS 使用次數分段、連鎖加成（放技能當下決定）
       const pctT = pick(f.pct, ctx) + extraSum(st, u, f.extra, "value"), t1 = st.ssTarget && !st.ssTarget.dead ? st.ssTarget : alive[0];
@@ -664,10 +671,20 @@ function ssEffect(st, u, f, ctx, meta) {
       log(st, `　　屬性反轉 ${f.turns} 回合，基礎能力 ×${mult.toFixed(2)}：${hit.map((x) => x.name).join("、") || "無對象"}`);
       break;
     }
+    case "unswap": { // 解除全體隊友的反轉屬性；依解除的人數（0～5）取對應段的效果
+      const hit = st.party.filter((x) => !x.dead && x.swap);
+      hit.forEach((x) => { x.attrs = x.swap.orig; x.swap = null; x.hp = Math.min(x.hp, maxHp(st, x)); });
+      const t = [...f.tiers].reverse().find((g) => hit.length >= g.min);
+      log(st, `　　解除反轉 ${hit.length} 名`);
+      for (const g of t?.fx || []) ssEffect(st, u, g, ctx, meta);
+      break;
+    }
     case "heal": {
-      const pct = (f.pct + extraSum(st, u, f.extra, "value")) * advFor(st, u).heal;
-      (f.self ? [u] : st.party.filter((x) => !x.dead && attrMatch(f.filter, x))).forEach((x) => healUnit(st, x, maxHp(st, x) * (pct + (f.subBonus && subBonusOK(x, f.subBonus) ? f.subBonus.value * advFor(st, u).heal : 0)) / 100));
-      log(st, `　　回復 ${pct.toFixed(0)}%`);
+      const pct = (f.pct + extraSum(st, u, f.extra, "value") + perCountSum(st, f.perCount, u)) * advFor(st, u).heal;
+      let who = f.self ? [u] : st.party.filter((x) => !x.dead && attrMatch(f.filter, x));
+      if (f.one) who = who.sort((a, b) => a.hp / maxHp(st, a) - b.hp / maxHp(st, b)).slice(0, 1); // 一位隊友：回復最殘血的（shortcut: 實際由玩家指定）
+      who.forEach((x) => healUnit(st, x, f.flat != null ? f.flat * advFor(st, u).heal : maxHp(st, x) * (pct + (f.subBonus && subBonusOK(x, f.subBonus) ? f.subBonus.value * advFor(st, u).heal : 0)) / 100));
+      log(st, f.flat != null ? `　　回復 ${fmt(f.flat)}` : `　　回復 ${pct.toFixed(0)}%`);
       break;
     }
     // --- 機制類 ---
@@ -679,7 +696,7 @@ function ssEffect(st, u, f, ctx, meta) {
       break;
     }
     case "asExtra": (st.team.asExtras ||= []).push({ who: f.who, times: f.times, eff: f.eff || 0, turns: f.turns }); log(st, `　　AS 多發動 ${f.times} 次（${f.turns} 回合）`); break;
-    case "counter": u.counter = { turns: f.turns, eff: f.eff }; log(st, `　　${u.name} 反擊待機 ${f.turns} 回合`); break;
+    case "counter": u.counter = { turns: f.turns, eff: f.eff + extraSum(st, u, f.extra, "eff") }; log(st, `　　${u.name} 反擊待機 ${f.turns} 回合`); break;
     case "timedKill": { const e = st.ssTarget && !st.ssTarget.dead ? st.ssTarget : alive[0]; if (e) (st.team.timed ||= []).push({ e, kill: true, after: f.after }); log(st, `　　虛無之瞳：${f.after} 回合後秒殺 ${e?.pos}${e?.boss ? "（Boss 無效）" : ""}`); break; }
     case "copySkill": {
       const lastSS = st.lastSS;
@@ -688,7 +705,12 @@ function ssEffect(st, u, f, ctx, meta) {
       for (const g of lastSS.ss.fx) if (g.type !== "copySkill") ssEffect(st, u, g, ctx, { ...meta, ss: lastSS.ss });
       break;
     }
-    case "regen": st.team.regen = { pct: f.pct, turns: f.turns }; break;
+    case "regen": { // stack：「20連鎖時又逐漸回復…」另一層（條件不成立就沒有）
+      if (!condOK(st, u, f.cond)) break;
+      const r = { pct: f.pct + extraSum(st, u, f.extra, "value"), turns: f.turns };
+      if (f.stack) (st.team.regenPlus ||= []).push(r); else st.team.regen = r;
+      break;
+    }
     case "ssReuse": { // shortcut: 次數+1 近似成「下一次放 SS 不扣充能」且只算一次；真實是回合內可再放一次，要精確時改成記使用次數
       const to = f.to === "all" ? alive : f.to === "self" ? [u] : drainUnits(st, u, f.to);
       to.forEach((x) => { if (!(x.ssReuse?.turns > 0)) x.ssReuse = { uses: f.uses, turns: f.turns }; }); // 效果不重複
@@ -698,16 +720,16 @@ function ssEffect(st, u, f, ctx, meta) {
     case "chargeSelf": addCharge(st, u, f.value); break;
     case "chargeNeighbors": [st.party[u.slot - 1], st.party[u.slot + 1]].filter(Boolean).forEach((x) => addCharge(st, x, f.value)); break;
     case "atkBuff": {
-      const v = (f.value + extraSum(st, u, f.extra, "value")) * scaleOf(st, f);
+      const v = (f.value + extraSum(st, u, f.extra, "value") + (f.byNeighbor ? f.byNeighbor[sameNeighbors(st, u) - 1] ?? 0 : 0)) * scaleOf(st, f);
       (st.team.buffs ||= []).push({ units: f.to ? drainUnits(st, u, f.to) : null, value: v, turns: f.turns, filter: f.filter, who: f.who, owner: f.self ? u : null, subBonus: f.subBonus, crit: f.crit, drain: f.drain, perKill: f.perKill, perHit: f.perHit, byCounter: f.byCounter });
       log(st, `　　攻擊提升 +${fmt(v)}（${f.turns} 回合）`);
       break;
     }
     case "teamReduce": (st.team.reduces ||= []).push({ value: f.value, turns: f.turns, attrs: f.attrs, owner: f.selfOnly ? u : null }); log(st, `　　減傷 ${f.value}%（${f.turns} 回合）`); break;
-    case "allyBlock": st.team.allyBlock = f.value; st.team.allyBlockTurns = f.turns; st.team.allyBlockMode = "threshold"; break;
+    case "allyBlock": st.team.allyBlock = f.value + perCountSum(st, f.perCount, u); st.team.allyBlockTurns = f.turns; st.team.allyBlockMode = f.mode || "threshold"; break;
     case "guts": st.team.guts = { pct: f.pct, turns: f.turns }; st.party.forEach((x) => { x.gutsUsed = false; }); break;
     case "revive": st.party.filter((x) => x.dead && attrMatch(f.filter, x)).forEach((x) => { x.dead = false; x.hp = maxHp(st, x) * pick(f.pct, ctx) / 100; log(st, `　　${x.name} 復活`); }); break;
-    case "delay": for (const e of alive) e.delay = (e.delay || 0) + f.turns; log(st, `　　敵人攻擊延遲 ${f.turns} 回合`); break;
+    case "delay": { const tn = pick(f.turns, ctx); for (const e of alive) e.delay = (e.delay || 0) + tn; log(st, `　　敵人攻擊延遲 ${tn} 回合`); break; }
     case "selfSeal": (f.team ? st.party : [u]).forEach((x) => { x.sealed = f.turns; }); break;
     case "crystalBomb": {
       let pct = f.base;
@@ -997,7 +1019,7 @@ export function runTurn(st, t) {
   st.team.timed = (st.team.timed || []).filter((t) => t.after > 0);
   // 我方持續效果
   const alive = st.party.filter((u) => !u.dead);
-  if (st.team.regen?.turns > 0) { alive.forEach((u) => { u.hp = Math.min(maxHp(st, u), u.hp + maxHp(st, u) * st.team.regen.pct / 100 * advFor(st, u).heal); }); st.team.regen.turns--; }
+  for (const r of [st.team.regen, ...(st.team.regenPlus || [])]) if (r?.turns > 0) { alive.forEach((u) => { u.hp = Math.min(maxHp(st, u), u.hp + maxHp(st, u) * r.pct / 100 * advFor(st, u).heal); }); r.turns--; }
   if (st.team.drain?.turns > 0) { const d = st.team.drain; (d.self ? alive.filter((x) => x === d.self) : d.units ? alive.filter((x) => d.units.includes(x)) : alive).forEach((u) => { u.hp = Math.max(1, u.hp - (d.flat ?? maxHp(st, u) * d.pct / 100)); }); st.team.drain.turns--; }
   for (const b of st.team.buffs || []) if (b.drain) st.chain = Math.max(0, st.chain - b.drain); // 犧牲連鎖強化：每回合扣連鎖
   for (const k of ["buffs", "reduces", "asMults", "asExtras"]) st.team[k] = (st.team[k] || []).filter((b) => --b.turns > 0);

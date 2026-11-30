@@ -1495,3 +1495,106 @@ test("s5 解析：統一大魔術 無視技能反彈夾在全體與屬性之間�
   const r = parseSS("給予敵方全體無視技能反彈火、水屬性傷害，隊伍中精靈持有的火、水屬性越多則再加重傷害（上限值：900、900）", { type: "統一大魔術" });
   assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].extraByUnify, { caps: [900, 900] }); assert.equal(r.fx[0].ignoreReflect, true);
 });
+
+// ---- s7：毒／持續回復／回復／延遲／阻隔／比例削減／防禦／反擊／雙重AS／無屬性變化／解除反轉 ----
+const full7 = (t) => { const r = parseSS(t); assert.equal(r.status, "full", r.rest); return r.fx; };
+test("s7 解析：毒（固定傷害／中毒效果／依連鎖／顏色累計）", () => {
+  assert.deepEqual(full7("給予敵方全體毒攻擊固定3000傷害4回合"), [{ type: "enemyPoison", target: "all", value: 3000, turns: 4 }]);
+  assert.deepEqual(full7("無視技能反彈，依照連鎖數賦予敵方全體中毒效果5回合（效果值：33000，20ch以上：66000）")[0].value, { byChain: [[0, 33000], [20, 66000]] });
+  const p = full7("無視技能反彈賦予敵方全體中毒效果5回合（效果值：55000），任務中回答的問題類型顏色數量為10種顏色以上時提升效果值（效果值：55000），20種顏色以上時持續回合數增加5，再提升效果值（效果值：110000）")[0];
+  assert.deepEqual(p.extra, [{ cond: { colorsTotalAtLeast: 10 }, value: 55000 }, { cond: { colorsTotalAtLeast: 20 }, value: 110000 }]);
+  assert.deepEqual(p.extraTurns, [{ cond: { colorsTotalAtLeast: 20 }, turns: 5 }]);
+  assert.equal(full7("給予敵方全體毒攻擊傷害3回合 [每回合 800 ?]")[0].value, 800);
+});
+test("s7 引擎：中毒效果值依顏色累計加成、多撐回合", () => {
+  const st = team([setSS("賦予敵方全體中毒效果5回合（效果值：1000），任務中回答的問題類型顏色數量為10種顏色以上時提升效果值（效果值：1000），20種顏色以上時持續回合數增加5，再提升效果值（效果值：2000）")]);
+  st.counters = { colorsTotal: 20 };
+  runTurn(st, { ss: [{ pos: 1 }], answer: { color: "火" } });
+  assert.equal(st.enemies[0].poison, 4000);
+  assert.ok(st.enemies[0].poisonTurns >= 9);
+});
+test("s7 解析＋引擎：持續回復（效果值／括號／20連鎖再疊一層／低HP回復更多）", () => {
+  assert.deepEqual(full7("賦予全體隊友持續回復的效果8回合（效果值：20）"), [{ type: "regen", pct: 20, turns: 8 }]);
+  assert.deepEqual(full7("逐漸回復全體隊友的HP4回合 [每回合 10% ?]"), [{ type: "regen", pct: 10, turns: 4 }]);
+  const f = full7("逐漸回復全體隊友的HP3回合，20連鎖時又逐漸回復全體隊友的HP5回合 [每回合 15%, 25%]");
+  assert.deepEqual(f[1], { type: "regen", pct: 10, turns: 5, stack: true, cond: { chainAtLeast: 20 } });
+  assert.deepEqual(full7("逐漸回復全體隊友的HP5回合（效果值：20），剩餘HP在50%以下時回復更多（效果值：10）")[0].extra, [{ cond: { hpBelow: 50 }, value: 10 }]);
+  const run = (chain) => { const s = team([setSS("逐漸回復全體隊友的HP3回合（效果值：15），20連鎖時又逐漸回復全體隊友的HP5回合（效果值：10）")]); s.chain = chain; runTurn(s, { ss: [{ pos: 1 }], answer: { color: "火" } }); return s.team.regenPlus?.length || 0; };
+  assert.equal(run(0), 0);
+  assert.equal(run(25), 1);
+});
+test("s7 解析＋引擎：回復（固定值／一位隊友全部／括號 ?／單屬性越多）", () => {
+  assert.deepEqual(full7("回復全體隊友1000HP"), [{ type: "heal", pct: 0, flat: 1000 }]);
+  assert.deepEqual(full7("回復一位隊友全部HP"), [{ type: "heal", pct: 100, one: true }]);
+  assert.equal(full7("回復全體隊友中量HP [50% ?]")[0].pct, 50);
+  assert.deepEqual(full7("回復全體隊友的HP（效果值：12），隊伍中單屬性的精靈數越多則回復更多（效果值：4）（上限：5階段）")[0].perCount, [{ who: { anyPure: true }, eff: 4 }]);
+  const s = team([setSS("回復一位隊友全部HP"), {}]);
+  s.party[0].hp = 9000; s.party[1].hp = 1000;
+  runTurn(s, { ss: [{ pos: 1 }], answer: { color: "火" } });
+  assert.ok(s.party[1].hp > 9000); // 回復最殘血的
+});
+test("s7 解析＋引擎：延遲（依連鎖／低HP／中毒時又再）與阻隔傷害（升級門檻）", () => {
+  assert.deepEqual(full7("依照連鎖數延遲敵方全體的攻擊回合（效果值：2，20ch以上：4）"), [{ type: "delay", turns: { byChain: [[0, 2], [20, 4]] } }]);
+  assert.deepEqual(full7("延遲敵方全體的攻擊回合（效果值：1，HP20%以下時：2）")[0].extra, [{ cond: { hpBelow: 20 }, turns: 1 }]);
+  assert.deepEqual(full7("使敵方全體的攻擊延遲2回合，自身處於中毒狀態時又再延遲1回合")[0].extra, [{ cond: { poisoned: true }, turns: 1 }]);
+  const d = (chain) => { const s = team([setSS("依照連鎖數延遲敵方全體的攻擊回合（效果值：2，20ch以上：4）")]); s.chain = chain; runTurn(s, { ss: [{ pos: 1 }], answer: { color: "火" } }); return s.enemies[0].delay; };
+  assert.ok(d(25) > d(0));
+  assert.deepEqual(full7("使全體隊友2000以下的全屬性傷害失效50回合，若處於詛咒狀態時則使全體隊友3000以下的全屬性傷害失效")[0].upgrade, { cond: { cursed: true }, value: 3000 });
+  assert.deepEqual(full7("依照連鎖消耗數，賦予全體隊友全屬性傷害失效5回合（效果值：1500、消耗3ch時：3000）")[0].upgrade, { cond: { consumeChain: 3 }, value: 3000 });
+});
+test("s7 解析＋引擎：比例削減的條件段（再＝多一刀、則＝換較大比例）", () => {
+  const a = full7("無視技能反彈減少敵方單體25%HP，剩餘HP在60%以下時再減少15%HP [目前血量]")[0];
+  assert.deepEqual(a.extra, [{ cond: { hpBelow: 60 }, pct: 15 }]);
+  const b = full7("無視技能反彈減少敵方單體15%HP，若處於詛咒狀態則減少30%HP[目前血量]")[0];
+  assert.deepEqual(b.alt, { cond: { cursed: true }, pct: 30 });
+  assert.deepEqual(full7("無視技能反彈，依照特殊技能的使用次數減少敵方單體的HP（效果值：15，15次以上：20）")[0].pct, { bySsUsed: [[0, 15], [15, 20]] });
+  const s = team([setSS("減少敵方單體15%HP，剩餘HP在50%以上時則減少30%HP")]);
+  runTurn(s, { ss: [{ pos: 1 }], answer: { color: "火" } });
+  assert.ok(Math.abs(dealt(s) - 3e8) < 1e7); // HP 滿 → 換成 30%
+});
+test("s7 解析：防禦（點數／低HP升級／[持續?回合]）", () => {
+  assert.deepEqual(full7("減輕5000點全屬性傷害2回合"), [{ type: "allyBlock", mode: "subtract", value: 5000, turns: 2 }]);
+  assert.deepEqual(full7("減輕35%全屬性傷害3回合；剩餘HP在20%以下時則減輕60%，並延長5回合")[0].upgrade, { cond: { hpBelow: 20 }, value: 60, addTurns: 5 });
+  assert.equal(full7("減輕全體隊友15%全屬性傷害3回合，剩餘HP在60%以下時則再減輕45%全屬性傷害")[0].upgrade.value, 60);
+  assert.equal(full7("減輕25%雷屬性傷害 [持續 ? 回合]")[0].turns, 1);
+});
+test("s7 解析＋引擎：物理反擊（多段式）與反擊加重的低HP段", () => {
+  const f = full7("全體隊友技能、多段式物理反擊待機5回合，且物理反擊時加重傷害（效果值：100）；剩餘HP在20%以下時又再加重傷害（效果值：300）");
+  assert.deepEqual(f, [{ type: "counter", turns: 5, eff: 100, extra: [{ cond: { hpBelow: 20 }, eff: 300 }] }]);
+  assert.equal(full7("技能物理反擊待機3回合，剩餘HP在20%以下時又再多段式物理反擊待機 [100%]")[0].eff, 0);
+  const s = team([setSS("全體隊友技能物理反擊待機3回合，且物理反擊時加重傷害（效果值：100）；剩餘HP在20%以下時又再加重傷害（效果值：300）")]);
+  s.party[0].hp = 1000; // 10%
+  runTurn(s, { ss: [{ pos: 1 }], answer: { color: "火" } });
+  assert.equal(s.party[0].counter.eff, 400);
+});
+test("s7 解析：賦予雙重AS（同屬性攻擊力／連鎖再提升／全隊）", () => {
+  const f = full7("隊伍中＜主屬性：雷、複屬性：闇＞精靈的AS攻擊次數+1效果持續3回合，並提升同屬性精靈的攻擊力（效果值：500），15連鎖時再提升（效果值：500），30連鎖時又再提升（效果值：500）");
+  assert.equal(f[0].type, "asExtra"); assert.equal(f[1].type, "atkBuff"); assert.equal(f[1].turns, 3);
+  assert.deepEqual(f[1].extra, [{ cond: { chainAtLeast: 15 }, value: 500 }, { cond: { chainAtLeast: 30 }, value: 500 }]);
+  const g = full7("隊伍中「主屬性：火、複屬性：雷」精靈的AS攻擊次數提升為2次，持續3回合，並提升同屬性精靈的攻擊力（效果值：350）");
+  assert.equal(g[0].times, 1); assert.equal(g[1].value, 350);
+  assert.deepEqual(full7("在10回合之內，將全體隊友的AS攻擊次數提升為2次，並提升攻擊力（效果值：1000）").map((x) => x.type), ["asExtra", "atkBuff"]);
+  assert.equal(full7("隊伍中「主屬性：火、複屬性：雷」全體隊友提升AS攻擊次數和傷害的效果3回合（攻擊次數：2，傷害：200）")[0].eff, 200);
+});
+test("s7 解析：無屬性變化（減傷＋攻擊強化＋連鎖再提升）", () => {
+  const f = full7("將全體隊友轉為無屬性3回合，並減輕25%傷害，再給予提升攻擊力的效果（效果值：400）");
+  assert.deepEqual(f, [{ type: "teamReduce", value: 25, turns: 3 }, { type: "atkBuff", value: 400, turns: 3 }]);
+  const g = full7("將全屬性隊友轉為無屬性3回合，並賦予減輕80%闇屬性傷害以及提升攻擊力的效果（效果值：400），15連鎖再提升（效果值：300），30連鎖時又再提升（效果值：300）");
+  assert.deepEqual(g[0], { type: "teamReduce", value: 80, turns: 3, attrs: ["闇"] });
+  assert.equal(g[1].extra.length, 2);
+});
+test("s7 解析＋引擎：解除反轉特殊效果（依解除人數取段）", () => {
+  const t = "解除全體隊友的反轉屬性，並依照解除反轉屬性的精靈數賦予全體隊友技能充填效果（3名以下效果值：1）（4名效果值：2）（5名效果值：4）";
+  assert.deepEqual(full7(t)[0].tiers.map((x) => [x.min, x.fx[0].value]), [[0, 1], [4, 2], [5, 4]]);
+  const s = team([setSS(t), {}]);
+  s.party[1].swap = { orig: ["水", "火"], turns: 3, mult: 1 }; s.party[1].attrs = ["火", "水"];
+  runTurn(s, { ss: [{ pos: 1 }], answer: { color: "火" } });
+  assert.deepEqual(s.party[1].attrs, ["水", "火"]);
+  assert.equal(s.party[1].swap, null);
+});
+test("s7 解析：刪去回答（連鎖消耗／HP條件，答案選項不模擬）", () => {
+  full7("依照連鎖消耗數刪除答案選項（選項數量：2個，消耗3ch時：可找出答案）");
+  full7("刪除1個答案選項，消耗1連鎖可再刪除1個");
+  full7("刪除2個答案選項，剩餘HP在80%以下可找出答案");
+  full7("刪除2個答案選項，HP全滿時可找出答案");
+});
