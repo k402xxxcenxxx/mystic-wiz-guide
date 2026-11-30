@@ -72,8 +72,10 @@ function take(ctx, re, fn) {
   });
 }
 // 句中的條件（「7連鎖時」「3連鎖時可」「剩餘HP在50%以上時」）先標出位置並從原文拿掉
-function markConds(ctx) {
-  const re = /(\d+)連鎖時(?:又)?(?:可)?，?(?=[^（。；]*?(?:提升|攻擊|回復|給予|發動|對敵|進行|減輕|吸收|連續))|剩餘HP在(\d+)%以上時，?(?:可)?(?=[^（，。；]*?(?:提升|攻擊|回復|給予|發動|對敵|進行))|問題類型擁有(\d)種(?:以上的)?顏色(?:以上)?時(?!則連續)，?(?:可)?(?=[^（，。；]*?(?:提升|回復|給予|加重))/g;
+function markConds(ctx, asVerbs = false) {
+  let re = /(\d+)連鎖時(?:又)?(?:可)?，?(?=[^（。；]*?(?:提升|攻擊|回復|給予|發動|對敵|進行|減輕|吸收|連續))|剩餘HP在(\d+)%以上時，?(?:可)?(?=[^（，。；]*?(?:提升|攻擊|回復|給予|發動|對敵|進行))|問題類型擁有(\d)種(?:以上的)?顏色(?:以上)?時(?!則連續)，?(?:可)?(?=[^（，。；]*?(?:提升|回復|給予|加重))/g;
+  // AS 的分段句另有「再加重連擊傷害」「恢復更多」「又再進一步」
+  if (asVerbs) re = new RegExp(re.source.replace("(?:提升|攻擊|", "(?:提升|恢復|加重(?:連擊|特效)|進一步|攻擊|").replace("(\\d+)連鎖時", "(?<!消耗)(\\d+)連鎖時"), "g");
   ctx.rest = ctx.rest.replace(re, (...m) => {
     const off = m[m.length - 2], s = m[0];
     ctx.condEnd.set(off + s.length, m[1] ? { chainAtLeast: n(m[1]) } : m[2] ? { hpAbove: n(m[2]) } : { colorsAtLeast: n(m[3]) });
@@ -355,11 +357,14 @@ export function parseAS(info) {
   // 效果前面緊接的條件優先，其次是句首條件
   const push = (f) => { if (!f.cond && (c.cur || lead)) f.cond = c.cur || lead; fx.push(f); };
   // 句子本身就含「N連鎖時」的分段寫法，要在 markConds 抽走條件之前比對
-  take(c, /提升給予敵方(單體|全體)的傷害（效果值：(\d+)）((?:，\d+連鎖時(?:傷害提升|再提升|又再提升|又再進一步提升)（效果值：\d+）)+)/, (m) => {
-    let acc = n(m[2]); const tiers = [[0, acc]];
-    for (const x of m[3].matchAll(/(\d+)連鎖時[^（]*（效果值：(\d+)）/g)) { acc += n(x[2]); tiers.push([n(x[1]), acc]); }
-    push({ type: "asDamage", target: T(m[1]), eff: { byChain: tiers } });
+  take(c, /(?:(\d+)連鎖時(?:可)?(?:消耗全體隊友MAXHP的(\d+)%)?)?提升給予敵方(單體|全體)的傷害（效果值：(\d+)）((?:，\d+連鎖時(?:傷害提升|再提升|又再提升|又再進一步提升)（效果值：\d+）)+)/, (m) => {
+    let acc = n(m[4]); const tiers = m[1] ? [[0, 0], [n(m[1]), acc]] : [[0, acc]];
+    for (const x of m[5].matchAll(/(\d+)連鎖時[^（]*（效果值：(\d+)）/g)) { acc += n(x[2]); tiers.push([n(x[1]), acc]); }
+    if (m[2]) push({ type: "asTeamCost", pct: n(m[2]), ...(m[1] ? { cond: { chainAtLeast: n(m[1]) } } : {}) });
+    push({ type: "asDamage", target: T(m[3]), eff: { byChain: tiers } });
   });
+  // 「連續攻擊3次，4連鎖時再加重傷害 [共 200%, 300%]」
+  take(c, /連續攻擊敵方(單體|全體)(\d+)次，(\d+)連鎖時再加重傷害\s*\[共?(\d+)%,(\d+)%\]/, (m) => { push({ type: "asDamage", target: T(m[1]), eff: { byChain: [[0, n(m[4]) - 100], [n(m[3]), n(m[5]) - 100]] }, hits: n(m[2]) }); });
   // 依結晶數（拉吉特、凱涅斯）：傷害／連擊、自己的答題倍率、右邊隊友的答題倍率、自己的技能充填
   const byC = (a, b, c2) => ({ byCrystals: [Number(a), Number(b), Number(c2)] });
   take(c, /依照裝備中的潛在結晶數量?(?:提升給予敵方單體的傷害|連續攻擊敵方單體(\d+)次)（0個：(\d+)，1個：(\d+)，2個：(\d+)）/, (m) => { push({ type: "asDamage", eff: byC(m[2], m[3], m[4]), ...(m[1] ? { hits: n(m[1]) } : {}) }); });
@@ -371,7 +376,7 @@ export function parseAS(info) {
     const tiers = [[0, n(m[3])], ...[...m[4].matchAll(/(\d+)次以上：(\d+)/g)].map((x) => [n(x[1]), n(x[2])])];
     push({ type: "asDamage", target: T(m[1]), eff: { byAsHits: tiers }, hits: n(m[2]) });
   });
-  markConds(c);
+  markConds(c, true);
 
   // --- 句型變體（2026-11-30 第二批）---
   take(c, /，?(?:使用|消耗)(?:全體)?隊友MAXHP的(\d+)%，?/, (m) => { push({ type: "asTeamCost", pct: n(m[1]) }); });
@@ -513,8 +518,18 @@ export function parseAS(info) {
   take(c, /，?敵方若為(.)屬性時又再提升（效果值：(\d+)）/, (m) => { const d = last(fx, "asDamage"); if (!d) return false; d.special = { attrs: [m[1]], eff: n(m[2]) }; });
   take(c, /，?敵方若為([^屬，。；]{1,4})時又再提升（效果值：(\d+)）/, (m) => { const d = last(fx, "asDamage"); if (!d) return false; d.raceSpecial = { races: [m[1]], eff: n(m[2]) }; });
   take(c, /，?不論敵方人數多寡/, () => {});
+  // 連擊數隨連鎖提升（條件已被 markConds 抽走）：「20連鎖時可4連擊，並加重特效傷害」「10連鎖時提升為5次並加重傷害」「6連鎖時恢復更多」
+  const hitsTier = (m, hits) => {
+    const d = last(fx, "asDamage"); if (!d || !c.cur?.chainAtLeast) return false;
+    const t = d.hits?.byChain || [[0, d.hits ?? 1]]; t.push([c.cur.chainAtLeast, hits]); d.hits = { byChain: t };
+    (d.extra ||= []).push({ cond: c.cur, eff: n(m[2]) });
+  };
+  take(c, /(\d+)連擊，並加重(?:特效)?傷害（效果值：(\d+)）/, (m) => hitsTier([0, 0, m[2]], n(m[1])));
+  take(c, /提升為(\d+)次(?:並|再)加重傷害（效果值：(\d+)）/, (m) => hitsTier([0, 0, m[2]], n(m[1])));
+  take(c, /提升為(\d+)次(?:並|再)加重傷害（效果值：(\d+)）/, (m) => hitsTier([0, 0, m[2]], n(m[1])));
+  take(c, /恢復更多（效果值：(\d+)）/, (m) => { if (!c.cur) return false; return addExtra(c.cur, n(m[1]), ["asHeal"]); });
   // 條件已被 markConds 抽走時剩下的「提升連擊傷害（效果值）」「又再提升（效果值）」→ 接到前一個 AS 效果
-  take(c, /(?:提升連擊傷害|(?:傷害)?(?:又再|再)?(?:進一步)?(?:提升|加重)(?:連擊)?(?:傷害)?|回復更多)（效果值：(\d+)）/, (m) => { if (!c.cur) return false; return addExtra(c.cur, n(m[1])); });
+  take(c, /(?:提升連擊傷害|(?:傷害)?(?:又再|再)?(?:進一步)?(?:提升|加重)(?:連擊|特效)?(?:傷害)?|再?進一步|回復更多)（效果值：(\d+)）/, (m) => { if (!c.cur) return false; return addExtra(c.cur, n(m[1])); });
 
   // 有條件的加成（最後）
   take(c, R(COND + "[^（，。；]*?(?:再|又再)?(?:加重傷害|提升(?:連擊)?傷害|提升|回復更多)（效果值：(\\d+)）"), (m) => {
