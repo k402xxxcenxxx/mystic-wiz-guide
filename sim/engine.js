@@ -70,7 +70,7 @@ function makeUnit(card, spec, db, slot) {
   let hp = card.base.hp + mana, atk = card.base.atk + mana;
   const u = {
     name: spec.label || card.short || card.name, card, slot, pots, crystals, spec,
-    attrs: card.attr, dmgMult: 1, takenMult: 1, quick: 0, chainStart: 0, immune: new Set(),
+    attrs: card.attr, dmgMult: 1, takenMult: 1, takenBy: [], takenFlat: [], quick: 0, chainStart: 0, immune: new Set(),
     statUp: { hp: 0, atk: 0 }, charge: 0, inL: false, dead: false, asMult: 1, curse: 0,
   };
   if (crystals.some((c) => c.fx.some((f) => f.type === "swapHpAtk"))) [hp, atk] = [atk, hp];
@@ -78,7 +78,9 @@ function makeUnit(card, spec, db, slot) {
     switch (f.type) {
       case "selfStat": hp += f.hp || 0; atk += f.atk || 0; break; // 只認 hp／atk 欄位
       case "dmgMult": u.dmgMult *= f.value; hp += f.hp || 0; break;
-      case "dmgTakenMult": u.takenMult *= f.value; break;
+      case "dmgTakenMult": if (f.attrs || f.races) u.takenBy.push(f); else u.takenMult *= f.value; break; // 指定屬性／種族敵人：依來襲敵人屬性、種族算（takenMult）
+      case "dmgTakenFlat": u.takenFlat.push(f); break;
+      case "colorDmgMult": u.colorMult = f; break;
       case "quickSkill": u.quick += f.value; break;
       case "chainStart": u.chainStart += f.value; break;
       case "immune": f.what.forEach((w) => u.immune.add(w)); break;
@@ -125,7 +127,7 @@ function matches(st, filter, u) {
   if (filter.sub && u.attrs.length < 2) return false;
   if (filter.subAttr && u.attrs[1] !== filter.subAttr) return false;
   if (filter.mainAttr && u.attrs[0] !== filter.mainAttr) return false;
-  if (filter.race && u.card.race !== filter.race) return false;
+  if (filter.race && ![].concat(filter.race).includes(u.card.race)) return false;
   return true;
 }
 function teamStat(st, u, stat) {
@@ -134,7 +136,8 @@ function teamStat(st, u, stat) {
   const add = (f, owner) => {
     if (f.type !== "teamStat" || f.stat !== stat) return;
     if (f.needAttrs && ac < f.needAttrs) return;
-    if (matches(st, f.filter, u)) v += f.value + (f.bonusAt5 && ac >= 5 ? f.bonusAt5 : 0);
+    if (f.formSS && u.inL) return; // 特殊技能型態的隊友＝還沒進傳奇型態
+    if (matches(st, f.filter, u)) v += f.value + (f.bonusAt5 && ac >= 5 ? f.bonusAt5 : 0) + (f.bonusSS && !owner.inL ? f.bonusSS : 0) + (f.bonusLeader && (f.bonusLeaderHelper ? owner.slot <= 0 : owner.slot === 0) ? f.bonusLeader : 0);
   };
   for (const o of st.all) {
     openPots(o.card, o.spec).forEach((p) => p.fx.forEach((f) => add(f, o)));
@@ -157,7 +160,9 @@ export function atkOf(st, u) { return u.cardAtk * (u.swap?.mult ?? 1) + teamStat
 function maxCd(u) { return Math.max(ssCd(u, u.card.ss1), ssCd(u, u.card.ss2)); }
 function ssCd(u, ss) {
   if (!ss) return 0;
-  const base = ss.cdGrows ? (u.k ?? ss.cd) : ss.cd;
+  const baseName = (t) => (t || "").replace(/\((全體|單體|自身|指定屬性)\)/g, "");
+  const cut = [...openPots(u.card, u.spec), ...u.crystals.filter((c) => c.active)].flatMap((x) => x.fx).filter((g) => g.type === "ssCdCut" && (g.afterFirst ? (u.ssCount || 0) >= 1 : g.skills.some((k) => baseName(k) === baseName(ss.type)))).reduce((a, g) => a + g.value, 0); // 潛能／結晶縮短 SS 回合數（至少 1）
+  const base0 = ss.cdGrows ? (u.k ?? ss.cd) : ss.cd, base = cut ? Math.max(1, base0 - cut) : base0;
   const r = ss.fx?.find((g) => g.type === "cdReduce"); // 隊友每承受 N 次傷害，所需答對數 −M（下限 L；累計次數由 hurtAlly 記在 u.cdHits）
   return r ? Math.max(Math.min(r.min, base), base - r.by * Math.floor((u.cdHits || 0) / r.per)) : base;
 }
@@ -314,16 +319,18 @@ function scaleOf(st, f) {
 }
 
 // ---------- 我方受到傷害 ----------
-function takenMult(st, u, phase, attr) {
+function takenMult(st, u, phase, attr, race) {
   let m = u.takenMult * advFor(st, u).taken;
+  for (const t of u.takenBy) if ((t.attrs ? attr && t.attrs.includes(attr) : race && t.races.includes(race))) m *= t.value;
   if (st.team.panelReduce && phase !== "ss") m *= 1 - st.team.panelReduce / 100;
   if (st.rules.asPartyReduce && st.team.asReduce && phase === "enemy") m *= 1 - st.team.asReduce / 100;
   for (const r of st.team.reduces || []) if ((!r.owner || r.owner === u) && (!r.attrs || !attr || r.attrs.includes(attr))) m *= 1 - r.value / 100;
   return m;
 }
-function hurtAlly(st, u, raw, phase, why) {
+function hurtAlly(st, u, raw, phase, why, src) {
   if (u.dead) return;
-  let d = raw * takenMult(st, u, phase);
+  let d = raw * takenMult(st, u, phase, src?.attr, src?.race); // shortcut: 來襲攻擊的屬性＝敵人本身屬性，要精準再讀敵方技能的屬性
+  for (const t of u.takenFlat) if (!t.attrs || (src?.attr && t.attrs.includes(src.attr))) d = Math.max(0, d - t.value);
   if (phase === "enemy" || phase === "pre" || phase === "anger") { st.hitsTaken = (st.hitsTaken || 0) + 1; count(st, "hitsTaken", 1); count(st, "damageTaken", d); st.party.forEach((x) => { x.cdHits = st.hitsTaken; }); } // 累計承受傷害（每位隊友被打一下算一次；推測）；cdHits 給 cdReduce 用（shortcut: 累計不歸零，放過 SS 也不重算）
   // 阻隔傷害兩種：EX-AS（純粹夢魔 L）每一下扣固定值（5-2 實戰 HP 對得上）；SS「使 N 以下的傷害失效」是門檻
   if (st.team.allyBlockTurns > 0 && phase === "enemy") d = st.team.allyBlockMode === "threshold" ? (d <= st.team.allyBlock ? 0 : d) : Math.max(0, d - st.team.allyBlock);
@@ -344,7 +351,7 @@ function enemyAction(st, e, a, phase) {
     case "attackAll": case "pierceAttackAll": {
       const extra = a.perDead ? a.perDead * st.enemies.filter((o) => o.dead).length : 0;
       const raw = (a.dmg + extra) * curseMult(e);
-      const ds = alive.map((u) => hurtAlly(st, u, raw, "enemy", `${e.pos}攻擊`));
+      const ds = alive.map((u) => hurtAlly(st, u, raw, "enemy", `${e.pos}攻擊`, e));
       log(st, `　${e.pos}：全體 ${fmt(raw)} → 每人約 ${fmt(Math.max(...ds, 0))}`);
       // 物理反擊：待機中的隊友被打到就反擊攻擊者（倍率 100%＋效果值；推測）
       for (const u of alive) if (!u.dead && u.counter?.turns > 0 && !e.dead) {
@@ -470,6 +477,7 @@ function useSS(st, u, want) {
   const wasLB = st.team.limitBreak > 0;
   const totalBefore = enemyTotal(st);
   if (u.ssReuse?.uses > 0 && u.ssReuse.turns > 0) { u.ssReuse.uses--; log(st, `　　${u.name} 使用次數 +1 生效：充能不歸零`); } else { u.charge = 0; u.inL = false; }
+  u.ssCount = (u.ssCount || 0) + 1; // 給「第二次之後縮短回合數」用
   st.ssUsedInBattle++;
   st.ssUsedTotal = (st.ssUsedTotal || 0) + 1;
   log(st, `　${u.name}：${ss.name}`);
@@ -783,7 +791,7 @@ function answer(st, ans) {
   for (const u of actors) {
     const as = asOf(u);
     if (!as) continue;
-    const ctx = { ...ctxOf(st, u), colors };
+    const ctx = { ...ctxOf(st, u), colors, asType: as.type };
     let mult = 1;
     const left = st.party[st.party.indexOf(u) - 1]; // 左邊隊友 AS 裡的「降低右方相鄰隊友的答題攻擊倍率」
     const pen = left && !left.dead && asOf(left)?.fx.find((g) => g.type === "asRightNeighborMult");
@@ -855,23 +863,30 @@ function perCountHits(st, list, u) {
   return v;
 }
 
+// 結晶／潛能的「答題技能「X」效果值上升」：AS 類型（例：回復・強化攻擊）有包含那個名稱才算；回復加在回復量，其餘加在傷害效果值。shortcut: 不分 AS 內哪一段，複合類型時整個傷害 fx 都加，要精準再把 fx 對到類型段落
+function asBoostOf(u, ctx) {
+  const parts = (ctx.asType || "").split("・").map((t) => t.replace(/[（(].*$/, ""));
+  const r = { eff: 0, heal: 0, hits: 0 };
+  for (const g of [...openPots(u.card, u.spec), ...u.crystals.filter((c) => c.active)].flatMap((x) => x.fx)) if (g.type === "asBoost") for (const k of g.skills) if (parts.includes(k)) { if (k === "回復") r.heal += g.value; else { r.eff += g.value; r.hits += g.hits || 0; } }
+  return r;
+}
 function asEffect(st, u, f, ctx, target, mult) {
   if (!condOK(st, u, f.cond, ctx.colors)) return;
   switch (f.type) {
     case "asHeal": {
-      const pct = (pick(f.pct, ctx) + extraSum(st, u, f.extra, "eff", ctx.colors) + perCountSum(st, f.perCount, u)) * advFor(st, u).heal;
+      const pct = (pick(f.pct, ctx) + asBoostOf(u, ctx).heal + extraSum(st, u, f.extra, "eff", ctx.colors) + perCountSum(st, f.perCount, u)) * advFor(st, u).heal;
       st.party.filter((x) => !x.dead && matches(st, f.filter, x) && attrMatch(f.filter, x)).forEach((x) => healUnit(st, x, maxHp(st, x) * (pct + (f.subBonus && subBonusOK(x, f.subBonus) ? f.subBonus.value * advFor(st, u).heal : 0) + (f.raceBonus?.races.includes(x.card.race) ? f.raceBonus.eff * advFor(st, u).heal : 0)) / 100));
       log(st, `　　${u.name} 回復 ${pct.toFixed(1)}%`);
       break;
     }
     case "asDamage": {
-      let eff = pick(f.eff, ctx) + (f.lowHpBonus && u.hp / maxHp(st, u) <= (f.lowHpAt ?? 50) / 100 ? f.lowHpBonus : 0) + extraSum(st, u, f.extra, "eff", ctx.colors) + asBuffFor(st, u) + (ctx.extraEff || 0);
+      let eff = pick(f.eff, ctx) + (f.lowHpBonus && u.hp / maxHp(st, u) <= (f.lowHpAt ?? 50) / 100 ? f.lowHpBonus : 0) + extraSum(st, u, f.extra, "eff", ctx.colors) + asBuffFor(st, u) + (ctx.extraEff || 0) + asBoostOf(u, ctx).eff;
       eff += perCountSum(st, f.perCount, u);
       for (const b of f.byCounter || []) eff += b.max * Math.min(1, counterVal(st, b) / b.cap); // 依任務累計數字（線性；推測）
       if (f.raceBonus && f.raceBonus.races.includes(u.card.race)) eff += f.raceBonus.eff;
       if (f.perDead) eff += f.perDead * st.party.filter((x) => x.dead).length;            // 悲嘆的憤怒
       if (f.perRace) eff += (f.perRace.leaderEff && u.slot === 0 ? f.perRace.leaderEff : f.perRace.eff) * st.party.filter((x) => !x.dead && f.perRace.races.includes(x.card.race)).length; // 種族數攻擊
-      const hits = f.hitsIf && condOK(st, u, f.hitsIf.cond) ? f.hitsIf.hits : pick(f.hits ?? 1, ctx) + perCountHits(st, f.perCount, u); // hitsIf：條件成立時連擊數改成 N
+      const hits = f.hitsIf && condOK(st, u, f.hitsIf.cond) ? f.hitsIf.hits : pick(f.hits ?? 1, ctx) + perCountHits(st, f.perCount, u) + asBoostOf(u, ctx).hits; // hitsIf：條件成立時連擊數改成 N
       const selfMult = f.selfMult ? pick(f.selfMult, ctx) : 1;
       let targets = f.target === "all" || f.target === "spread" || (f.allAt && condOK(st, u, f.allAt)) ? targetsOf(st) : [target].filter((e) => e && !e.dead);
       // 屬性特效 AS 只打符合屬性的敵人
@@ -881,7 +896,7 @@ function asEffect(st, u, f, ctx, target, mult) {
       for (const e of targets) {
         const sp = (f.perPartyAttr ? f.perPartyAttr * Math.min(5, st.party.filter((x) => !x.dead && x.attrs.includes(e.attr)).length) : 0) + (f.special && f.special.attrs.includes(e.attr) && condOK(st, u, f.special.cond, ctx.colors) ? f.special.eff : 0) + (f.raceSpecial && f.raceSpecial.races.includes(e.race) ? f.raceSpecial.eff : 0);
         const cp = critOf(st, u, ctx.colors);
-        const raw = (1 + cp / 100 * (st.rules.critMult - 1)) * atkOf(st, u) * (100 + eff + sp) / 100 * (1 + (st.chain + (st.team.chainTemp || 0)) / 100) * advFor(st, u).dealt * u.dmgMult * selfMult * mult / split;
+        const raw = (1 + cp / 100 * (st.rules.critMult - 1)) * atkOf(st, u) * (100 + eff + sp) / 100 * (1 + (st.chain + (st.team.chainTemp || 0)) / 100) * advFor(st, u).dealt * u.dmgMult * (u.colorMult && ctx.colors >= u.colorMult.n ? u.colorMult.value : 1) * selfMult * mult / split; // colorMult：shortcut 「答對 N 色」當成 N 色以上，要精準再改成剛好 N 色
         // AS 連擊：每一下都是完整效果值（沿用 5-1 校驗過的算法）；SS 多重魔術才是平分
         for (let i = 0; i < hits; i++) { const d = hitEnemy(st, e, raw, u.attrs[0], "as", { pierceBarrier: f.pierceBarrier, phase: "answer" }); tot += d; if (d > 0) count(st, "asHits", 1); for (const t of [1e5, 1.5e5, 2e5, 2.5e5]) if (d >= t) count(st, "big" + t, 1); }
       }

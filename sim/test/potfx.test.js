@@ -3,6 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { parsePotential, parseLCondition } from "../potfx.js";
 import { loadDb } from "../load-node.js";
+import { buildParty, startBattle, runTurn, maxHp } from "../engine.js";
+import { parseAS } from "../skillfx.js";
 
 const db = loadDb();
 // 維基原文（2026-11-29 讀取）
@@ -41,7 +43,7 @@ test("潛在結晶文字", () => {
   assert.deepEqual(parsePotential("美味結晶【毒一無餓的蛋糕】：服用後失去戰鬥力，並更換為候補清單中的精靈").fx, [{ type: "swapToHelper" }]);
   assert.equal(parsePotential("擅自演出【子川分】：賦予裝備的精靈中毒效果（效果值：1000，持續回合數：∞）").fx[0].type, "selfPoison");
   assert.deepEqual(parsePotential("旋風之劍【蛋糕切割器】：複屬性為火屬性的全體隊友攻擊力上升200點，裝備此結晶之精靈若為特殊技能型態，又再上升200點").fx[0].filter, { subAttr: "火" });
-  assert.equal(parsePotential("100%黑巧克力蛋糕：提升隊伍中神族種族的全體隊友500點HP").applied, false);
+  assert.equal(parsePotential("100%黑巧克力蛋糕：提升隊伍中神族種族的全體隊友500點HP").applied, true); // 種族隊友已支援（見檔尾）
 });
 
 test("傳奇型態條件", () => {
@@ -56,4 +58,100 @@ test("爆擊類潛能：命運之刃 20%、進 L 必定／機率爆擊", () => {
   const r = parsePotential("困獸結晶【籠中鳥】：傳奇型態時僅自己有80%的機率發動爆擊1回合");
   assert.deepEqual(r.fx, [{ type: "lCrit", p: 80, turns: 1 }]); assert.equal(r.applied, true);
   assert.equal(parsePotential("聖劍：傳奇型態時僅自己有極低機率發動爆擊5回合").applied, false);
+});
+
+// ---------- 潛能覆蓋率補強（s8）----------
+const P = (t) => parsePotential(t);
+test("潛能：減輕指定屬性／種族敵人傷害、固定減傷", () => {
+  assert.deepEqual(P("減輕10%闇屬性傷害").fx, [{ type: "dmgTakenMult", value: 0.9, attrs: ["闇"] }]);
+  assert.deepEqual(P("減輕20%火‧光‧雷屬性傷害").fx, [{ type: "dmgTakenMult", value: 0.8, attrs: ["火", "光", "雷"] }]);
+  assert.deepEqual(P("減輕10%魔族敵人造成的傷害").fx, [{ type: "dmgTakenMult", value: 0.9, races: ["魔族"] }]);
+  assert.deepEqual(P("減輕20%神族與魔族敵人造成的傷害").fx[0].races, ["神族", "魔族"]);
+  assert.deepEqual(P("減輕500點全屬性傷害").fx, [{ type: "dmgTakenFlat", value: 500 }]);
+  assert.deepEqual(P("減輕1000點光‧闇屬性傷害").fx, [{ type: "dmgTakenFlat", value: 1000, attrs: ["光", "闇"] }]);
+});
+test("潛能：答題技能效果值上升、連擊數增加", () => {
+  assert.deepEqual(P("答題技能「回復」的效果值上升4點").fx, [{ type: "asBoost", skills: ["回復"], value: 4 }]);
+  assert.deepEqual(P("答題技能「連擊」的效果值上升200點，並增加2連擊數").fx, [{ type: "asBoost", skills: ["連擊"], value: 200, hits: 2 }]);
+  assert.deepEqual(P("答題技能「連擊」的連擊數增加3").fx, [{ type: "asBoost", skills: ["連擊"], value: 0, hits: 3 }]);
+  assert.equal(P("答題技能「回復」、「防禦」的效果值上升5點").applied, false); // 防禦沒模擬
+});
+test("潛能：縮短 SS 回合數（指定類型／第二次之後）", () => {
+  assert.deepEqual(P("縮短特殊技能「比例削減」發動回合數1回合").fx, [{ type: "ssCdCut", skills: ["比例削減"], value: 1 }]);
+  assert.deepEqual(P("縮短第二次之後發動特殊技能回合數1回合").fx, [{ type: "ssCdCut", skills: ["*"], afterFirst: true, value: 1 }]);
+});
+test("潛能：傷害倍率加 HP、答對 N 色倍率", () => {
+  assert.deepEqual(P("將給予敵方的傷害變為1.3倍，並增加100點HP").fx, [{ type: "dmgMult", value: 1.3, hp: 100 }]);
+  assert.deepEqual(P("答對3色問題類型時，將給予敵方的傷害變為1.1倍。").fx, [{ type: "colorDmgMult", n: 3, value: 1.1 }]);
+});
+test("潛能：複屬性／種族／特殊技能型態／隊長加成的隊友能力值", () => {
+  assert.deepEqual(P("提升複屬性為闇屬性的全體隊友600攻擊力").fx, [{ type: "teamStat", stat: "atk", value: 600, filter: { subAttr: "闇" } }]);
+  assert.equal(P("提升複屬性為雷屬性的全體隊友200攻擊力和HP、COST-10").fx.length, 2);
+  assert.deepEqual(P("提升隊伍中魔族與術士種族的全體隊友300點HP").fx, [{ type: "teamStat", stat: "hp", value: 300, filter: { race: ["魔族", "術士"] } }]);
+  assert.deepEqual(P("提升種族為亞人、物質全體隊友的攻擊力300點").fx[0].filter, { race: ["亞人", "物質"] });
+  assert.deepEqual(P("種族為龍族、戰士的全體隊友攻擊力和HP上升500點").fx.map((f) => f.filter.race), [["龍族", "戰士"], ["龍族", "戰士"]]);
+  assert.deepEqual(P("特殊技能型態的全體隊友HP上升100點"), { ...P("特殊技能型態的全體隊友HP上升100點"), fx: [{ type: "teamStat", stat: "hp", value: 100, formSS: true }], applied: true });
+  assert.equal(P("全體隊友攻擊力上升1200點，若自己為特殊技能型態時又再上升500點").fx[0].bonusSS, 500);
+  assert.equal(P("火屬性隊友的HP上升300點，若為隊長時又再提升300點").fx[0].bonusLeader, 300);
+  const h = P("提升隊伍中戰士種族的全體隊友500點HP，裝備此結晶之精靈若為隊長或援助者，則HP上升300點");
+  assert.deepEqual([h.fx[0].bonusLeader, h.fx[0].bonusLeaderHelper, h.applied], [300, true, true]);
+  assert.equal(P("若為隊長時，提升隊伍中神族、亞人、物質、魔法生物種族的全體隊友500點攻擊力").applied, false); // 只有隊長才有，沒支援
+  assert.equal(P("EX-AS型態的全體隊友HP上升200點，若自己為特殊技能型態時又再上升200點").applied, "partial");
+});
+test("潛能：只影響獎勵／COST／資訊的不影響模擬", () => {
+  for (const t of ["COST-1", "隊伍COST-10", "提升獲得的經驗值50%", "提升獲得的金幣 [+30%]", "延長1秒EXCELLENT回答時間", "使戰鬥中的問答難易度下降", "看穿敵方下次的行動"]) assert.deepEqual([P(t).fx, P(t).applied], [[], true], t);
+});
+
+// 引擎：用假卡驗證
+const pdb = (card, extra = {}) => ({ cards: { 1: { id: 1, name: "測", short: "測", attr: ["火"], race: "戰士", base: { hp: 10000, atk: 10000 }, potentials: [], ...card } }, crystals: {} });
+const run1 = (card, enemy, turns = 1, answer = null, spec = {}) => {
+  const st = buildParty({ team: [{ card: 1, mana: 0, ...spec }] }, pdb(card));
+  startBattle(st, { name: "t", enemies: [{ pos: "中", attr: "雷", hp: 1e9, ...enemy }] }, 1);
+  for (let i = 0; i < turns; i++) runTurn(st, { ss: [], answer });
+  return st;
+};
+const atk1000 = { cycle: [[{ type: "attackAll", dmg: 1000 }]] };
+test("引擎：減輕指定屬性／種族敵人傷害與固定減傷", () => {
+  const lost = (fx, enemy) => { const st = run1({ potentials: [{ fx }] }, { ...atk1000, ...enemy }); return maxHp(st, st.party[0]) - st.party[0].hp; };
+  const none = lost([], { attr: "闇" });
+  assert.ok(none > 0);
+  assert.ok(Math.abs(lost([{ type: "dmgTakenMult", value: 0.9, attrs: ["闇"] }], { attr: "闇" }) / none - 0.9) < 1e-9);
+  assert.equal(lost([{ type: "dmgTakenMult", value: 0.9, attrs: ["闇"] }], { attr: "水" }), none, "別的屬性不減");
+  assert.ok(Math.abs(lost([{ type: "dmgTakenMult", value: 0.9, races: ["魔族"] }], { attr: "闇", race: "魔族" }) / none - 0.9) < 1e-9);
+  assert.equal(lost([{ type: "dmgTakenMult", value: 0.9, races: ["魔族"] }], { attr: "闇", race: "龍族" }), none);
+  assert.equal(none - lost([{ type: "dmgTakenFlat", value: 300 }], { attr: "闇" }), 300);
+});
+test("引擎：asBoost 加 AS 效果值與連擊數、回復加回復量", () => {
+  const card = { as1: { type: "連擊", fx: parseAS("提升給予敵方單體的傷害（效果值：100）").fx } };
+  const dmg = (fx) => { const st = run1({ ...card, potentials: [{ fx }] }, {}, 1, { color: "火" }); return 1e9 - st.enemies[0].hp; };
+  const b = dmg([]);
+  assert.ok(dmg([{ type: "asBoost", skills: ["連擊"], value: 100 }]) > b * 1.4, "效果值 100→200 約 ×2");
+  assert.ok(Math.abs(dmg([{ type: "asBoost", skills: ["連擊"], value: 0, hits: 1 }]) / b - 2) < 1e-9, "連擊多一下");
+  assert.equal(dmg([{ type: "asBoost", skills: ["回復"], value: 100 }]), b, "不相干的 AS 名稱不加");
+});
+test("引擎：答對 N 色倍率、縮短 SS 回合數、特殊技能型態隊友能力值", () => {
+  const card = { as1: { type: "攻擊", fx: parseAS("提升給予敵方單體的傷害（效果值：100）").fx } };
+  const dmg = (fx, colors) => { const st = run1({ ...card, potentials: [{ fx }] }, {}, 1, { color: "火", colors }); return 1e9 - st.enemies[0].hp; };
+  assert.ok(Math.abs(dmg([{ type: "colorDmgMult", n: 3, value: 1.1 }], 3) / dmg([], 3) - 1.1) < 1e-9);
+  assert.equal(dmg([{ type: "colorDmgMult", n: 3, value: 1.1 }], 1), dmg([], 1));
+  // 縮短 SS：cd 3 → 2（指定類型）；第二次之後才縮短
+  const ss = { name: "S", cd: 3, type: "大魔術(全體)", fx: [] };
+  const fired = (fx, uses) => { const st = buildParty({ team: [{ card: 1, mana: 0 }] }, pdb({ ss1: ss, potentials: [{ fx }] })); startBattle(st, { name: "t", enemies: [{ pos: "中", attr: "雷", hp: 1e9 }] }, 1); const u = st.party[0]; u.ssCount = uses; u.charge = 2; runTurn(st, { ss: [{ pos: 1 }], answer: null }); return (st.ssUsedTotal || 0) > 0; };
+  assert.equal(fired([], 0), false);
+  assert.equal(fired([{ type: "ssCdCut", skills: ["大魔術"], value: 1 }], 0), true);
+  assert.equal(fired([{ type: "ssCdCut", skills: ["比例削減"], value: 1 }], 0), false, "類型不符不縮短");
+  assert.equal(fired([{ type: "ssCdCut", skills: ["*"], afterFirst: true, value: 1 }], 0), false, "第一次不縮短");
+  assert.equal(fired([{ type: "ssCdCut", skills: ["*"], afterFirst: true, value: 1 }], 1), true);
+});
+test("引擎：特殊技能型態隊友／隊長加成、種族隊友能力值", () => {
+  const hpOf = (potFx, mate = {}) => {
+    const db = { cards: { 1: { id: 1, name: "A", short: "A", attr: ["火"], race: "戰士", base: { hp: 10000, atk: 10000 }, potentials: [{ fx: potFx }] }, 2: { id: 2, name: "B", short: "B", attr: ["水"], race: "魔族", base: { hp: 10000, atk: 10000 }, potentials: [], ...mate } }, crystals: {} };
+    const st = buildParty({ team: [{ card: 1, mana: 0 }, { card: 2, mana: 0 }] }, db);
+    return [maxHp(st, st.party[0]), maxHp(st, st.party[1])];
+  };
+  assert.deepEqual(hpOf([{ type: "teamStat", stat: "hp", value: 500, filter: { race: ["魔族", "術士"] } }]), [10000, 10500]);
+  assert.deepEqual(hpOf([{ type: "teamStat", stat: "hp", value: 100, bonusLeader: 300 }]), [10400, 10400], "擁有者是隊長（第 1 位）時全隊加成");
+  assert.deepEqual(hpOf([], { potentials: [{ fx: [{ type: "teamStat", stat: "hp", value: 100, bonusLeader: 300 }] }] }), [10100, 10100], "擁有者不是隊長就沒加成");
+  assert.deepEqual(hpOf([{ type: "teamStat", stat: "hp", value: 100, bonusSS: 50 }]), [10150, 10150], "擁有者在特殊技能型態（未進 L）時加成");
+  assert.deepEqual(hpOf([{ type: "teamStat", stat: "hp", value: 100, formSS: true }]), [10100, 10100]);
 });
