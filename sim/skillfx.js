@@ -685,7 +685,7 @@ export function parseAS(info) {
   // 「提升給予敵方單體的傷害（效果值：100），並依照天使與妖精夥伴數又再提升（效果值：100）」：接在前一個攻擊上
 
   // --- 屬性特效／種族特效變體（s1）---
-  const RACE = "(?:戰士|術士|神族|妖精|天使|龍族|魔族|亞人|物質|魔法生物)", RL = RACE + "(?:[、或及]" + RACE + ")*", racesOf = (s) => s.split(/[、或及]/);
+  const RACE_ = "(?:戰士|術士|神族|妖精|天使|龍族|魔族|亞人|物質|魔法生物|魔物|獸族)", RL = RACE_ + "(?:[、或及]" + RACE_ + ")*", racesOf = (s) => s.split(/[、或及]/);
   const addRS = (d, sp) => { d.raceSpecial = d.raceSpecial ? [].concat(d.raceSpecial, sp) : sp; }; // 多段種族加成（含「以外」）疊加
   // 舊式寫法：「對雷屬性敵方單體發動特效5連擊[共400%]」「給予水屬性敵方單體巨大傷害的3連續攻擊[共250%]」（shortcut: [共N%] 照既有規則當每擊 N-100，維基沒寫是每擊還是合計）
   take(c, R("(?:對|給予)(AT)屬性敵方(單體|全體)([^，。；\\[（]*?)\\[共(\\d+)%\\??\\]"), (m) => {
@@ -697,7 +697,8 @@ export function parseAS(info) {
   take(c, R("(?:對|給予)(?:(AT)屬性|種族為(" + RL + ")的)敵方(單體|全體)([^，。；\\[（]*?)，\\s*(?:剩餘HP在(\\d+)%以(上|下)時|(問題類型的顏色增加時))?再加重傷害\\s*\\[(?:共)?(\\d+)%\\??(?:,(?:共)?(\\d+)%\\??)?(?:,(?:共)?(\\d+)%\\??)?\\]"), (m) => {
     const h = m[4].match(/\d+/), v = [m[8], m[9], m[10]].filter(Boolean).map(n);
     if (v.length < 2) return false;
-    const cond = m[5] ? { [m[6] === "上" ? "hpAbove" : "hpBelow"]: n(m[5]) } : c.cur;
+    const off = m[m.length - 2], inner = [...c.condEnd].find(([k]) => k > off && k <= off + m[0].length); // 條件已被 markConds 抽走時，取落在這一段裡的
+    const cond = m[5] ? { [m[6] === "上" ? "hpAbove" : "hpBelow"]: n(m[5]) } : inner ? inner[1] : c.cur;
     if (!m[7] && !cond) return false;
     push({ type: "asDamage", target: T(m[3]), eff: v[0] - 100, ...(h ? { hits: n(h[0]) } : {}), ...(m[1] ? { onlyAttr: { attrs: attrList(m[1]) } } : { onlyRace: racesOf(m[2]) }), extra: m[7] ? v.slice(1).map((x, i) => ({ cond: { colorsAtLeast: i + 2 }, eff: x - v[i] })) : [{ cond, eff: v[1] - v[0] }] });
   });
@@ -705,7 +706,7 @@ export function parseAS(info) {
   // shortcut: 同一個條件的多段（HP50%、25%）當成累加的差額；「攻擊力N以上」等沒建模的條件整句不處理
   take(c, R("(?:依照(連鎖數|答題攻擊給予敵人傷害的次數|累計承受傷害次數|特殊技能的使用次數|問題類型的顏色數量|回答的問題類型的顏色總數量|攻擊力能力數值)，?)?(?:提升)?(?:對|給予)(?:(AT)屬性(以外)?|非(.)屬性)?的?敵方(單體|全體)([^，。；（\\[]*?)（效果值：(\\d+)((?:[，、][^，、）：（]+：\\d+)*)）"), (m) => {
     const mid = m[6], dig = mid.match(/\d+/), hits = dig ? n(dig[0]) : 1, A = n(m[7]);
-    if (!m[2] && !m[4] && !m[8] && !m[1]) return false;
+    if (!m[2] && !m[4] && (!m[8] && !m[1] || /連續攻擊|進行/.test(mid))) return false; // 不分屬性的連續攻擊交給既有規則（fx 順序不變）
     if (hits === 1 && !m[8] && !m[1]) return false; // 單擊、無分段：交給既有規則
     const key = { 連鎖數: "byChain", 答題攻擊給予敵人傷害的次數: "byAsHits", 累計承受傷害次數: "byHitsTaken", 特殊技能的使用次數: "bySsUsed", 問題類型的顏色數量: "byColors" }[m[1]];
     const tiers = [[key === "byColors" ? 1 : 0, A]], ex = { hpBelow: [], hpAbove: [], cursed: [], colorsTotalAtLeast: [] };
@@ -738,7 +739,7 @@ export function parseAS(info) {
     push({ type: "asDamage", target: T(m[3]), eff: { byColors: [[1, n(m[4])], [2, n(m[5])]] }, ...(m[1] ? { onlyAttr: { attrs: attrList(m[1]), except: !!m[2] } } : {}) });
   });
   // 種族：「敵方若為X、Y時（進一步／再／又再）提升（加重）特效傷害（效果值：N）」；沒有「給予敵方（單體／全體）傷害」基本攻擊時補一個 100% 的
-  take(c, /給予敵方(單體|全體)傷害(?=，敵方若為)/, (m) => { push({ type: "asDamage", target: T(m[1]), eff: 0 }); });
+  take(c, /給予敵方(單體|全體)傷害(?=，敵方若為[^，。；\[]*（)/, (m) => { push({ type: "asDamage", target: T(m[1]), eff: 0 }); });
   take(c, R("給予敵方(單體|全體)傷害，敵方若為(" + RL + ")時再加重傷害\\[(\\d+)%,(\\d+)%\\]"), (m) => { push({ type: "asDamage", target: T(m[1]), eff: n(m[3]) - 100, raceSpecial: { races: racesOf(m[2]), eff: n(m[4]) - n(m[3]) } }); });
   // 舊式：「給予種族為物質的敵方單體特大傷害[350%?]」只打該種族（同屬性特效的 onlyAttr）
   take(c, R("給予種族為(" + RL + ")的敵方(單體|全體)[^，。；\\[（]*?\\[(\\d+)%\\??\\]"), (m) => { push({ type: "asDamage", target: T(m[2]), eff: n(m[3]) - 100, onlyRace: racesOf(m[1]) }); });
@@ -1113,7 +1114,7 @@ export function parseAS(info) {
     const sp = { races: racesOf(m[1]), eff: n(m[3]), ...(m[2] ? { except: true } : {}) }, d = last(fx, "asDamage");
     if (d) addRS(d, sp); else push({ type: "asDamage", eff: 0, raceSpecial: sp });
   });
-  take(c, R("，?(?<!敵方)(?:種族)?(?:若)?為(" + RL + ")時又再提升（效果值：(\\d+)）"), (m) => { const b = last(fx, "asTeamBuff"); if (!b) return false; b.raceBonus = { races: racesOf(m[1]), eff: n(m[3]) }; if (m[2]) b.raceBonus.cond = { chainAtLeast: n(m[2]) }; });
+  take(c, R("，?(?<!敵方)(?:種族)?(?:若)?為(" + RL + ")時又再提升（效果值：(\\d+)）"), (m) => { const b = last(fx, "asTeamBuff"); if (!b) return false; b.raceBonus = { races: racesOf(m[1]), eff: n(m[2]) }; });
   take(c, /，?若為隊長時(?:則)?又再(?:加重|提升)(?:特效)?(?:傷害)?（效果值：(\d+)）/, (m) => { const d = last(fx, ["asDamage", "asHeal", "asTeamBuff"]); if (!d) return false; (d.extra ||= []).push({ cond: { leader: true }, eff: n(m[1]) }); });
   take(c, /，?問題類型的顏色有兩種以上時再加重傷害（效果值：(\d+)）/, (m) => { const d = last(fx, "asDamage"); if (!d) return false; (d.extra ||= []).push({ cond: { colorsAtLeast: 2 }, eff: n(m[1]) }); });
   take(c, /，?並?依照([^，。；（\[]+?)夥伴數又再提升（效果值：(\d+)）/, (m) => { const d = last(fx, "asDamage"); if (!d || d.perRace) return false; d.perRace = { races: m[1].split(/[與、和]/), eff: n(m[2]) }; });
