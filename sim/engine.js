@@ -527,13 +527,14 @@ function ssEffect(st, u, f, ctx, meta) {
       if (f.alt && condOK(st, u, f.alt.cond)) pct = f.alt.pct;
       if (f.allyDecay) pct *= f.allyDecay.factor ** Math.min(u.allyAtkSS || 0, f.allyDecay.times); // 奇襲：隊友放過攻擊 SS 後遞減
       pct += extraSum(st, u, f.extra, "value");
-      if (f.extraByAttrs) pct += f.extraByAttrs * tier(ATTR_SCALE, ctx.attrCount);
-      if (f.extraByPure) pct += f.extraByPure.max * tier(ATTR_SCALE, st.party.filter((x) => !x.dead && x.attrs.length === 1 && x.attrs[0] === f.extraByPure.attr).length);
+      const capOf = (o, base) => (o?.alt && condOK(st, u, o.alt.cond) ? o.alt.max : base); // 低 HP 時「上限值提升至」
+      if (f.extraByAttrs) pct += capOf({ alt: f.extraByAttrsAlt }, f.extraByAttrs) * tier(ATTR_SCALE, ctx.attrCount);
+      if (f.extraByPure) pct += capOf(f.extraByPure, f.extraByPure.max) * tier(ATTR_SCALE, st.party.filter((x) => !x.dead && x.attrs.length === 1 && x.attrs[0] === f.extraByPure.attr).length);
       if (f.perConsume) pct *= Math.min(ctx.colors ?? panelColorCount(st), 5);
       if (f.perAlive) pct += f.perAlive * st.party.filter((x) => !x.dead).length;                     // 犧牲魔術：精靈數×N
-      for (const b of f.byCounter || []) pct += b.max * Math.min(1, counterVal(st, b) / b.cap); // 依任務累計數字（線性；推測）
+      for (const b of f.byCounter || []) pct += capOf(b, b.max) * Math.min(1, counterVal(st, b) / b.cap); // 依任務累計數字（線性；推測）
       if (f.consumeAllChain) { pct += f.consumeAllChain.max * Math.min(1, st.chain / f.consumeAllChain.cap); st.chain = 0; }
-      if (f.drainCharge) { const got = st.party.filter((x) => x !== u && !x.dead).reduce((a, x) => { const c = x.charge; x.charge = 0; x.inL = false; return a + c; }, 0); pct += f.drainCharge.max * Math.min(1, got / f.drainCharge.cap); log(st, `　　吃掉隊友充能 ${got}`); }
+      if (f.drainCharge) { const got = st.party.filter((x) => x !== u && !x.dead).reduce((a, x) => { const c = x.charge; x.charge = 0; x.inL = false; return a + c; }, 0); pct += capOf(f.drainCharge, f.drainCharge.max) * Math.min(1, got / f.drainCharge.cap); log(st, `　　吃掉隊友充能 ${got}`); }
       if (f.escalate) { u.escalate = (u.escalate ?? -1) + 1; pct *= f.escalate.mult ** Math.min(u.escalate, f.escalate.max); } // 激化：每用一次 ×N
       const leaveOne = f.leaveOneUnder && meta.totalBefore < f.leaveOneUnder;
       const attrs = (f.attrs || [f.attr]).map((a) => (a === "self" ? u.attrs[0] : a === "sub" ? u.attrs[1] : a)).filter(Boolean);
@@ -702,7 +703,9 @@ function answer(st, ans) {
   const sp = !pn || onConv ? st.team.panelSpecial : null; // 有盤面狀態時，特殊效果只在轉換格上
   st.team.panelAtk = 0;
   if (sp) {
-    const t = (colors >= 3 ? sp.c3 : colors >= 2 ? sp.c2 : sp.c1 || sp.c2) || {};
+    let t = (colors >= 3 ? sp.c3 : colors >= 2 ? sp.c2 : sp.c1 || sp.c2) || {};
+    // shortcut: 低 HP 判斷取「任一存活隊友 HP 在門檻以下」，之後要更精確再改成隊伍總 HP
+    if (sp.alt && alive().some((u) => condOK(st, u, sp.alt.cond))) t = { ...t, reduce: sp.alt.reduce };
     st.team.panelReduce = t.reduce || 0;
     if (t.charge) alive().forEach((u) => addCharge(st, u, t.charge));
     if (t.chain) st.chain = Math.max(0, st.chain + t.chain);
