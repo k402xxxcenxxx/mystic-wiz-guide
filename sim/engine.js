@@ -489,6 +489,10 @@ function useSS(st, u, want) {
 
 function ssEffect(st, u, f, ctx, meta) {
   // 回合數加成（「消耗N連鎖時又再減輕M回合」等）：統一在這裡加總，縮短回合的充填用 value
+  if (f.upgrade && condOK(st, u, f.upgrade.cond)) { // 消耗連鎖換成更強版本
+    const g = f.upgrade; if (g.cond.consumeChain) st.chain -= g.cond.consumeChain;
+    f = { ...f, ...(g.value != null && { value: g.value }), ...(g.pct != null && { pct: g.pct }), turns: Math.max(f.turns + (g.addTurns || 0), g.turnsTo || 0) };
+  }
   if (f.extra && ["teamReduce", "allyBlock", "delay"].includes(f.type)) f = { ...f, turns: f.turns + extraSum(st, u, f.extra, "turns") };
   else if (f.extra && f.type === "chargeTeam") f = { ...f, value: f.value + extraSum(st, u, f.extra, "value") };
   const alive = targetsOf(st);
@@ -531,7 +535,7 @@ function ssEffect(st, u, f, ctx, meta) {
       if (f.extraByAttrs) pct += capOf({ alt: f.extraByAttrsAlt }, f.extraByAttrs) * tier(ATTR_SCALE, ctx.attrCount);
       if (f.extraByPure) pct += capOf(f.extraByPure, f.extraByPure.max) * tier(ATTR_SCALE, st.party.filter((x) => !x.dead && x.attrs.length === 1 && x.attrs[0] === f.extraByPure.attr).length);
       if (f.perConsume) pct *= Math.min(ctx.colors ?? panelColorCount(st), 5);
-      if (f.perAlive) pct += f.perAlive * st.party.filter((x) => !x.dead).length;                     // 犧牲魔術：精靈數×N
+      if (f.perAlive) pct += (f.perAlive + extraSum(st, u, f.extraPerAlive, "value")) * st.party.filter((x) => !x.dead).length; // 犧牲魔術：精靈數×N（消耗連鎖時加成也是精靈數×N）
       for (const b of f.byCounter || []) pct += capOf(b, b.max) * Math.min(1, counterVal(st, b) / b.cap); // 依任務累計數字（線性；推測）
       if (f.consumeAllChain) { pct += f.consumeAllChain.max * Math.min(1, st.chain / f.consumeAllChain.cap); st.chain = 0; }
       if (f.drainCharge) { const got = st.party.filter((x) => x !== u && !x.dead).reduce((a, x) => { const c = x.charge; x.charge = 0; x.inL = false; return a + c; }, 0); pct += capOf(f.drainCharge, f.drainCharge.max) * Math.min(1, got / f.drainCharge.cap); log(st, `　　吃掉隊友充能 ${got}`); }
@@ -540,7 +544,7 @@ function ssEffect(st, u, f, ctx, meta) {
       const attrs = (f.attrs || [f.attr]).map((a) => (a === "self" ? u.attrs[0] : a === "sub" ? u.attrs[1] : a)).filter(Boolean);
       let hits = pick(f.hits ?? 1, ctx) || 1;
       if (f.consumeEach) { // 每消耗 1 連鎖＝多 1 次攻擊，效果值線性推到上限
-        const k = Math.min(f.consumeEach.maxHits, st.chain); st.chain -= k;
+        const per = f.consumeEach.per || 1, k = Math.min(f.consumeEach.maxHits, Math.floor(st.chain / per)); st.chain -= k * per;
         hits = Math.max(1, k); pct += (f.consumeEach.max - (f.pct || 0)) * k / f.consumeEach.maxHits;
       }
       let targets = alive;
@@ -548,8 +552,10 @@ function ssEffect(st, u, f, ctx, meta) {
       if (f.target === "neighbors") { const i = st.enemies.indexOf(st.ssTarget || alive[0]); targets = [st.enemies[i - 1], st.enemies[i + 1]].filter((e) => e && !e.dead); }
       const kills0 = st.enemies.filter((e) => e.dead).length;
       const tot = new Map();
+      let reflectOK = false;
+      if (f.ignoreReflectAt && f.ignoreReflect === false && targets.some((e) => e.reflect) && st.chain >= f.ignoreReflectAt) { st.chain -= f.ignoreReflectAt; reflectOK = true; } // 消耗 N 連鎖才無視反彈
       for (const e of targets) {
-        if (e.reflect && f.ignoreReflect === false) { st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的 SS 會被 ${e.pos} 反彈（沒有無視技能反彈）`); continue; }
+        if (e.reflect && f.ignoreReflect === false && !reflectOK) { st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的 SS 會被 ${e.pos} 反彈（沒有無視技能反彈）`); continue; }
         // 特效：對符合屬性的敵人 +效果值，且倍率另加 100（維基實測）
         const sp = f.special && (f.special.except ? !f.special.attrs.includes(e.attr) : f.special.attrs.includes(e.attr)) ? f.special.eff : 0;
         const p = pct + sp + (f.plus100 ? 100 : 0);
@@ -574,6 +580,8 @@ function ssEffect(st, u, f, ctx, meta) {
     case "ratioDamage": {
       const targets = f.target === "single" ? [st.ssTarget && !st.ssTarget.dead ? st.ssTarget : alive[0]].filter(Boolean) : alive;
       log(st, `　　比例削減 ${f.pct}%：${targets.map((e) => e.pos + fmt(hitEnemy(st, e, e.hp * f.pct / 100, "無", "fixed"))).join("、")}`);
+      const more = extraSum(st, u, f.extra, "pct"); // 消耗連鎖才有的第二刀：砍剩下的目前血量
+      if (more) log(st, `　　再削減 ${more}%：${targets.map((e) => e.pos + fmt(hitEnemy(st, e, e.hp * more / 100, "無", "fixed"))).join("、")}`);
       break;
     }
     case "enemyCurse": for (const e of alive) e.curse = { ...f }; log(st, `　　敵全體咒印：攻擊力 −${f.atkDown}%、回合結束 −${f.pct}%（下限 ${f.floor}%）× ${f.turns}`); break;
@@ -656,7 +664,7 @@ function ssEffect(st, u, f, ctx, meta) {
       log(st, `　　結晶彈 ${pct}%：${parts.join("、")}`);
       break;
     }
-    case "attrWeaken": for (const e of alive) for (const at of f.attr === "all" ? ["火", "水", "雷", "光", "闇", "無"] : [f.attr]) { e.weaken[at] = pick(f.value, ctx); e.weakenTurns[at] = f.turns; } log(st, `　　敵全體 ${f.attr === "all" ? "全屬性" : f.attr} 弱化 ×${1 + pick(f.value, ctx) / 100}`); break;
+    case "attrWeaken": { const wv = pick(f.value, ctx) + extraSum(st, u, f.extra, "value"); for (const e of alive) for (const at of f.attr === "all" ? ["火", "水", "雷", "光", "闇", "無"] : [f.attr]) { e.weaken[at] = wv; e.weakenTurns[at] = f.turns; } log(st, `　　敵全體 ${f.attr === "all" ? "全屬性" : f.attr} 弱化 ×${1 + wv / 100}`); break; }
     case "dispel": for (const e of alive) { e.barrier = {}; e.block = 0; } break;
     default: unsupported(st, `SS 效果 ${f.type}`);
   }
