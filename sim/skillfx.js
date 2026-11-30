@@ -229,7 +229,9 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /(?:賦予全體隊友)?減輕全屬性傷害的效果(\d+)回合（效果值：(\d+)）/, (m) => { fx.push({ type: "teamReduce", value: n(m[2]), turns: n(m[1]) }); });
   take(c, R("減輕(\\d+)%(全|AT)屬性傷害(?:(\\d+)回合|\\s*\\[持續(\\d+)回合\\])?"), (m) => { fx.push({ type: "teamReduce", value: n(m[1]), turns: n(m[3] || m[4] || 1), ...(m[2] !== "全" ? { attrs: attrList(m[2]) } : {}) }); });
   take(c, /使(\d+)以下的全屬性傷害失效(\d+)回合/, (m) => { fx.push({ type: "allyBlock", value: n(m[1]), turns: n(m[2]) }); });
-  take(c, /賦予全體隊友全屬性傷害失效(\d+)回合（效果值：(\d+)(?:，[^）]*)?）/, (m) => { fx.push({ type: "allyBlock", value: n(m[2]), turns: n(m[1]) }); });
+  // 鐵壁‧極：敵方攻擊（含異常狀態攻擊）全部失效＝門檻無限大的阻隔傷害（異常狀態本身目前沒建模）
+  take(c, /使攻擊或異常狀態攻擊等效果失效(\d+)回合/, (m) => { fx.push({ type: "allyBlock", value: 1e12, turns: n(m[1]) }); });
+  take(c, /賦予全體隊友全屬性傷害失效(\d+)回合（效果值：(\d+)(?:，[^）]*)?）/,(m) => { fx.push({ type: "allyBlock", value: n(m[2]), turns: n(m[1]) }); });
   take(c, /(\d+)回合內即使遭受致命傷害，也可以(\d+)%HP狀態復活(?:一位隊友)?（僅限一次(?:，可指定對象)?）/, (m) => { fx.push({ type: "guts", pct: n(m[2]), turns: n(m[1]) }); });
   take(c, R("使(?:(AT)屬性)?(?:全體)?隊友(?:以(\\d+)%HP狀態)?復活(?:（效果值：(\\d+)）|\\s*\\[(\\d+)%\\])?"), (m) => { fx.push({ type: "revive", pct: n(m[2] || m[3] || m[4] || 1), ...(m[1] ? { filter: { attrs: attrList(m[1]) } } : {}) }); });
 
@@ -303,7 +305,10 @@ export function parseSS(info, { type = "" } = {}) {
   });
   take(c, /使敵方集中攻擊自己，並減輕(\d+)%傷害(\d+)回合/, (m) => { fx.push({ type: "teamReduce", value: n(m[1]), turns: n(m[2]), selfOnly: true }); c.note.push("挑釁：敵人集中攻擊自己（未模擬）"); });
   take(c, /使用隊友MAXHP的(\d+)%/, (m) => { fx.push({ type: "teamDamagePct", pct: n(m[1]) }); });
-  take(c, R("(?:使(?:(AT)屬性)?(?:全體)?隊友)?縮短發動特殊技能回合數(\\d+)回合"), (m) => { fx.push({ type: "chargeTeam", value: n(m[2]), ...(m[1] ? { filter: { attrs: attrList(m[1]) } } : {}) }); });
+  take(c, R("(?:使(?:(AT)屬性)?(?:全體|(一位))?隊友)?縮短發動特殊技能回合數(\\d+)回合"), (m) => { fx.push({ type: "chargeTeam", value: n(m[3]), ...(m[1] ? { filter: { attrs: attrList(m[1]) } } : {}), ...(m[2] ? { one: true } : {}) }); });
+  // 特殊技能使用次數+N：approx 成「下次放 SS 不扣充能」（見引擎 ssReuse）
+  take(c, /賦予(全體隊友|隊友|一名隊友|鄰近隊友|自己)特殊技能使用次數\+(\d+)的效果(\d+)回合（特殊技能使用次數增加的效果不會重複）/, (m) => { fx.push({ type: "ssReuse", uses: n(m[2]), turns: n(m[3]), to: { 一名隊友: "one", 鄰近隊友: "neighbors", 自己: "self" }[m[1]] || "all" }); });
+  take(c, /攻擊方向毫無章法，但必定會發動爆擊\d+回合/, () => { c.note.push("必定爆擊、攻擊方向隨機（未模擬）"); });
   take(c, /延長\d+秒EXCELLENT回答時間\d+回合(?:（上限值：\d+秒）)?/, () => {});
   take(c, /，?於一次任務中，僅限一次/, () => { c.note.push("一次任務限一次"); });
 
@@ -321,7 +326,7 @@ export function parseSS(info, { type = "" } = {}) {
     fx.push({ type: "asExtra", who: parseWho(m[1]), times: n(m[3]) - 1, eff: m[4] ? n(m[4]) : 0, turns });
   });
   // 物理反擊（技能反擊待機）
-  take(c, /技能(?:物理)?反擊待機(\d+)回合(?:，且(?:物理)?反擊時加重傷害（效果值：(\d+)）|\s*\[(\d+)%\])?/, (m) => { fx.push({ type: "counter", turns: n(m[1]), eff: m[2] ? n(m[2]) : m[3] ? n(m[3]) - 100 : 0 }); });
+  take(c, /(?:技能|自己行動)(?:物理)?反擊待機(\d+)回合(?:，且(?:物理)?反擊時加重傷害（效果值：(\d+)）|\s*\[(\d+)%\])?/, (m) => { fx.push({ type: "counter", turns: n(m[1]), eff: m[2] ? n(m[2]) : m[3] ? n(m[3]) - 100 : 0 }); });
   // 虛無之瞳：N 回合後秒殺（Boss 等部分敵人無效）
   take(c, /(?:蓄力\d+回合，再)?(\d+)回合?後使敵方單體化為虛無/, (m) => { fx.push({ type: "timedKill", after: n(m[1]) }); });
   take(c, /賦予敵方單體(\d+)回後化為虛無的效果/, (m) => { fx.push({ type: "timedKill", after: n(m[1]) }); });

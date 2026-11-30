@@ -538,3 +538,30 @@ test("引擎：解答給予傷害時強化攻擊逐題 +N；計量表加重傷�
   runTurn(s3, { ss: [{ pos: 1 }], answer: {} });
   assert.ok(Math.abs(dealt(s2) / dealt(s3) - 1) < 1e-6); // pct 0 + 1000*0.6 = 600
 });
+
+test("解析：q4 鐵壁‧極／自己行動反擊／使一位隊友充填／使用次數+1／必定爆擊", () => {
+  let r = parseSS("使攻擊或異常狀態攻擊等效果失效3回合（技能發動中無法行動）");
+  assert.deepEqual(r.fx, [{ type: "allyBlock", value: 1e12, turns: 3 }]); assert.equal(r.status, "full");
+  r = parseSS("自己行動物理反擊待機5回合，且物理反擊時加重傷害（效果值：550）（發動中無法行動）");
+  assert.deepEqual(r.fx, [{ type: "counter", turns: 5, eff: 550 }]); assert.equal(r.status, "full");
+  r = parseSS("使一位隊友縮短發動特殊技能回合數3回合");
+  assert.deepEqual(r.fx, [{ type: "chargeTeam", value: 3, one: true }]); assert.equal(r.status, "full");
+  r = parseSS("蓄力3回合後，賦予全體隊友特殊技能使用次數+1的效果3回合（特殊技能使用次數增加的效果不會重複）");
+  assert.deepEqual(r.fx, [{ type: "chargeUp", turns: 3 }, { type: "ssReuse", uses: 1, turns: 3, to: "all" }]);
+  assert.equal(parseSS("賦予鄰近隊友特殊技能使用次數+1的效果3回合（特殊技能使用次數增加的效果不會重複）").fx[0].to, "neighbors");
+  r = parseSS("攻擊方向毫無章法，但必定會發動爆擊5回合"); assert.equal(r.fx.length, 0); assert.equal(r.status, "full");
+});
+
+test("引擎：鐵壁‧極讓敵方攻擊 0 傷害；使一位隊友只充右邊；使用次數+1 讓下一次 SS 不扣充能", () => {
+  const st = team([{ ss1: { name: "鐵壁", cd: 1, fx: parseSS("使攻擊或異常狀態攻擊等效果失效3回合").fx } }, { attr: ["水"] }], [{ pos: "中", attr: "無", hp: 1e9, cycle: [[{ type: "attackAll", dmg: 5000 }]] }]);
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(st.party[1].hp, maxHp(st, st.party[1]));
+  const s2 = team([{ ss1: { name: "充", cd: 1, fx: parseSS("使一位隊友縮短發動特殊技能回合數3回合").fx } }, { attr: ["水"], ss1: { name: "y", cd: 9, fx: [] } }, { attr: ["水"], ss1: { name: "y", cd: 9, fx: [] } }]);
+  s2.party.forEach((u) => { u.charge = 0; }); s2.party[0].charge = 9;
+  runTurn(s2, { ss: [{ pos: 1 }], answer: null });
+  assert.ok(s2.party[1].charge >= 3 && s2.party[2].charge < 3);
+  const s3 = team([{ ss1: { name: "再", cd: 1, fx: [] } }]);
+  s3.party[0].ssReuse = { uses: 1, turns: 3 };
+  runTurn(s3, { ss: [{ pos: 1 }], answer: null });
+  assert.ok(s3.party[0].charge >= 9 && s3.party[0].ssReuse.uses === 0); // 充能沒歸零，次數用掉
+});

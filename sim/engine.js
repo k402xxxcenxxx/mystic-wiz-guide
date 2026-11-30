@@ -458,7 +458,7 @@ function useSS(st, u, want) {
   if (ss.parse && ss.parse.status !== "full") st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的 ${ss.name} 只有部分建模${ss.parse.rest ? "（沒算到：" + ss.parse.rest + "）" : ""}`);
   const wasLB = st.team.limitBreak > 0;
   const totalBefore = enemyTotal(st);
-  u.charge = 0; u.inL = false;
+  if (u.ssReuse?.uses > 0 && u.ssReuse.turns > 0) { u.ssReuse.uses--; log(st, `　　${u.name} 使用次數 +1 生效：充能不歸零`); } else { u.charge = 0; u.inL = false; }
   st.ssUsedInBattle++;
   st.ssUsedTotal = (st.ssUsedTotal || 0) + 1;
   log(st, `　${u.name}：${ss.name}`);
@@ -601,7 +601,12 @@ function ssEffect(st, u, f, ctx, meta) {
       break;
     }
     case "regen": st.team.regen = { pct: f.pct, turns: f.turns }; break;
-    case "chargeTeam": st.party.filter((x) => !x.dead && attrMatch(f.filter, x)).forEach((x) => addCharge(st, x, f.value)); log(st, `　　充能 +${f.value}`); break;
+    case "ssReuse": { // shortcut: 次數+1 近似成「下一次放 SS 不扣充能」且只算一次；真實是回合內可再放一次，要精確時改成記使用次數
+      const to = f.to === "all" ? alive : f.to === "self" ? [u] : drainUnits(st, u, f.to);
+      to.forEach((x) => { if (!(x.ssReuse?.turns > 0)) x.ssReuse = { uses: f.uses, turns: f.turns }; }); // 效果不重複
+      log(st, `　　SS 使用次數 +${f.uses}（${f.turns} 回合）`); break;
+    }
+    case "chargeTeam": (f.one ? drainUnits(st, u, "one") : st.party).filter((x) => !x.dead && attrMatch(f.filter, x)).forEach((x) => addCharge(st, x, f.value)); log(st, `　　充能 +${f.value}`); break;
     case "chargeSelf": addCharge(st, u, f.value); break;
     case "chargeNeighbors": [st.party[u.slot - 1], st.party[u.slot + 1]].filter(Boolean).forEach((x) => addCharge(st, x, f.value)); break;
     case "atkBuff": {
@@ -869,6 +874,7 @@ export function runTurn(st, t) {
   for (const b of st.team.buffs || []) if (b.drain) st.chain = Math.max(0, st.chain - b.drain); // 犧牲連鎖強化：每回合扣連鎖
   for (const k of ["buffs", "reduces", "asMults", "asExtras"]) st.team[k] = (st.team[k] || []).filter((b) => --b.turns > 0);
   st.party.forEach((u) => { if (u.counter && --u.counter.turns <= 0) u.counter = null; });
+  st.party.forEach((u) => { if (u.ssReuse && --u.ssReuse.turns <= 0) u.ssReuse = null; });
   if (st.team.guts && --st.team.guts.turns <= 0) st.team.guts = null;
   st.party.forEach((u) => { if (u.sealed > 0) u.sealed--; });
   afterDamage(st, "turnEnd");
