@@ -36,7 +36,7 @@ test("L 潛能：神雷與 L 中的能力值", () => {
 test("潛在結晶文字", () => {
   assert.deepEqual(parsePotential("守護者：亞德維利塔斯：將給予敵方的傷害變為1.2倍，並減少1000點HP").fx, [{ type: "dmgMult", value: 1.2, hp: -1000 }]);
   assert.deepEqual(parsePotential("天邪鬼結晶【HP‧攻擊力反轉】：HP與攻擊力的值對調（潛在能力的上升值不會對調）").fx, [{ type: "swapHpAtk" }]);
-  assert.equal(parsePotential("福音結晶【因佩拉托拉斯】：賦予特殊技能「強化精靈」的效果，並逐漸回復全體隊友的HP4回合(效果值：10)").applied, false);
+  assert.equal(parsePotential("福音結晶【因佩拉托拉斯】：賦予特殊技能「強化精靈」的效果，並逐漸回復全體隊友的HP4回合(效果值：10)").applied, true); // K4 round 2：同「SS 的效果之外再賦予」的 ssAddFx
   // 維基潛在結晶清單的原文
   assert.deepEqual(parsePotential("煌眼的碎片：傳奇型態時隊友的攻擊力上升100點，並回復25%HP").fx, [{ type: "lTeamStat", stat: "atk", value: 100 }]);
   assert.deepEqual(parsePotential("羊寶結晶【咩咩‧法恩三世為您服務】：減少534HP，隊伍COST-34").fx, [{ type: "selfStat", hp: -534 }]);
@@ -594,4 +594,54 @@ test("k4 結晶：AS倍率強化強化倍率／答題技能效果值（隊長、
   assert.equal(r.applied, true); assert.deepEqual(r.fx, [{ type: "asBoost", skills: ["瀕死攻擊"], value: 500 }, { type: "asBoost", skills: ["瀕死攻擊"], value: 500, leader: true }]);
   assert.deepEqual(p2P("飛鼠結晶：答題技能「精神抖擻攻擊」的效果值上升600點，裝備此結晶之精靈的主屬性若為火屬性，則效果值上升1000點").fx[1], { type: "asBoost", skills: ["精神抖擻攻擊"], value: 400, mainAttr: ["火"] });
   assert.deepEqual(p2P("酷海鷗結晶：特殊技能「比例削減」的效果值上升15").fx, [{ type: "ssBoost", skills: ["比例削減"], value: 15 }]);
+});
+
+// ---------- K4 第二輪 ----------
+test("k4r2 EX-AS：連續攻擊N次＝發動N次AS；依屬性數／承受次數／結晶數分段增加連鎖數", () => {
+  let r = parseExEffect("【持續回合數：達成條件時】貫穿阻隔傷害，並加重傷害（效果值：3500）。連續攻擊敵方3次");
+  assert.equal(r.mods.times, 3); assert.deepEqual(r.rest, []);
+  r = parseExEffect("【持續回合數：5回合】依照隊伍中持有的屬性數，增加連鎖數（效果值：3，3種以上：4，5種：5）");
+  assert.deepEqual(r.mods.chainV, { byAttrs: [[0, 3], [3, 4], [5, 5]] }); assert.deepEqual(r.rest, []);
+  r = parseExEffect("依照累計承受傷害次數賦予增加連鎖數的效果（效果值：5，40次以上：8，80次以上：12）");
+  assert.deepEqual(r.mods.chainV, { byHitsTaken: [[0, 5], [40, 8], [80, 12]] });
+  r = parseExEffect("提升給予敵方的傷害（效果值：500），並依照裝備中的潛在結晶數賦予增加連鎖數的效果（0個：7，1個：5，2個：3）");
+  assert.deepEqual(r.mods.chainV, { byCrystals: [7, 5, 3] });
+  const st = k4Ex([k4Card("賦予增加連鎖數的效果（效果值：2），依照隊伍中持有的屬性數，增加連鎖數（效果值：3，2種以上：6）")]);
+  runTurn(st, k4Ans); assert.equal(st.chain, 1 + 3, "1 種屬性 → 3");
+});
+test("k4r2 EX-AS：依隊伍屬性數那一段、純屬性數、消耗左方 MAXHP、X屬性特效、指定敵方技能失效", () => {
+  let r = parseExEffect("【持續回合數：1回合】依照隊伍中持有的屬性賦予全體隊友特殊效果（1種屬性：減輕全屬性傷害「效果值：10」、2種屬性：強化傷害「效果值：150」、3種屬性：阻隔傷害「效果值：1000」、4種屬性：增加連鎖數「效果值：5」、5種屬性：提升1500攻擊力和HP的能力數值「上限值：9500、9500」）");
+  assert.deepEqual(r.rest, []); assert.deepEqual(r.attrTier[1].items, [{ k: "reduce", v: 10 }]); assert.equal(r.attrTier[2].eff, 150); assert.equal(r.attrTier[4].chain, 5);
+  assert.deepEqual(r.attrTier[5].fx, [{ type: "statUp", atk: 1500, hp: 1500, cap: 9500 }]);
+  const st = k4Ex([k4Card("【持續回合數：3回合】依照隊伍中持有的屬性賦予全體隊友特殊效果（1種屬性：減輕全屬性傷害「效果值：10」、2種屬性：強化傷害「效果值：150」）")]);
+  runTurn(st, k4Ans); assert.equal(st.team.reduces[0].value, 10);
+  r = parseExEffect("依照隊伍中純屬性的精靈數，使全體隊友的全屬性傷害失效（效果值：400）（上限：5階段）。增加連鎖數1次，隊伍中純屬性的精靈越多增加連鎖數越多（效果值：1）（上限：5階段）");
+  assert.deepEqual(r.items, [{ k: "block", v: 400, perPure: true }]); assert.equal(r.mods.chainPerPure, 1);
+  const dmg = (text, hp0) => { const st2 = k4Ex([k4Card(""), k4Card(text, {})], [false, true]); st2.party[1].lastCtx = 0; if (hp0) st2.party[0].hp = hp0; runTurn(st2, k4Ans); return [1e9 - st2.enemies[0].hp, st2.party[0].hp]; };
+  void dmg;
+  r = parseExEffect("達成條件時，消耗自己左方精靈MAXHP的10％，提升傷害（效果值：500），並依照此技能效果消耗的HP量再加重傷害（上限值：消耗8萬時4500），在回合結束後進一步吸收以此技能效果所消耗HP的50％");
+  assert.deepEqual(r.mods.drain, { side: "左", pct: 10, capHp: 80000, capEff: 4500, absorb: 50 }); assert.deepEqual(r.rest, []);
+  const d = k4Ex([k4Card(""), k4Card("達成條件時，消耗自己左方精靈MAXHP的10%，依照此技能效果消耗的HP量再加重傷害（上限值：消耗8萬時4500），在回合結束後進一步吸收以此技能效果所消耗HP的50%")], [false, true]);
+  d.party[1].hp = 5000; runTurn(d, k4Ans);
+  assert.ok(d.party[0].hp < 9500, "左方被消耗 MAXHP"); assert.ok(d.party[1].hp > 5000, "吸收回復");
+  r = parseExEffect("提升給予X屬性的特效傷害1回合（效果值：450）（X是隊伍內擁有的屬性），X數量越多，則又再提升特效傷害（效果值：250）（上限：5階段）");
+  assert.deepEqual(r.mods.specials, [{ party: true, eff: 450, per: 250 }]); assert.deepEqual(r.rest, []);
+  r = parseExEffect("賦予全體隊友使指定敵方技能失效的效果，敵方技能失效時則再賦予提升基礎能力數值的效果（攻擊力＆HP：5000，持續回合數：8）//【指定的敵方技能】：屬性弱化、答題技能封印、特殊技能封印、消除技能充填");
+  assert.deepEqual(r.items, [{ k: "immune", what: ["attrWeaken", "asSeal", "ssSeal", "skillDischarge"] }]);
+  const im = k4Ex([k4Card("賦予全體隊友使指定敵方技能失效的效果，敵方技能失效時則再賦予提升基礎能力數值的效果（攻擊力＆HP：5000，持續回合數：8）//【指定的敵方技能】：毒")]);
+  runTurn(im, k4Ans); assert.ok(im.party[0].immune.has("poison"));
+});
+test("k4r2 結晶：強化領域初始值／上限、任務一次解除恐怖、強化精靈另加效果", () => {
+  let r = p2P("酷狗勾結晶：特殊技能「AS強化領域」的初始值增加450，且提升效果值上限增加700。裝備此結晶之精靈的主屬性若為雷屬性，則初始值再增加450，且提升效果值上限再增加300");
+  assert.equal(r.applied, true); assert.deepEqual(r.fx, [{ type: "ssBoost", skills: ["AS強化領域"], init: 450, capUp: 700 }, { type: "ssBoost", skills: ["AS強化領域"], init: 450, capUp: 300, mainAttr: ["雷"] }]);
+  const field = parseSS("賦予領域，提升全體隊友使用攻擊特殊技能時給予的火屬性傷害效果值的效果3回合（效果值：1000），並依照任務中的累積回復量再提升效果值（上限值：10萬回復3000）（攻擊特殊技能以技能名單裡的攻擊（單體）、攻擊（全體）為對象，「比例削減」、「虛無之瞳」則不列為對象）", { type: "SS強化領域" });
+  const run = (fx) => { const st = p2team([{ ss1: { name: "域", type: "SS強化領域", cd: 1, fx: field.fx }, fx }]); st.party[0].charge = 9; runTurn(st, { ss: [{ pos: 1 }], answer: null }); return st.team.ssField?.[0]?.value; };
+  const rs = p2P("捧花結晶：特殊技能「SS強化領域」的初始值增加450，且提升效果值上限增加700。裝備此結晶之精靈的主屬性若為光屬性，則初始值再增加450，且提升效果值上限再增加300"); assert.equal(run(rs.fx) - run([]), 450, "初始值 +450（火屬性不吃光屬性條件）");
+  r = p2P("明珠結晶【一沙一世界】：於一次任務中，僅限一次解除全體隊友的恐怖及回復反轉，再賦予全體隊友阻隔傷害效果5回合（效果值：1500）（處於傳奇模式狀態時可任意發動）");
+  assert.equal(r.applied, true); assert.deepEqual(r.fx[0].fx, [{ type: "cleanseFear" }, { type: "allyBlock", value: 1500, turns: 5, mode: "flat" }]);
+  assert.deepEqual(p2P("兔兔結晶【挫屎！】：於一次任務中，僅限一次解除全體隊友的恐怖及回復反轉，並回復全部HP（處於傳奇模式狀態時可任意發動）").fx[0].fx[1], { type: "heal", pct: 100 });
+  const b = p2team([{ fx: r.fx }]); startBattle(b, { name: "b", enemies: [{ pos: "中", attr: "雷", hp: 10, boss: true }] }, 2);
+  assert.equal(b.team.allyBlock, 1500);
+  r = p2P("遵守時間結晶：賦予特殊技能「強化精靈」的效果，並提升全體隊友的攻擊力4回合(效果值：50)");
+  assert.deepEqual(r.fx, [{ type: "ssAddFx", skills: ["強化精靈"], fx: [{ type: "atkBuff", value: 50, turns: 4 }] }]);
 });

@@ -36,6 +36,12 @@ export function parsePotential(raw, { isL = false, cardId } = {}) {
   if ((m = desc.match(/減輕(\d+)點(全屬性|(?:[火水雷光闇][、‧・．]?)+屬性)傷害/))) { fx.push({ type: "dmgTakenFlat", value: Number(m[1]), ...(m[2] === "全屬性" ? {} : { attrs: [...m[2].matchAll(/[火水雷光闇]/g)].map((x) => x[0]) }) }); label.push(`${m[2]}傷害 −${m[1]} 點`); }
   // 答題技能「X」效果值上升／連擊數增加（「防禦」等沒模擬的不收）
   if ((m = desc.match(/^(?:答題技能|AS)((?:「[^」]+」[、]?)+)(?:之對於[^，。]*?)?的?效果值上升(\d+)點(?:，並增加(\d+)連擊數)?。?$/))) { fx.push({ type: "asBoost", skills: [...m[1].matchAll(/「([^」]+)」/g)].map((x) => x[1]), value: Number(m[2]), ...(m[3] ? { hits: Number(m[3]) } : {}) }); label.push(`AS${m[1]} 效果值 +${m[2]}${m[3] ? `、連擊 +${m[3]}` : ""}`); }
+  // 領域「初始值增加 A，提升效果值上限增加 B」（主屬性若為 X 再增加 C／D）：領域的初始效果值與上限值（引擎 boostSS：上限＝總值，所以可疊的上限差額＝B−A）
+  if ((m = desc.match(/^特殊技能「(AS強化領域|SS強化領域)」的初始值增加(\d+)，且提升效果值上限增加(\d+)。?(?:裝備此結晶之精靈的主屬性若為((?:[火水雷光闇][、‧・．]?)+)屬性，則初始值再增加(\d+)，且提升效果值上限再增加(\d+))?$/))) {
+    fx.push({ type: "ssBoost", skills: [m[1]], init: Number(m[2]), capUp: Number(m[3]) });
+    if (m[4]) fx.push({ type: "ssBoost", skills: [m[1]], init: Number(m[5]), capUp: Number(m[6]), mainAttr: attrsOf(m[4]) });
+    label.push(`${m[1]} 初始值 +${m[2]}、上限 +${m[3]}${m[4] ? `（主屬性 ${m[4]}：再 +${m[5]}／+${m[6]}）` : ""}`); sbPartial = false;
+  }
   // 答題技能「X」的效果值上升N點，裝備此結晶之精靈若為隊長或援助者／主屬性若為Y屬性，則效果值（再）上升M點：條件成立時總共加 M（沒寫「再」）或 N+M（寫「再」）。shortcut: 沒寫「再」當成取代（總值 M），推測
   if ((m = desc.match(/^答題技能((?:「[^」]+」[、]?)+)的效果值上升(\d+)點，裝備此結晶之精靈(?:的主屬性)?若為(隊長或援助者|(?:[火水雷光闇][、‧・．]?)+屬性)，則效果值(再)?上升(\d+)點$/))) {
     const skills = [...m[1].matchAll(/「([^」]+)」/g)].map((x) => x[1]), base = Number(m[2]), more = m[4] ? Number(m[5]) : Number(m[5]) - base, cnd = m[3] === "隊長或援助者" ? { leader: true } : { mainAttr: attrsOf(m[3]) };
@@ -52,7 +58,7 @@ export function parsePotential(raw, { isL = false, cardId } = {}) {
   if ((m = desc.match(/賦予裝備的精靈中毒效果（效果值：(\d+)/))) { fx.push({ type: "selfPoison", value: Number(m[1]) }); label.push(`自己中毒 ${m[1]}／回合`); }
   // 特殊技能「X」的效果值／持續回合數／上限值…上升：拆子句累加成 ssBoost（引擎 useSS 依 fx 類型套用：value→傷害 pct／強化值，turns→持續回合，cap→上限，perAlive→精靈數×N，selfDmg→自傷%）
   // shortcut: 沒認得的子句（爆擊率、不會因詛咒解除、隊伍位置條件…）→ 整句 partial；詛咒機制未模擬
-  if ((m = desc.match(/^在?特殊技能((?:「[^」]+」[、]?)+)(?:不會因詛咒解除，|，)?(.*)$/)) && !/賦予雙重AS|詠唱大魔術/.test(m[1])) {
+  if ((m = desc.match(/^在?特殊技能((?:「[^」]+」[、]?)+)(?:不會因詛咒解除，|，)?(.*)$/)) && !/賦予雙重AS|詠唱大魔術/.test(m[1]) && !/^特殊技能「(?:AS|SS)強化領域」的初始值增加/.test(desc)) {
     const skills = [...m[1].matchAll(/「([^」]+)」/g)].map((x) => x[1]);
     let rest = m[2], bad = false;
     const cond = [];
@@ -84,6 +90,11 @@ export function parsePotential(raw, { isL = false, cardId } = {}) {
     const kinds = [...m[0].replace(/的效果\d+回合.*$/, "").matchAll(/持續回復|攻擊力提升|防禦減輕|減輕(?:全屬性)?傷害/g)].map((x) => x[0]), vals = m[4].split("、").map(Number), turns = Number(m[3]);
     const add = kinds.map((k, i) => (/持續回復/.test(k) ? { type: "regen", pct: vals[i], turns, add: true } : /攻擊力/.test(k) ? { type: "atkBuff", value: vals[i], turns } : { type: "teamReduce", value: vals[i], turns }));
     if (add.length === vals.length) { fx.push({ type: "ssAddFx", skills: [m[1]], fx: add }); label.push(`SS「${m[1]}」另加 ${kinds.join("、")} ${m[4]}（${turns} 回合）`); }
+  }
+  // 「賦予特殊技能「X」的效果，並逐漸回復全體隊友的HP／提升全體隊友的攻擊力N回合（效果值：V）」＝放 X 時多加這個效果（同 ssAddFx）
+  if ((m = text.match(/賦予特殊技能「([^」]+)」的效果，並(逐漸回復全體隊友的HP|提升全體隊友的攻擊力)(\d+)回合[（(]效果值：(\d+)[）)]$/))) {
+    fx.push({ type: "ssAddFx", skills: [m[1]], fx: [m[2].startsWith("逐漸") ? { type: "regen", pct: Number(m[4]), turns: Number(m[3]), add: true } : { type: "atkBuff", value: Number(m[4]), turns: Number(m[3]) }] });
+    label.push(`SS「${m[1]}」另加${m[2]} ${m[4]}（${m[3]} 回合）`);
   }
   // 「賦予雙重AS」再賦予提升攻擊力的效果（效果值：N），可再加持續回合數、主屬性條件
   if ((m = text.match(/在特殊技能「賦予雙重AS」的效果中，再賦予提升攻擊力的效果（效果值：(\d+)）(?:，持續回合數增加(\d+)(?:回合)?)?(?:，裝備此結晶之精靈的主屬性若為((?:[火水雷光闇][、‧・．]?)+)屬性，再增加提升攻擊力的效果（效果值：(\d+)）)?$/))) {
@@ -196,6 +207,13 @@ function parseTrigger(desc) {
   if ((m = desc.match(/^依照AD計量表有機率使敵方技能的(毒攻擊、屬性弱化|死亡秒針)失效（((?:[BAS]段位(?:以上)?[：:]\d+[，、]?)+)）$/))) {
     const ad = adTiers(m[2]), what = IMMUNE.filter(([re]) => re.test(m[1])).map(([, k]) => k);
     return out([{ type: "immune", what, ad }], `AD 計量表使敵方${m[1]}失效（B ${ad.B}%／A ${ad.A}%／S ${ad.S}%；關卡設 AD 段位才套用，機率依 luckyProc）`);
+  }
+  // 於一次任務中僅限一次：解除全體隊友的恐怖及回復反轉，並回復HP／賦予阻隔傷害。「可任意發動」是玩家手動時機，模擬器沒有手動技能 → shortcut: 進頭目戰時自動發動一次，要精準再做手順動作
+  if ((m = desc.match(/^於一次任務中，僅限一次解除全體隊友的恐怖及回復反轉(?:，(?:並|再)?回復(全部HP|HP（效果值：(\d+)）))?(?:，(?:再|並)賦予全體隊友阻隔傷害效果(\d+)回合(?:500以下傷害失效\d+回合)?（效果值：(\d+)）)?（處於傳奇模式狀態時可任意發動）$/))) {
+    const g = [{ type: "cleanseFear" }];
+    if (m[1]) g.push({ type: "heal", pct: m[2] ? Number(m[2]) : 100 });
+    if (m[3]) g.push({ type: "allyBlock", value: Number(m[4]), turns: Number(m[3]), mode: "flat" });
+    return out([{ type: "onBossEnter", fx: g }], "任務中一次：解除恐怖／回復反轉" + (m[1] ? "、回復" : "") + (m[3] ? `、阻隔傷害 ${m[4]}（${m[3]} 回合）` : "") + "（進頭目戰時自動發動）");
   }
   if (desc === "使強制前進失效") return out([{ type: "immune", what: ["forceAdvance"] }], "強制前進失效（我方任一人裝備即整隊免疫；shortcut: 強制前進是全隊效果，不分個人）");
   if (/^使在AD計量表B～S段位發動的AS攻擊倍率上升效果失效$/.test(desc)) return out([], "AD 計量表的 AS 倍率上升失效（模擬器沒有 AD 的 AS 倍率上升，無影響）"); // shortcut: 模擬器沒做 AD 計量表段位的 AS 倍率上升（adGauge 只記錄），要精準再做
@@ -403,6 +421,44 @@ export function parseExEffect(text) {
   });
   take(/，?種族為([^，。]+?)的精靈越多，則又再提升（效果值：(\d+)）（上限：(\d+)階段）/, (a) => { if (out.mods.chainTemp) out.mods.chainPerCount = { races: a[1].split("、"), eff: Number(a[2]), max: Number(a[3]) }; else return; });
   take(/，?類型為[^，。]*?(?:演藝|動漫和遊戲|生活常識)[^，。]*?時，[^。]*/, () => { out.note = [...(out.note || []), "題目類型條件（演藝等）不成立"]; }); // shortcut: 模擬器沒有題目類型，「類型為演藝…時」的加成當成不成立（偏低），要精準再加題目類型
+  // 依隊伍持有屬性數賦予全體特殊效果（1種：…、2種：…）：隊伍屬性數剛好等於 N 種時用那一段（mods.attrTier，引擎 exTier 在進場時選段）。每段認得才收；shortcut: 剛好 N 種（不累加），段內「異常狀態物理反擊／傷害減免／貫穿…」沒建模的整句留 rest
+  base = base.replace(/依(?:照)?隊伍(?:中)?持有(?:的)?屬性(?:數)?，?賦予全體(?:隊友)?(?:特殊)?效果(?:(\d+)回合)?（([^（）]+)）/, (all, tn, inner) => {
+    const tiers = {};
+    for (const cl of inner.split(/、(?=\d+種)/)) {
+      const c = cl.match(/^(\d+)種(?:屬性)?：(.+)$/), v = (re) => Number(c?.[2].match(re)?.[1]); if (!c) return all;
+      const t = (tiers[c[1]] = { items: [], fx: [] }); let a;
+      if (/^增加連鎖數「效果值：\d+」$/.test(c[2])) t.chain = v(/(\d+)/);
+      else if (/^強化傷害「效果值：\d+」$/.test(c[2])) t.eff = v(/(\d+)/);
+      else if (/^減輕全屬性傷害「效果值：\d+」$/.test(c[2])) t.items.push({ k: "reduce", v: v(/(\d+)/) });
+      else if (/^(?:阻隔傷害|傷害減免)「效果值：\d+」$/.test(c[2])) t.items.push({ k: "block", v: v(/(\d+)/), mode: "flat" });
+      else if (/^回復「效果值：\d+」$/.test(c[2])) t.items.push({ k: "regen", v: v(/(\d+)/) });
+      else if (/^反擊「效果值：\d+」$/.test(c[2])) t.items.push({ k: "counter", eff: v(/(\d+)/) });
+      else if (/^起死回生「效果值：\d+」$/.test(c[2])) t.items.push({ k: "guts", pct: v(/(\d+)/) });
+      else if ((a = c[2].match(/^提升(\d+)攻擊力和HP(?:的能力數值)?「上限值：(\d+)(?:、\d+)?」$/) || c[2].match(/^提升()能力數值「攻擊力＆HP：(\d+)，上限值：(\d+)」$/))) t.fx.push({ type: "statUp", atk: Number(a[1] || a[2]), hp: Number(a[1] || a[2]), cap: Number(a[3] || a[2]) });
+      else return all;
+    }
+    turn(tn); out.attrTier = tiers; return "，";
+  });
+  // 隊伍中純屬性的精靈越多：使全體隊友 N 以下的傷害失效／增加連鎖數 N 次（每隻，上限 5 階段）
+  take(/(?:依照隊伍中純屬性的精靈數，)?使全體隊友的全屬性傷害失效（效果值：(\d+)）（上限：5階段）/, (a) => { out.items.push({ k: "block", v: Number(a[1]), perPure: true }); });
+  take(/隊伍中純屬性的精靈越多增加連鎖數越多（效果值：(\d+)）（上限：5階段）/, (a) => { out.mods.chainPerPure = Number(a[1]); });
+  // 連續攻擊敵方 N 次＝AS 發動 N 次（連續化）
+  take(/，?連續攻擊敵方(?:單體)?(\d+)次/, (a) => { out.mods.times = Number(a[1]); });
+  // 依隊伍屬性數／累計承受傷害次數分段增加連鎖數（引擎 mods.chainV，用 pick 的 byAttrs／byHitsTaken）
+  take(/依照(隊伍中持有的屬性數|累計承受傷害次數)，?(?:賦予)?增加連鎖數(?:的效果)?（效果值：(\d+)((?:，\d+(?:種|次)以上：\d+|，\d+種：\d+)*)）/, (a) => {
+    const tiers = [[0, Number(a[2])], ...[...a[3].matchAll(/，(\d+)(?:種|次)以上?：(\d+)|，(\d+)種：(\d+)/g)].map((x) => [Number(x[1] ?? x[3]), Number(x[2] ?? x[4])])];
+    out.mods.chainV = a[1].startsWith("隊伍") ? { byAttrs: tiers } : { byHitsTaken: tiers };
+  });
+  take(/依照裝備中的潛在結晶數賦予增加連鎖數的效果（0個：(\d+)，1個：(\d+)，2個：(\d+)）/, (a) => { out.mods.chainV = { byCrystals: [Number(a[1]), Number(a[2]), Number(a[3])] }; });
+  // 消耗自己左／右方精靈 MAXHP 的 N%，依消耗量再加重傷害（上限：消耗 X 時 Y），回合結束吸收消耗量的 Z%（shortcut: 吸收當下立刻結算）
+  take(/消耗自己(左|右)方精靈MAXHP的(\d+)%(?:，提升傷害（效果值：(\d+)）)?[，並]*依照此技能效果消耗的HP量再加重傷害（上限值：消耗(\d+)萬時(\d+)），在回合結束後進一步吸收以此技能效果所消耗HP的(\d+)%/, (a) => { if (a[3]) out.mods.eff = Number(a[3]); out.mods.drain = { side: a[1], pct: Number(a[2]), capHp: Number(a[4]) * 1e4, capEff: Number(a[5]), absorb: Number(a[6]) }; });
+  // 屬性特效：X＝隊伍擁有的屬性，X 數量越多再提升（每隻 per，上限 5 階段）
+  take(/(?:貫穿防禦)?(?:提升|加重)給予X屬性(?:敵人|敵方)?的特效傷害(?:(\d+)回合)?（效果值：(\d+)）（X是隊伍(?:中|內)(?:持有|擁有)的屬性），X數量越多，則又再提升特效傷害（效果值：(\d+)）(?:（上限：\d+階段）)?/, (a) => { turn(a[1]); (out.mods.specials ||= []).push({ party: true, eff: Number(a[2]), per: Number(a[3]) }); });
+  // 賦予全體隊友使指定敵方技能失效（失效時的能力值提升沒模擬）
+  take(/賦予(?:全體隊友|全體)使指定敵方技能失效的效果，敵方技能失效時(?:則)?再(?:賦予)?提升基礎能力數值(?:的效果)?（攻擊力＆HP：\d+，持續(?:回合數：|)\d+(?:回合)?）\/\/【(?:指定的)?敵方技能】：([^。]+)/, (a) => {
+    const M = { 毒: "poison", 屬性弱化: "attrWeaken", 特殊技能封印: "ssSeal", 答題技能封印: "asSeal", 死亡秒針: "deathTimer", 消除技能充填: "skillDischarge", 強制前進: "forceAdvance" };
+    out.items.push({ k: "immune", what: a[1].split("、").map((n) => M[n]).filter(Boolean) }); // shortcut: 失效後的基礎能力提升沒做（要有「敵方技能被擋下」事件）；EX-AS 結束不收回免疫
+  });
   take(/(?:連續)?(\d+)回合發動(\d+)次AS/, (a) => { turn(a[1]); out.mods.times = Number(a[2]); });
   take(/發動(\d+)次AS/, (a) => { out.mods.times = Number(a[1]); });
   take(/將?(?:AS)?(?:範圍)?轉為全體化(?:(\d+)回合)?/, (a) => { turn(a[1]); out.mods.all = true; });
