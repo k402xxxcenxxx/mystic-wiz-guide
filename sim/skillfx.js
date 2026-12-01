@@ -50,7 +50,7 @@ const NOOP = [
   /依照(?:消耗的)?連鎖消耗?數刪除答案選項（選項數量：\d+個，消耗\d+ch時：可找出答案）/g, /，?消耗\d+連鎖可再刪除\d+個/g, /，?(?:剩餘)?HP(?:在\d+%以[下上]|\d+%以上|全滿時)可(?=找出答案)/g, // 刪去回答：不模擬答案選項
   /消耗\d+連鎖可(?=找出答案)/g, // shortcut: 找出答案本身不模擬，所以也不扣連鎖；要模擬再改
   /將(上面\d格|下面\d格|\d格|所有)?問題類型重新洗牌(\d+回合)?/g, /找出答案/g, /刪除\d個答案選項/g,
-  /使敵方集中攻擊自己\d+回合/g, /保護連鎖數\d+回合/g, /使敵方的異常狀態攻擊失效\d+回合/g, /並?回復(全體隊友的?)?異常狀態/g,
+  /使敵方集中攻擊自己\d+回合/g, /（※(?:不適用依隊友技能發動的連鎖效果|隊友技能造成的連鎖效果則不列為對象)）/g, /使敵方的異常狀態攻擊失效\d+回合/g, /並?回復(全體隊友的?)?異常狀態/g,
   /延長EXCELLENT回答時間[^，。；]*/g, /[^，。；]*回答時間[^，。；]*停止[^，。；]*/g, /(?:並|且)?有(?:極低|\d+%)機率發動爆擊/g,
   /（上限設置數：\d+）/g, /（對部分敵方無效）/g, /（遭到無效化的潛在結晶不視為裝備中）/g, /（部分潛在結晶無法解放）/g,
   /（技能充填效果可(?:以)?重複）/g, /\s*\[必為單色\]/g, /（上限：\d+階段）/g, /（(?:技能)?發動中無法行動）/g, /（沒有右方相鄰隊友時則無效）/g, /\[[^\]]*\?\]/g, /\[目前血量\]/g,
@@ -232,7 +232,7 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /使用(?:全體)?隊友MAXHP的(\d+)%與每回合(\d+)%/, (m) => { fx.push({ type: "teamDamagePct", pct: n(m[1]) }, { type: "hpDrain", pct: n(m[2]) }); });
   take(c, /(?:HP100%時)?(?:使用|消耗)(?:自己|自身)?(?:的)?MAXHP的(\d+)%/, (m) => { fx.push({ type: "selfDamagePct", pct: n(m[1]) }); });
   take(c, /(HP100%時)?(?:使用|消耗)全體隊友MAXHP的(\d+)%/, (m) => { fx.push({ type: "teamDamagePct", pct: n(m[2]), ...(m[1] ? { cond: { hpAbove: 100 } } : {}) }); });  take(c, /使用(\d+)點HP/, (m) => { fx.push({ type: "selfDamageFlat", value: n(m[1]) }); });
-  take(c, /(?:全體隊友|全體)?蓄力(\d+)回合後?，?/, (m) => { fx.push({ type: "chargeUp", turns: n(m[1]) }); });
+  take(c, /(?:全體隊友|全體|在)?蓄力(\d+)回合後?，?/, (m) => { fx.push({ type: "chargeUp", turns: n(m[1]) }); });
 
   // --- 傷害（時限要比一般大魔術先比對）---
   // 消耗問題類型：傷害依消耗的屬性種類數放大（「×消耗數」寫或不寫皆同）
@@ -373,6 +373,11 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /[；，]?若(?:此傷害成功擊倒敵人|給予敵方(?:致命傷害|最後一擊))(?:則|，)?(?:再賦予增加連鎖數的效果（效果值：(\d+)）|連鎖數再?增加(\d+)|連鎖數加(\d+))/, (m) => { fx.push({ type: "chainPerKill", value: n(m[1] || m[2] || m[3]) }); });
   take(c, /再依照給[予於]敵方(?:致命傷害|最後一擊)的次數增加?(\d+)?連鎖數(?:加)?(\d+)?(?:（效果值：(\d+)）(?:（上限：(\d+)階段）)?)?/, (m) => { fx.push({ type: "chainPerKill", value: n(m[3] || m[1] || m[2] || 1), ...(m[4] ? { max: n(m[4]) } : {}) }); });
   take(c, /(?:賦予)?(?:(?:增加|提升)連鎖數的效果（效果值：(\d+)）|(?:增加)?連鎖數(?:加)?(\d+)(?:次)?的效果)|追加連鎖數(\d+)/, (m) => { fx.push({ type: "chainAdd", value: n(m[1] || m[2] || m[3]) }); });
+  take(c, /賦予連鎖數減(\d+)的效果/, (m) => { fx.push({ type: "chainAdd", value: -n(m[1]) }); });
+  // 防禦連鎖（SS 類型）：保護連鎖數 N 回合＝敵方連鎖解除／減少連鎖／連鎖數封印無效，答錯連鎖也不減半；「消耗 K 連鎖時又再保護／追加 M 回合」＝多 M 回合。shortcut: 「不適用隊友技能發動的連鎖效果」沒分來源；「HP 在 20% 以下時改保護 M 回合」（毛絨絨）、「複屬性封印／轉換狀態」沒建模，留在 rest
+  take(c, /保護連鎖數(\d+)回合，剩餘HP在(\d+)%以下時不會消耗HP，保護連鎖數(\d+)回合/, (m) => { const d = last(fx, "teamDamagePct"); if (!d) return false; d.cond = { hpAbove: n(m[2]) }; fx.unshift({ type: "chainProtect", turns: n(m[1]), cond: { hpAbove: n(m[2]) } }, { type: "chainProtect", turns: n(m[3]), cond: { hpBelow: n(m[2]) } }); }); // 毛絨絨：HP 在 N% 以下不消耗 HP、改保護 M 回合。保護放在扣血前面（用扣血前的 HP 判斷）；shortcut: 剛好 N% 時兩邊都算
+  take(c, /保護連鎖數(\d+)回合[，、]?消耗(\d+)連鎖時又再(?:保護|追加)(\d+)回合/, (m) => { fx.push({ type: "chainProtect", turns: n(m[1]), extra: [{ cond: { consumeChain: n(m[2]) }, turns: n(m[3]) }] }); });
+  take(c, /保護連鎖數(\d+)回合/, (m) => { fx.push({ type: "chainProtect", turns: n(m[1]) }); });
   // 逆襲大魔術：依擊殺數給全體隊友技能充填
   take(c, /，?再依照給予敵方致命傷害的次數賦予全體隊友(?:（包含自己）)?技能充填效果（效果值：(\d+)）(?:（上限：(\d+)階段）)?/, (m) => { fx.push({ type: "chargePerKill", value: n(m[1]), max: m[2] ? n(m[2]) : 99 }); });
 
@@ -400,7 +405,7 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, R("，?(?:消耗(全體)?隊友MAXHP的(\\d+)%，)?(?:減少(\\d+)連鎖，)?賦予領域，?提升全體隊友(?:以(?:任務中的解答)?答題攻擊時|以任務中的解答攻擊時|答題攻擊所)給予的(AT)屬性傷害(?:效果值)?的效果(\\d+)回合（效果值：(\\d+)）"), (m) => {
     if (m[2]) fx.push({ type: "teamDamagePct", pct: n(m[2]) });
     if (m[3]) fx.push({ type: "chainAdd", value: -n(m[3]) });
-    fx.push({ type: "atkBuff", value: n(m[6]), turns: n(m[5]), filter: { attrs: attrList(m[4]) } });
+    fx.push({ type: "atkBuff", value: n(m[6]), turns: n(m[5]), filter: { attrs: attrList(m[4]) }, field: true });
   });
   const ASC = { 累計承受傷害次數: "hitsTaken", 累積承受傷害次數: "hitsTaken", 累積承受傷害量: "damageTaken", 累積承受傷害值: "damageTaken", 累積回復量: "healed", 答題攻擊所給予的傷害次數: "asHits", 解答所給予的傷害次數: "asHits", 給予敵人傷害的次數: "asHits", 隊友獲得狀態圖示的次數: "statusIcons" };
   take(c, /，?[並且]依照(?:任務中的)?(累計承受傷害次數|累積承受傷害次數|累積承受傷害[量值]|累積回復量|答題攻擊所給予的傷害次數|解答所給予的傷害次數|給予敵人傷害的次數|隊友獲得狀態圖示的次數)再提升效果值（上限值：(?:給予傷害)?(\d+)(次|萬傷害|萬回復)(\d+)）/, (m) => {
@@ -693,6 +698,8 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /(?:在(\d+)回合之內，)?將全體隊友的AS攻擊次數提升為(\d+)次，並提升攻擊力（效果值：(\d+)）/, (m) => { fx.push({ type: "asExtra", who: null, times: n(m[2]) - 1, turns: n(m[1]) }, { type: "atkBuff", value: n(m[3]), turns: n(m[1]) }); });
   take(c, /(?:在(\d+)回合之內，)?賦予全體隊友提升AS攻擊次數和傷害的效果[(（]攻擊次數：(\d+)、傷害[：:](\d+)[)）]/, (m) => { fx.push({ type: "asExtra", who: null, times: n(m[2]) - 1, eff: n(m[3]), turns: n(m[1]) }); });
   take(c, /，?若處於複屬性封印狀態則全體隊友不用蓄力即可發動/, () => { c.note.push("複屬性封印時免蓄力（蓄力未模擬）"); });
+  take(c, /，?若處於複屬性轉換狀態則全體隊友不用蓄力即可發動/, () => { c.note.push("複屬性轉換時免蓄力（蓄力未模擬）"); });
+  take(c, /，?若處於複屬性封印狀態則持續回合數提升為(\d+)/, (m) => { c.note.push(`複屬性封印時保護連鎖數 ${m[1]} 回合（模擬器沒有複屬性封印）`); });
   take(c, /(?:[在於]\d+回合內，依照(?:答題攻擊給予敵方傷害的次數|AS的發動個數))?(?:賦予)?隊伍中((?:[＜「][^＞」]+[＞」](?:或)?)+)全體隊友提升AS攻擊次數和傷害的效果(?:(\d+)回合)?（攻擊次數：(\d+)[、，）]\s*(?:（?傷害：(\d+))?[）)]?/, (m) => {
     const turns = n(m[2] || (text.match(/(\d+)回合內/) || [0, 3])[1]);
     fx.push({ type: "asExtra", who: parseWho(m[1]), times: n(m[3]) - 1, eff: m[4] ? n(m[4]) : 0, turns });

@@ -337,6 +337,11 @@ export function parseExEffect(text) {
   take(/消耗(\d+)連鎖時則?又再加重（效果值：(\d+)）/, (a) => { out.mods.effChain = { n: Number(a[1]), eff: Number(a[2]) }; });
   take(/剩餘HP在(\d+)%(以上|以下)時則?又再加重（效果值：(\d+)）/, (a) => { out.mods.effHp = { pct: Number(a[1]), eff: Number(a[3]), below: a[2] === "以下" }; });
   take(/(\d+)連鎖時傷害又再提升（效果值：(\d+)）/, (a) => { out.mods.effChainAt = { n: Number(a[1]), eff: Number(a[2]) }; });
+  // 防禦連鎖（保護連鎖數）：敵方「連鎖數封印／連鎖數解除／減少連鎖」無效，並在擋下時增加連鎖數 N 次。要排在下面「增加連鎖數N次」前面，免得 N 被當成每題加的連鎖。shortcut: 「HP100%」看發動者自己的 HP；「賦予防禦連鎖並增加連鎖數…越多則增加越多」那種把兩句拆開寫的沒建模
+  take(/(?:與|並|再)?賦予防禦連鎖(?:(\d+)回合)?，?(?:問題類型擁有(\d)種顏色且|(HP100%)且)?遭受敵方技能[「<]連鎖數封印[」>]、[「<]連鎖數解除[」>]、[「<]減少連鎖[」>]時，?(?:再?增加連鎖數(\d+)次|再賦予增加連鎖數的效果（效果值：(\d+)）)(?:，問題類型擁有(\d)種以上的顏色時則連鎖數反擊效果值由\d+提升為(\d+))?/, (a) => {
+    turn(a[1]);
+    out.fx.push({ type: "chainProtect", turns: 1, bonus: Number(a[4] || a[5]), ...(a[2] ? { colors: Number(a[2]) } : {}), ...(a[3] ? { hpFull: true } : {}), ...(a[6] ? { up: { colors: Number(a[6]), value: Number(a[7]) } } : {}) });
+  });
   take(/增加連鎖數(\d+)次(?:(\d+)回合)?/, (a) => { turn(a[2]); out.mods.chainTemp = Number(a[1]); }); // 欄位沿用舊名 chainTemp，但引擎是一般加連鎖數（st.chain += N，L 期間每題每位各加一次；玩家確認）
   take(/賦予增加連鎖數的效果（效果值：(\d+)）/, (a) => { out.mods.chainTemp = Number(a[1]); });
   take(/(僅自己|全體隊友)對敵方的行動進行反擊(?:(\d+)回合)?（效果值：(\d+)）/, (a) => { turn(a[2]); out.items.push({ k: "counter", self: a[1] === "僅自己", eff: Number(a[3]) }); });

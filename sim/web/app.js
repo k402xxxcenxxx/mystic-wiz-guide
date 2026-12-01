@@ -77,7 +77,7 @@ const RULE_TEXT = {
   fixedDmgHitsBarrier: "神雷會被結界吸收",
   selfDmgPanelBeforeAS: "自傷題在 AS 回血之前扣",
   asPartyReduce: "純粹夢魔 AS 減傷在敵方回合生效",
-  centerFirst: "全體攻擊先結算中間",
+  luckyProc: "機率型潛能（九死一生、延遲、頭目戰…）機率 50% 以上視為必定發動",
 };
 function renderRules(r = {}) {
   const cur = { ...DEFAULT_RULES, ...r };

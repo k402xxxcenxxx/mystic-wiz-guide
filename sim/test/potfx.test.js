@@ -333,7 +333,7 @@ test("引擎：九死一生（保守／luckyProc）、答錯保留連鎖、答�
 test("引擎：傳奇型態發動時的弱化／延遲／虛無／AS 次數／減傷", () => {
   const lcard = { ss2: { name: "L", cd: 1, fx: [] }, lPotentials: [] };
   const mk = (t, enemies, rules) => { const st = p2team([{ ...lcard, ...p2As, fx: p2P(t).fx }], enemies, rules); st.party[0].charge = 99; return st; };
-  const en = [{ pos: "中", attr: "雷", hp: 1e9 }, { pos: "左", attr: "雷", hp: 1e9 }];
+  const en = [{ pos: "左", attr: "雷", hp: 1e9 }, { pos: "中", attr: "雷", hp: 1e9 }];
   let st = mk("x：傳奇型態時，使敵方單體對全屬性的防禦力弱化2回合（效果值：10）", en);
   runTurn(st, { ss: [], answer: null });
   assert.equal(st.enemies[0].weaken["火"], 10);

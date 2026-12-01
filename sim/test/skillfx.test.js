@@ -1759,7 +1759,7 @@ test("引擎：statUp 詛咒加成、HP 專用、融合強化依屬性數", () =
 });
 test("s6 AS強化領域與連鎖強擊：解析", () => {
   let r = parseSS("賦予領域提升全體隊友以答題攻擊時給予的雷屬性傷害效果值的效果5回合（效果值：100），並依照累積回復量再提升效果值（上限值：25萬回復1400）");
-  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "atkBuff", value: 100, turns: 5, filter: { attrs: ["雷"] }, byCounter: [{ counter: "healed", cap: 250000, max: 1300 }] }]);
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "atkBuff", value: 100, turns: 5, filter: { attrs: ["雷"] }, field: true, byCounter: [{ counter: "healed", cap: 250000, max: 1300 }] }]);
   r = parseSS("消耗隊友MAXHP的1%，賦予領域提升全體隊友以答題攻擊時給予的火、水屬性傷害效果值的效果10回合（效果值：200），並依照累計承受傷害次數再提升效果值（上限值：60次3000）");
   assert.equal(r.status, "full"); assert.deepEqual(r.fx.map((f) => f.type), ["teamDamagePct", "atkBuff"]); assert.deepEqual(r.fx[1].byCounter, [{ counter: "hitsTaken", cap: 60, max: 2800 }]);
   r = parseSS("全體隊友中單雷屬性的精靈於任務中解答給予傷害時，賦予增加連鎖數的效果2回合（效果值：1），此技能效果在1回合內達成增加連鎖數15以上時，持續回合數增加1");
@@ -2146,4 +2146,167 @@ test("f1-9 敵人逃走：不算打倒（無死亡行動／擊殺）、戰鬥可
   const pre = exTeam([exCard(null, "")], [false], [{ pos: "中", attr: "雷", hp: 1e9, cycle: [[{ type: "escape", turns: 1 }], []] }]);
   runTurn(pre, { ss: [], answer: null }); assert.ok(!pre.enemies[0].escaped, "準備逃走：當回合還在");
   runTurn(pre, { ss: [], answer: null }); assert.ok(pre.enemies[0].escaped, "N 回合後離場");
+});
+
+// ---------- g1：引擎機制補完（2026-12-01）----------
+const g1Sweep = (poss) => {
+  const st = team([{ ss1: { name: "大魔術", cd: 1, fx: parseSS("給予敵方全體火屬性傷害（效果值：100）").fx } }], poss.map((pos) => ({ pos, attr: "火", hp: 1 })));
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  return st.log.filter((l) => /被打倒/.test(l.msg)).map((l) => l.msg.trim().split(" ")[0]);
+};
+test("g1 全體攻擊結算順序：由左至右、由前至後（3 隻左中右；5 隻左下、中、右下、左上、右上；4 隻左下、右下、左上、右上）", () => {
+  assert.deepEqual(g1Sweep(["右", "中", "左"]), ["左", "中", "右"]);
+  assert.deepEqual(g1Sweep(["左上", "右上", "左下", "中", "右下"]), ["左下", "中", "右下", "左上", "右上"]);
+  assert.deepEqual(g1Sweep(["左上", "右上", "左下", "右下"]), ["左下", "右下", "左上", "右上"]);
+});
+test("g1 敵技沒寫回合數預設 99 回合（維基解析與引擎）", () => {
+  assert.equal(wikiSkill(wikiTpl("{{Monster/Skill|特殊技能封印|target=5}}").list[0]).turns, 99);
+  assert.equal(wikiSkill(wikiTpl("{{Monster/Skill|特殊技能封印|target=5|buff_round=3}}").list[0]).turns, 3);
+  const st = team([{}], [{ pos: "中", attr: "雷", hp: 1e9, preemptive: [{ type: "lawReverse", what: "chain" }] }]);
+  assert.equal(st.team.lawRev.chain, 99 + 1, "先制行動：內部 +1（回合結束先扣一次）");
+});
+test("g1 領域同一時間只有一個：敵方弱化領域與我方 SS 強化領域後放的蓋掉先放的", () => {
+  const ssField = { type: "ssField", attrs: ["火"], turns: 5, value: 1000 };
+  const st = team([{ ss1: { name: "領域", cd: 1, fx: [ssField] } }], [{ pos: "中", attr: "雷", hp: 1e9, cycle: [[], [{ type: "asDomain", attr: "火", value: 500, turns: 3, all: true }]] }]);
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(st.team.ssField.length, 1); assert.equal((st.team.domains || []).length, 0);
+  runTurn(st, { ss: [], answer: null });
+  assert.equal((st.team.ssField || []).length, 0, "敵方領域蓋掉我方的"); assert.equal(st.team.domains.length, 1);
+  st.party[0].charge = 9; runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(st.team.domains.length, 0, "我方後放的又蓋掉敵方的"); assert.equal(st.team.ssField.length, 1);
+  // AS 強化領域（atkBuff field）也算同一個領域
+  assert.equal(parseSS("賦予領域提升全體隊友以答題攻擊時給予的雷屬性傷害效果值的效果5回合（效果值：100）").fx[0].field, true);
+});
+test("g1 防禦連鎖：解析（SS「保護連鎖數N回合」）", () => {
+  const p = (t) => { const r = parseSS(t, { type: "防禦連鎖" }); assert.equal(r.status, "full", t); return r.fx; };
+  assert.deepEqual(p("保護連鎖數3回合"), [{ type: "chainProtect", turns: 3 }]);
+  assert.deepEqual(p("賦予連鎖數加2的效果，並保護連鎖數3回合"), [{ type: "chainAdd", value: 2 }, { type: "chainProtect", turns: 3 }]);
+  assert.deepEqual(p("賦予連鎖數減5的效果，並保護連鎖數3回合"), [{ type: "chainAdd", value: -5 }, { type: "chainProtect", turns: 3 }]);
+  assert.deepEqual(p("保護連鎖數4回合、消耗3連鎖時又再追加3回合"), [{ type: "chainProtect", turns: 4, extra: [{ cond: { consumeChain: 3 }, turns: 3 }] }]);
+  assert.deepEqual(p("蓄力2回合後，保護連鎖數50回合，並回復全體隊友全部HP").map((f) => f.type), ["chargeUp", "chainProtect", "heal"]);
+  assert.deepEqual(p("賦予增加連鎖數的效果（效果值：2），並保護連鎖數4回合（※不適用依隊友技能發動的連鎖效果）"), [{ type: "chainAdd", value: 2 }, { type: "chainProtect", turns: 4 }]);
+  const f = p("消耗全體隊友MAXHP的50%，保護連鎖數3回合，剩餘HP在20%以下時不會消耗HP，保護連鎖數6回合，並回復全體隊友全部HP"); // 毛絨絨
+  assert.deepEqual(f.map((x) => [x.type, x.turns ?? x.pct, JSON.stringify(x.cond ?? null)]), [["chainProtect", 3, '{"hpAbove":20}'], ["chainProtect", 6, '{"hpBelow":20}'], ["teamDamagePct", 50, '{"hpAbove":20}'], ["heal", 100, "null"]]);
+  const r = parseSS("全體隊友蓄力1回合後，保護連鎖數15回合，若處於複屬性轉換狀態則全體隊友不用蓄力即可發動（※不適用依隊友技能發動的連鎖效果）", { type: "防禦連鎖" });
+  assert.equal(r.status, "full"); assert.ok(r.note.some((x) => x.includes("複屬性轉換")));
+});
+test("g1 防禦連鎖：EX-AS 解析（賦予防禦連鎖，遭受連鎖數封印／解除／減少連鎖時增加連鎖數 N 次）", () => {
+  let r = parseExEffect("增加連鎖數4次與賦予防禦連鎖2回合，遭受敵方技能「連鎖數封印」、「連鎖數解除」、「減少連鎖」時增加連鎖數10次");
+  assert.deepEqual([r.turns, r.mods.chainTemp, r.fx, r.rest], [2, 4, [{ type: "chainProtect", turns: 1, bonus: 10 }], []]);
+  r = parseExEffect("【持續回合數：2回合】賦予增加連鎖數的效果（效果值：4）。賦予防禦連鎖，遭受敵方技能「連鎖數封印」、「連鎖數解除」、「減少連鎖」時，再賦予增加連鎖數的效果（效果值：10）");
+  assert.deepEqual([r.turns, r.mods.chainTemp, r.fx[0].bonus, r.rest], [2, 4, 10, []]);
+  r = parseExEffect("達成條件時，增加連鎖數1次與賦予防禦連鎖，問題類型擁有3種顏色且遭受敵方技能<連鎖數封印>、<連鎖數解除>、<減少連鎖>時增加連鎖數5次");
+  assert.deepEqual([r.mods.chainTemp, r.fx[0].bonus, r.fx[0].colors, r.rest], [1, 5, 3, []]);
+  r = parseExEffect("增加連鎖數2次與賦予防禦連鎖2回合，遭受敵方技能「連鎖數封印」、「連鎖數解除」、「減少連鎖」時增加連鎖數4次，問題類型擁有2種以上的顏色時則連鎖數反擊效果值由4提升為8");
+  assert.deepEqual([r.fx[0].bonus, r.fx[0].up, r.rest], [4, { colors: 2, value: 8 }, []]);
+  r = parseExEffect("達成條件時發動2次AS，賦予防禦連鎖，HP100%且遭受敵方技能「連鎖數封印」、「連鎖數解除」、「減少連鎖」時增加連鎖數20次");
+  assert.deepEqual([r.mods.times, r.fx[0].bonus, r.fx[0].hpFull], [2, 20, true]);
+});
+test("g1 連鎖解除／減少連鎖／連鎖數封印：解析、編輯器文字、引擎（防禦連鎖期間無效，EX-AS 版再加連鎖）", () => {
+  const w = (s) => wikiSkill(wikiTpl(s).list[0]);
+  assert.deepEqual(w("{{Monster/Skill|連鎖解除}}"), { type: "chainReset" });
+  assert.deepEqual(w("{{Monster/Skill|減少連鎖|20}}"), { type: "chainDown", value: 20 });
+  assert.equal(w("{{Monster/Skill|減少連鎖|?}}").type, "note");
+  assert.deepEqual(w("{{Monster/Skill|連鎖數封印|buff_round=6}}"), { type: "chainLock", turns: 6 });
+  assert.deepEqual(w("{{Monster/Skill|連鎖數封印|buff_round=}}"), { type: "chainLock" });
+  for (const a of [{ type: "chainReset" }, { type: "chainDown", value: 20 }, { type: "chainLock", turns: 6 }, { type: "chainLock" }]) assert.deepEqual(parseAction(fmtAction(a)), a);
+  const run = (act, ssfx = []) => { const st = team([{ ss1: { name: "x", cd: 1, fx: ssfx } }], [{ pos: "中", attr: "雷", hp: 1e9, cycle: [[act]] }]); st.chain = 20; runTurn(st, { ss: ssfx.length ? [{ pos: 1 }] : [], answer: null }); return st; };
+  assert.equal(run({ type: "chainReset" }).chain, 0);
+  assert.equal(run({ type: "chainDown", value: 5 }).chain, 15);
+  assert.equal(run({ type: "chainReset" }, [{ type: "chainProtect", turns: 3 }]).chain, 20, "防禦連鎖：連鎖解除無效");
+  assert.equal(run({ type: "chainDown", value: 5 }, [{ type: "chainProtect", turns: 3 }]).chain, 20, "減少連鎖無效");
+  assert.equal(run({ type: "chainReset" }, [{ type: "chainProtect", turns: 3, bonus: 10 }]).chain, 30, "EX-AS 防禦連鎖擋下時增加連鎖數 10 次");
+  const lock = () => { const st = team([{}], [{ pos: "中", attr: "雷", hp: 1e9, preemptive: [{ type: "chainLock", turns: 2 }] }]); st.chain = 5; runTurn(st, { ss: [], answer: { color: "火" } }); return st.chain; };
+  assert.equal(lock(), 5, "連鎖數封印：答對連鎖不增加");
+  const st = team([{ ss1: { name: "x", cd: 1, fx: [{ type: "chainProtect", turns: 3 }] } }], [{ pos: "中", attr: "雷", hp: 1e9, cycle: [[], [{ type: "chainLock", turns: 2 }]] }]);
+  runTurn(st, { ss: [{ pos: 1 }], answer: null }); runTurn(st, { ss: [], answer: null });
+  assert.ok(!(st.team.chainLock > 0), "防禦連鎖期間連鎖數封印無效");
+});
+test("g1 殘滅大魔術（allyDot）：解析、編輯器文字、引擎先打一次再每個敵方回合結束持續傷害", () => {
+  const w = (s) => wikiSkill(wikiTpl(s).list[0]);
+  assert.deepEqual(w("{{Monster/Skill|殘滅大魔術|雷|attack=3000|buff_round=3}}"), { type: "allyDot", dmg: 3000, attr: "雷", turns: 3 });
+  assert.deepEqual(w("{{Monster/Skill|殘滅大魔術|attack=2000|atk2=500|buff_round=5}}"), { type: "allyDot", dmg: 2000, dot: 500, turns: 5 });
+  assert.equal(w("{{Monster/Skill|殘滅大魔術|attack=|buff_round=}}").type, "note");
+  assert.equal(fmtAction({ type: "allyDot", dmg: 3000, attr: "雷", turns: 3 }), "殘滅 雷 3000 回合3");
+  for (const a of [{ type: "allyDot", dmg: 3000, attr: "雷", turns: 3 }, { type: "allyDot", dmg: 2000, dot: 500, turns: 5 }, { type: "allyDot", dmg: 100 }]) assert.deepEqual(parseAction(fmtAction(a)), a);
+  const st = team([{}], [{ pos: "中", attr: "火", hp: 1e9, preemptive: [{ type: "allyDot", dmg: 1000, dot: 500, attr: "雷", turns: 2 }] }]);
+  const max = maxHp(st, st.party[0]), lost = () => max - st.party[0].hp;
+  assert.equal(lost(), 1000, "先制：當下打一次");
+  runTurn(st, { ss: [], answer: null }); assert.equal(lost(), 1500, "這回合結束再打 500");
+  runTurn(st, { ss: [], answer: null }); assert.equal(lost(), 2000);
+  runTurn(st, { ss: [], answer: null }); assert.equal(lost(), 2000, "持續 2 回合後結束");
+});
+test("g1 敵方盾（X盾＝防禦、破X盾＝我方受到該屬性傷害提升）：解析與引擎", () => {
+  const w = (s) => wikiSkill(wikiTpl(s).list[0]);
+  assert.deepEqual(w("{{Monster/Skill|火盾|25%|buff_round=3}}"), { type: "defense", rate: 25, attrs: ["火"], turns: 3, all: true });
+  assert.deepEqual(w("{{Monster/Skill|單體水盾| 50%|buff_round=2}}"), { type: "defense", rate: 50, attrs: ["水"], turns: 2 });
+  assert.deepEqual(w("{{Monster/Skill|全屬盾|75%?|buff_round=4}}"), { type: "defense", rate: 75, turns: 4, all: true });
+  assert.deepEqual(w("{{Monster/Skill|三屬盾|50%|buff_round=1}}").attrs, ["火", "水", "雷"]);
+  assert.deepEqual(w("{{Monster/Skill|闇光盾|50%|buff_round=1}}").attrs, ["闇", "光"]);
+  assert.equal(w("{{Monster/Skill|光盾|?%|buff_round=5}}").type, "note");
+  assert.deepEqual(w("{{Monster/Skill|破火盾| 50%|target=|buff_round=2}}"), { type: "allyWeaken", rate: 50, attrs: ["火"], turns: 2 });
+  assert.deepEqual(w("{{Monster/Skill|破全屬盾|100 %|buff_round=5}}"), { type: "allyWeaken", rate: 100, turns: 5 });
+  assert.deepEqual(w("{{Monster/Skill|屬性弱化|火|50%|buff_round=3}}"), { type: "allyWeaken", rate: 50, attrs: ["火"], turns: 3 });
+  for (const a of [{ type: "allyWeaken", rate: 50, attrs: ["火"], turns: 2 }, { type: "allyWeaken", rate: 100, turns: 5 }]) assert.deepEqual(parseAction(fmtAction(a)), a);
+  const dmgTo = (pre) => { const st = team([{ ss1: { name: "x", cd: 1, fx: parseSS("給予敵方全體火屬性傷害（效果值：100）").fx } }], [{ pos: "中", attr: "雷", hp: 1e9, preemptive: pre }]); runTurn(st, { ss: [{ pos: 1 }], answer: null }); return 1e9 - st.enemies[0].hp; };
+  assert.ok(Math.abs(dmgTo([w("{{Monster/Skill|水盾|25%|buff_round=3}}")]) / dmgTo([]) - 1) < 1e-9, "水盾對火屬性傷害沒有影響");
+  assert.ok(Math.abs(dmgTo([w("{{Monster/Skill|火盾|25%|buff_round=3}}")]) / dmgTo([]) - 0.75) < 1e-9, "火盾：火屬性傷害 −25%");
+  const hurt = (pre) => { const st = team([{}], [{ pos: "中", attr: "雷", hp: 1e9, preemptive: pre, cycle: [[{ type: "attackAll", dmg: 1000 }]] }]); const m = maxHp(st, st.party[0]); runTurn(st, { ss: [], answer: null }); return m - st.party[0].hp; };
+  assert.equal(hurt([]), 1000);
+  assert.equal(hurt([w("{{Monster/Skill|破雷盾|50%|buff_round=3}}")]), 1500, "破雷盾：雷屬性敵人的攻擊 +50%");
+  assert.equal(hurt([w("{{Monster/Skill|破火盾|50%|buff_round=3}}")]), 1000, "破火盾對雷屬性敵人沒有影響");
+});
+test("g1 挑釁：解析與引擎（我方單體 SS／答題攻擊只能打它）", () => {
+  assert.deepEqual(wikiSkill(wikiTpl("{{Monster/Skill|挑釁|buff_round=3}}").list[0]), { type: "taunt", turns: 3 });
+  assert.deepEqual(parseAction(fmtAction({ type: "taunt", turns: 3 })), { type: "taunt", turns: 3 });
+  const enemies = (taunt = true) => [{ pos: "左", attr: "雷", hp: 1e9 }, { pos: "右", attr: "雷", hp: 1e9, preemptive: taunt ? [{ type: "taunt", turns: 2 }] : [] }];
+  const st = team([{ as1: asOnly.as1, ss1: { name: "單體", cd: 1, fx: parseSS("給予敵方單體火屬性傷害（效果值：100）").fx } }], enemies());
+  runTurn(st, { ss: [{ pos: 1 }], answer: { color: "火", target: "左" } });
+  assert.equal(st.enemies[0].hp, 1e9, "指定打左邊也被挑釁拉走"); assert.ok(st.enemies[1].hp < 1e9);
+  const free = team([{ as1: asOnly.as1 }], enemies(false));
+  runTurn(free, { ss: [], answer: { color: "火", target: "左" } });
+  assert.ok(free.enemies[0].hp < 1e9 && free.enemies[1].hp === 1e9, "沒挑釁就照指定");
+  const gone = team([{ as1: asOnly.as1 }], enemies());
+  runTurn(gone, ans); runTurn(gone, ans); runTurn(gone, { ss: [], answer: { color: "火", target: "左" } });
+  assert.ok(gone.enemies[0].hp < 1e9, "挑釁 2 回合後結束");
+});
+test("g1 屬性吸收：解析、編輯器文字、引擎（該屬性傷害變回復；解除屬性吸收後打得進去）", () => {
+  const w = (s) => wikiSkill(wikiTpl(s).list[0]);
+  assert.deepEqual(w("{{Monster/Skill|屬性吸收|火|100%|buff_round=99}}"), { type: "absorb", pct: 100, attrs: ["火"], turns: 99 });
+  assert.deepEqual(w("{{Monster/Skill|屬性吸收|全|500%|buff_round=99}}"), { type: "absorb", pct: 500, turns: 99 });
+  assert.deepEqual(w("{{Monster/Skill|全體屬性吸收|光|0%|buff_round=10}}"), { type: "absorb", pct: 0, attrs: ["光"], turns: 10, all: true });
+  assert.equal(w("{{Monster/Skill|全體屬性吸收|雷|?%|buff_round=2}}").type, "note");
+  for (const a of [{ type: "absorb", pct: 100, attrs: ["火"], turns: 99 }, { type: "absorb", pct: 500, turns: 3, all: true }]) assert.deepEqual(parseAction(fmtAction(a)), a);
+  const run = (pre, fx = "給予敵方全體火屬性傷害（效果值：100）") => { const st = team([{ ss1: { name: "x", cd: 1, fx: parseSS(fx).fx } }], [{ pos: "左", attr: "雷", hp: 1e9, preemptive: pre }, { pos: "中", attr: "雷", hp: 1e9 }]); st.enemies.forEach((e) => { e.hp = 5e8; }); runTurn(st, { ss: [{ pos: 1 }], answer: null }); return st; };
+  const free = run([]), ab = run([{ type: "absorb", pct: 100, attrs: ["火"], turns: 3 }]), ab0 = run([{ type: "absorb", pct: 0, turns: 3 }]), abW = run([{ type: "absorb", pct: 100, attrs: ["水"], turns: 3 }]);
+  const lost = 5e8 - free.enemies[0].hp;
+  assert.ok(lost > 0);
+  assert.ok(ab.enemies[0].hp > 5e8 && Math.abs(ab.enemies[0].hp - 5e8 - lost) < 1, "火屬性吸收 100%：傷害變回復");
+  assert.equal(ab.enemies[1].hp, free.enemies[1].hp, "單體吸收只有自己");
+  assert.equal(ab0.enemies[0].hp, 5e8, "吸收 0%：傷害無效、不回復");
+  assert.equal(abW.enemies[0].hp, free.enemies[0].hp, "水吸收對火屬性傷害沒有影響");
+  assert.ok(run([{ type: "absorb", pct: 100, attrs: ["火"], turns: 3, all: true }]).enemies[1].hp > 5e8, "全體吸收：全體敵人");
+  const dis = run([{ type: "absorb", pct: 100, attrs: ["火"], turns: 3 }], "無視技能反彈解除敵方全體的防禦、防護牆、阻隔傷害、屬性吸收，並給予火屬性傷害（效果值：100）");
+  assert.ok(dis.enemies[0].hp < 5e8, "解除屬性吸收後傷害打得進去");
+});
+test("g1 逃走（HP 低於 N%）：解析、編輯器文字、引擎", () => {
+  assert.deepEqual(wikiSkill(wikiTpl("{{Monster/Skill|逃走|hp=30%}}").list[0]), { type: "escape", hpBelow: 30 });
+  assert.deepEqual(wikiSkill(wikiTpl("{{Monster/Skill|逃走}}").list[0]), { type: "escape" });
+  assert.deepEqual(parseAction(fmtAction({ type: "escape", hpBelow: 30 })), { type: "escape", hpBelow: 30 });
+  const st = team([{ ss1: { name: "x", cd: 1, fx: parseSS("給予敵方全體火屬性傷害（效果值：100）").fx } }], [{ pos: "中", attr: "雷", hp: 1e5, preemptive: [{ type: "escape", hpBelow: 90 }] }]);
+  assert.ok(!st.enemies[0].escaped);
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.ok(st.enemies[0].escaped && st.enemies[0].dead, "HP 低於門檻就逃走");
+});
+test("g1 復甦：增加行動待機回合數（delay）、效果被繼承（防禦／阻隔等不被清掉）", () => {
+  const st = team([{ ss1: { name: "x", cd: 1, fx: parseSS("給予敵方單體火屬性傷害（效果值：100）").fx } }], [{ pos: "中", attr: "雷", hp: 1, preemptive: [{ type: "resurrect", pct: 50, wait: 2 }, { type: "defense", rate: 50, turns: 9 }, { type: "damageBlock", value: 1 }], cycle: [[{ type: "attackAll", dmg: 1000 }]] }]);
+  const e = st.enemies[0]; e.maxHp = 1000;
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.ok(!e.dead && e.hp === 500, "復甦 50%"); assert.equal(e.defs.length, 1, "效果被繼承：防禦還在"); assert.equal(e.block, 1);
+  assert.equal(e.delay, 1, "等待 2 回合：這回合敵方行動已用掉 1，之後還要等 1 回合");
+  assert.deepEqual(parseAction("復甦 50% 等待2"), { type: "resurrect", pct: 50, wait: 2 });
+});
+test("g1 網頁規則開關有機率型潛能（luckyProc），沒有已被取代的 centerFirst", () => {
+  const app = fs.readFileSync(path.join(SIM_ROOT, "web/app.js"), "utf8");
+  assert.ok(/luckyProc:\s*"/.test(app)); assert.ok(!/centerFirst/.test(app));
 });

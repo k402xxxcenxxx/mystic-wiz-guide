@@ -22,10 +22,11 @@ test("維基關卡資訊 → 關卡 JSON：任務、站位、先制、行動順�
   assert.deepEqual(mid.preemptive, [{ type: "reflect" }]);
   assert.deepEqual(mid.cycle, [[{ type: "allyPoison", value: 1500, turns: 3 }], [{ type: "attackAll", dmg: 2000 }]]);
   assert.deepEqual(mid.anger.cond, { type: "hpBelowPct", value: 50 });
-  assert.equal(mid.anger.preemptive[0].type, "note"); // 殘滅大魔術：引擎還沒有
+  assert.deepEqual(mid.anger.preemptive[0], { type: "allyDot", dmg: 3000, attr: "雷", turns: 3 }); // 殘滅大魔術
   assert.deepEqual(mid.anger.cycle.map((t) => t[0].type), ["attackAll", "charge", "attackAll"]); // 蓄力已有引擎行動
   // (連擊*2→全屬盾)↺
-  assert.deepEqual(right.cycle.map((t) => t[0].type), ["attack", "attack", "note"]);
+  assert.deepEqual(right.cycle.map((t) => t[0].type), ["attack", "attack", "defense"]);
+  assert.deepEqual(right.cycle[2][0], { type: "defense", rate: 25, turns: 3, all: true }); // 全屬盾|25%
   assert.deepEqual(right.cycle[0][0], { type: "attack", dmg: 1000, hits: 3, targets: 3 });
   // cd=2{{初始CD|2}}：第 2 回合起每 2 回合一次
   assert.equal(left.attrGuess, true);
