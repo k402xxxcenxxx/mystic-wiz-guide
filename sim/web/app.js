@@ -4,6 +4,7 @@ import { parseStrategy, selectSections, matchCard, matchCrystal, formatTurn } fr
 import { summaryText, logText, teamText } from "../report.js";
 import { createTeamBuilder } from "./team.js";
 import { searchCards, modelSkills } from "../wiki.js";
+import { setAssetMagic } from "../potfx.js";
 import { createStageEditor, customStages } from "./stage-editor.js";
 import { createHandsEditor } from "./hands-editor.js";
 import { createPlans } from "./plans.js";
@@ -11,6 +12,7 @@ import { createPlans } from "./plans.js";
 const $ = (id) => document.getElementById(id);
 const getJson = (p) => fetch(p, { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error(p + " " + r.status); return r.json(); });
 const db = { cards: await getJson("../data/cards.json"), crystals: await getJson("../data/crystals.json") };
+setAssetMagic(await getJson("../data/asset-magic.json"));
 const stages = await getJson("../data/stages/index.json");
 const stageCache = {};
 const W = (n) => (n >= 1e4 ? (n / 1e4).toFixed(n >= 1e6 ? 0 : 1) + "萬" : String(Math.round(n)));

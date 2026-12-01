@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { parsePotential, parseLCondition } from "../potfx.js";
 import { loadDb } from "../load-node.js";
 import { buildParty, startBattle, runTurn, maxHp } from "../engine.js";
-import { parseAS } from "../skillfx.js";
+import { parseAS, parseSS } from "../skillfx.js";
 
 const db = loadDb();
 // 維基原文（2026-11-29 讀取）
@@ -74,7 +74,7 @@ test("潛能：答題技能效果值上升、連擊數增加", () => {
   assert.deepEqual(P("答題技能「回復」的效果值上升4點").fx, [{ type: "asBoost", skills: ["回復"], value: 4 }]);
   assert.deepEqual(P("答題技能「連擊」的效果值上升200點，並增加2連擊數").fx, [{ type: "asBoost", skills: ["連擊"], value: 200, hits: 2 }]);
   assert.deepEqual(P("答題技能「連擊」的連擊數增加3").fx, [{ type: "asBoost", skills: ["連擊"], value: 0, hits: 3 }]);
-  assert.equal(P("答題技能「回復」、「防禦」的效果值上升5點").applied, "partial"); // 防禦沒模擬，回復有
+  assert.equal(P("答題技能「回復」、「防禦」的效果值上升5點").applied, true); // 防禦＝asPartyReduce 效果值（G3 補上）
 });
 test("潛能：縮短 SS 回合數（指定類型／第二次之後）", () => {
   assert.deepEqual(P("縮短特殊技能「比例削減」發動回合數1回合").fx, [{ type: "ssCdCut", skills: ["比例削減"], value: 1 }]);
@@ -365,4 +365,103 @@ test("引擎：進入頭目戰時充填全滿", () => {
   assert.equal(st.party[0].charge, 0);
   startBattle(st, { name: "b", enemies: [{ pos: "中", attr: "雷", hp: 10, boss: true }] }, 2);
   assert.equal(st.party[0].charge, 5);
+});
+
+// ---------- G3：達成型（【條件】達成…／資產魔法）、決鬥 ----------
+import { setAssetMagic } from "../potfx.js";
+test("達成型潛能解析：條件（傳奇次數／答題／SS 名單／HP 回滿）＋效果走 SS 解析", () => {
+  let r = parsePotential("大海之鷗【傳奇啟航】：【條件】達成「全體隊友發動3次傳奇型態」/【效果】提升全體隊友2000攻擊力和HP（上限值：10000）");
+  assert.deepEqual([r.fx[0].type, r.fx[0].cond, r.fx[0].fx[0].type, r.fx[0].fx[0].value, r.fx[0].fx[0].cap], ["onAchieve", { key: "lCount", n: 3 }, "statUp", 2000, 10000]);
+  assert.equal(r.applied, true);
+  r = parsePotential("x：【條件】達成「正確答題2次」/【效果】賦予單一隊友（包含自己）縮短發動特殊技能回合數2回合");
+  assert.deepEqual(r.fx[0].cond, { key: "answers", n: 2 });
+  r = parsePotential("驚貓結晶：資產貓法：【條件】達成2次「隊友發動特殊技能<L次數大魔術>、<災裂大魔術>或<純屬性強化>」/【效果】賦予自己特殊技能使用次數+1的效果3回合（特殊技能使用次數增加的效果不會重複），並給予右方相鄰的單一隊友技能充填的效果（效果值：5）");
+  assert.deepEqual(r.fx[0].cond, { key: "ss", names: ["L次數大魔術", "災裂大魔術", "純屬性強化"], n: 2 });
+  r = parsePotential("寂寞糰子：【條件】達成「HP從未滿100％變為100％」5次/【效果】無視技能反彈，與敵方單體進入決鬥狀態，並賦予自己減輕全屬性傷害與持續回復的效果（效果值：50、50）（持續至自己或對方其中一方被打倒為止）");
+  assert.deepEqual(r.fx, [{ type: "onAchieve", cond: { key: "hpFull", n: 5 }, name: "", fx: [{ type: "duel", reduce: 50, regen: 50 }] }]);
+  assert.equal(r.applied, "partial");
+  r = parsePotential("x：【條件】達成「隊友精靈受到火、水、雷其中一種屬性傷害60次」/【效果】提升全體隊友100攻擊力和HP（上限值：500）");
+  assert.equal(r.applied, false);
+  r = parsePotential("Glorious：【條件】達成「全體隊友發動5次傳奇型態」/【效果】賦予我方全體提昇能力數值效果（攻撃力＆HP：1000、上限値：6000），並在三回合之間，給予我方全體特殊效果（回復：1.5倍）");
+  assert.deepEqual([r.fx[0].fx[0].type, r.fx[0].fx[0].value, r.fx[0].fx[0].cap], ["statUp", 1000, 6000]);
+  assert.equal(r.applied, "partial", "回復 1.5 倍沒模擬");
+});
+test("資產魔法：依卡片 id 查 asset-magic.json（條件＋SS 說明）", () => {
+  setAssetMagic({ 99: { cond: "達成「正確答題3次」", name: "技能充填", ss: "賦予單一隊友（包含自己）縮短發動特殊技能回合數5回合" } });
+  const r = parsePotential("資產魔法：詳細敘述請見[[資產魔法]]頁面", { cardId: 99 });
+  assert.equal(r.fx[0].type, "onAchieve");
+  assert.deepEqual(r.fx[0].cond, { key: "answers", n: 3 });
+  assert.equal(parsePotential("資產魔法：詳細敘述請見[[資產魔法]]頁面", { cardId: 1 }).applied, false, "表裡沒有這張卡");
+  assert.equal(parsePotential("資產魔法：詳細敘述請見[[資產魔法]]頁面").applied, false);
+  setAssetMagic({});
+});
+test("引擎：達成型——答對 N 題自動施放、之後重數；決鬥＝自己減傷＋回復", () => {
+  const ach = (cond, eff) => p2P(`x：【條件】${cond}/【效果】${eff}`).fx;
+  const st = p2team([{ fx: ach("達成「正確答題2次」", "賦予全體隊友提升能力數值的效果（攻擊力＆HP：1000，上限值：6000）") }]);
+  const ups = () => st.party[0].statUp.atk;
+  runTurn(st, { ss: [], answer: { color: "火" } });
+  assert.equal(ups(), 0, "1 題還沒");
+  runTurn(st, { ss: [], answer: { color: "火" } });
+  assert.equal(ups(), 1000, "2 題達成");
+  runTurn(st, { ss: [], answer: { color: "火" } });
+  assert.equal(ups(), 1000, "從頭再數：第 3 題還沒");
+  runTurn(st, { ss: [], answer: { color: "火" } });
+  assert.equal(ups(), 2000, "第 4 題再發動");
+  // 傳奇次數、決鬥
+  const lcard = { ss2: { name: "L", cd: 1, fx: [] }, lPotentials: [] };
+  const d = p2team([{ ...lcard, ...p2As, fx: ach("達成「全體隊友發動1次傳奇型態」", "無視技能反彈，與敵方單體進入決鬥狀態，並賦予自己減輕全屬性傷害與持續回復的效果（效果值：50、20）（持續至自己或對方其中一方被打倒為止）") }]);
+  d.party[0].charge = 99;
+  runTurn(d, { ss: [], answer: null });
+  assert.deepEqual([d.team.reduces.at(-1).value, d.team.regenPlus.at(-1).pct, d.team.regenPlus.at(-1).units[0] === d.party[0]], [50, 20, true]);
+  // 指定 SS 名稱的發動次數
+  const s = p2team([{ ss1: { name: "強化反轉", type: "強化反轉", cd: 1, fx: [] }, fx: ach("達成「隊友發動特殊技能<強化反轉>或<結晶彈>」", "賦予全體隊友提升能力數值的效果（攻擊力＆HP：700，上限值：6000）") }]);
+  s.party[0].charge = 99;
+  runTurn(s, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(s.party[0].statUp.atk, 700);
+});
+
+test("G3 解析：多重魔術連擊數、答題技能「防禦」、迴避、刻印", () => {
+  let r = parsePotential("x：特殊技能「多重魔術」的效果值上升200點，並使連擊數增加3");
+  assert.deepEqual(r.fx, [{ type: "ssBoost", skills: ["多重魔術"], value: 200, hits: 3 }]);
+  assert.equal(r.applied, true);
+  r = parsePotential("x：答題技能「回復」、「防禦」的效果值上升5點");
+  assert.deepEqual(r.fx, [{ type: "asBoost", skills: ["回復", "防禦"], value: 5 }]);
+  assert.equal(r.applied, true);
+  r = parsePotential("x：傳奇型態時，全隊有30%機率迴避敵人的攻擊3回合。");
+  assert.deepEqual(r.fx, [{ type: "onLEnter", fx: [{ type: "dodge", turns: 3, p: 30 }] }]);
+  assert.equal(r.applied, "partial");
+  r = parsePotential("x：傳奇型態時僅自己可迴避敵人的攻擊1回合");
+  assert.deepEqual(r.fx, [{ type: "onLEnter", fx: [{ type: "dodge", turns: 1, self: true }] }]);
+  r = parsePotential("真名想刻：反擊：反擊：【效果】賦予自己對敵方的行動進行反擊（效果值：2000）的刻印3回合/【條件】「強敵出現」或是「經過5回合」時可發動（於復活、分裂、增援下出現的強敵則非條件對象）");
+  assert.deepEqual(r.fx, [{ type: "onBossEnter", fx: [{ type: "engrave", kind: "反擊", turns: 3, eff: 2000 }] }]);
+  assert.equal(r.applied, "partial", "5 回合那條沒模擬");
+  r = parsePotential("想刻魔法：會心：會心：【效果】對目標種族的單一隊友賦予答題攻擊必定爆擊的刻印1回合/【目標種族】神族、戰士/【條件】「強敵出現」或是「經過5回合」時可發動（於復活、分裂、增援下出現的強敵則非條件對象）");
+  assert.deepEqual(r.fx[0].fx, [{ type: "engrave", kind: "會心", turns: 1, races: ["神族", "戰士"] }]);
+});
+test("G3 引擎：多重魔術連擊數、AS 防禦效果值、迴避、刻印", () => {
+  const ssd = parseSS("無視技能反彈給予敵方單體連續5次水、雷屬性傷害（效果值：600）", { type: "多重魔術" }).fx;
+  const st = p2team([{ ss1: { name: "多重", type: "多重魔術", cd: 1, fx: ssd }, fx: p2P("x：特殊技能「多重魔術」的效果值上升200點，並使連擊數增加3").fx }]);
+  st.party[0].charge = 9;
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.ok(st.log.some((l) => /×8連/.test(l.msg)), "5 連 +3＝8 連");
+  const as = p2team([{ as1: { name: "防", type: "防禦", fx: parseAS("減輕10%全屬性傷害").fx }, fx: p2P("x：答題技能「回復」、「防禦」的效果值上升5點").fx }]);
+  runTurn(as, { ss: [], answer: { color: "火" } });
+  assert.equal(as.team.asReduce, 15);
+  // 迴避：僅自己 1 回合＝敵方攻擊打不到
+  const hit = [{ pos: "中", attr: "無", hp: 1e9, cycle: [[{ type: "attackAll", dmg: 3000 }]] }];
+  const lcard = { ss2: { name: "L", cd: 1, fx: [] }, lPotentials: [] };
+  const d = p2team([{ ...lcard, ...p2As, fx: p2P("x：傳奇型態時僅自己可迴避敵人的攻擊1回合").fx }, {}], hit);
+  d.party[0].charge = 99;
+  runTurn(d, { ss: [], answer: null }); // T1 兩人都吃 3000；T2 開始進 L，自己迴避
+  runTurn(d, { ss: [], answer: null });
+  assert.deepEqual(d.party.map((u) => u.hp), [7000, 4000], "自己 T2 迴避、隊友照吃");
+  // 刻印：進頭目戰時自己 3 回合必爆擊
+  const e = p2team([{ fx: p2P("真名想刻：會心：會心：【效果】賦予自己答題攻擊必定爆擊的刻印3回合/【條件】「強敵出現」或是「經過5回合」時可發動").fx }]);
+  startBattle(e, { name: "b", enemies: [{ pos: "中", attr: "雷", hp: 10, boss: true }] }, 2);
+  assert.deepEqual([e.team.buffs.at(-1).crit, e.team.buffs.at(-1).turns, e.team.buffs.at(-1).owner === e.party[0]], [100, 3, true]);
+  // 金剛：傷害失效（自己）；目標種族版選第一位符合種族的隊友
+  const k = p2team([{ race: "龍族" }, { race: "神族", fx: p2P("想刻魔法：金剛：金剛：【效果】對目標種族的單一隊友賦予傷害和技能的效果（部份技能效果除外）失效的刻印2回合/【目標種族】龍族、物質/【條件】「強敵出現」或是「經過5回合」時可發動").fx }], hit);
+  startBattle(k, { name: "b", enemies: [{ pos: "中", attr: "無", hp: 1e9, boss: true, cycle: [[{ type: "attackAll", dmg: 3000 }]] }] }, 2);
+  runTurn(k, { ss: [], answer: null });
+  assert.deepEqual(k.party.map((u) => u.hp), [10000, 7000], "龍族那位被金剛擋住");
 });

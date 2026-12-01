@@ -84,6 +84,7 @@ function makeUnit(card, spec, db, slot) {
     statUp: { hp: 0, atk: 0 }, charge: 0, inL: false, dead: false, asMult: 1, curse: 0,
   };
   u.exas = !!(spec.exas && (card.lCondition || card.as2?.exText)); // EX-AS 模式：不放 SS，L 由 EX-AS 條件進出（隊伍編輯選的）
+  u.achieve = [...openPots(card, spec), ...crystals].some((x) => x.fx.some((f) => f.type === "onAchieve")); // 有「達成…」型潛能／結晶：要計 HP 回滿、秒數等計數
   u.prevFull = true; // 開場 HP 全滿
   u.ex = { base: {}, left: null, mods: null, in: false }; // base＝上次離開 L 時的計數（次數型條件從這裡重新計）；left＝持續回合（null＝條件式）；mods＝L 期間答題的修飾
   if (crystals.some((c) => c.fx.some((f) => f.type === "swapHpAtk"))) [hp, atk] = [atk, hp];
@@ -289,6 +290,24 @@ function afterDamage(st, phase) {
   for (const e of st.enemies) checkAnger(st, e);
   for (const e of st.enemies) if (e.dead && !e.killCounted) { e.killCounted = true; onKill(st); } // 打倒敵人潛能：這個動作結束後才結算（shortcut: 不是當下）
   exTrack(st);
+  achieveCheck(st);
+}
+// 「達成N次…」型潛能／結晶／資產魔法（onAchieve）：計數夠了自動施放一次，之後從頭再數（shortcut: 可重複發動，維基沒寫限次）
+function achieveCheck(st) {
+  if (st.inAchieve) return;
+  const val = (c) => (c.key === "answers" ? st.answers || 0 : c.key === "ssTotal" ? st.ssUsedTotal || 0 : c.key === "ss" ? c.names.reduce((a, k) => a + (st.counters?.["ss:" + k] || 0), 0) : st.counters?.[c.key] || 0);
+  st.inAchieve = true;
+  try {
+    let fired = false;
+    for (const u of st.party) if (u.achieve && !u.dead) for (const f of unitFx(u)) if (f.type === "onAchieve") {
+      const b = ((u.achBase ||= new Map()).get(f) ?? 0), v = val(f.cond);
+      if (v - b < f.cond.n) continue;
+      u.achBase.set(f, v); fired = true;
+      log(st, `　${u.name} 達成條件 → ${f.name || "效果"}`);
+      for (const g of f.fx) ssEffect(st, u, g, ctxOf(st, u), META0(st));
+    }
+    if (fired) afterDamage(st, "ss");
+  } finally { st.inAchieve = false; }
 }
 // 每當打倒 N 個敵人／打倒敵人累積（任務累計；每位精靈各自的潛能）
 function onKill(st) {
@@ -458,6 +477,7 @@ function scaleOf(st, f) {
 
 // ---------- 我方受到傷害 ----------
 function takenMult(st, u, phase, attr, race) {
+  if (u.invul > 0) return 0; // 金剛刻印／迴避：這幾回合傷害失效
   let m = u.takenMult * advFor(st, u).taken;
   for (const t of u.takenBy) if ((t.attrs ? attr && t.attrs.includes(attr) : race && t.races.includes(race))) m *= t.value;
   if (st.team.panelReduce && phase !== "ss") m *= 1 - st.team.panelReduce / 100;
@@ -762,13 +782,13 @@ const exGlobal = (st) => ({ ...st.counters, answers: st.answers || 0, hitsTaken:
 // ---- EX-AS 模式 ----
 // 每題答對後的計數（顏色數、秒數）；HP 回滿／離開 L 判斷在 afterDamage 之後的 exTrack
 function exCount(st, colors) {
-  if (!st.party.some((u) => u.exas)) return;
+  if (!st.party.some((u) => u.exas || u.achieve)) return;
   for (let k = 1; k <= 6; k++) { if (colors >= k) count(st, "colGE" + k, 1); if (colors === k) count(st, "colEQ" + k, 1); }
   for (let s = 1; s <= 5; s++) if (fastOK(st, s)) count(st, "fast" + s, 1);
 }
 // 每次傷害／回復結算後：隊友 HP 從未滿變滿＝計一次；條件式的 EX-AS 條件不成立（或已不在 L）就離開
 function exTrack(st) {
-  if (!st.party.some((u) => u.exas)) return;
+  if (!st.party.some((u) => u.exas || u.achieve)) return;
   for (const u of st.party) if (!u.dead) { const full = u.hp >= maxHp(st, u) - 1e-6; if (u.prevFull === false && full) count(st, "hpFull", 1); u.prevFull = full; }
   exLeaveCheck(st);
 }
@@ -860,6 +880,7 @@ function checkL(st, when, defer = false) {
       onLEnter(st, u, when);
     }
   }
+  if (!defer) achieveCheck(st); // 進 L 次數也是達成型的計數
 }
 // 同一題一起進 L 的神雷全部打完才判定怒（5-1 第 2 戰實測：兩發神雷收掉上二，右上的詛咒沒發動）
 function flushL(st, when) { const q = st.pendingL || []; st.pendingL = []; for (const u of q) if (!u.dead) onLEnter(st, u, when, true); if (q.length) afterDamage(st, when); }
@@ -902,6 +923,7 @@ function useSS(st, u, want) {
   u.ssCount = (u.ssCount || 0) + 1; // 給「第二次之後縮短回合數」用
   st.ssUsedInBattle++;
   st.ssUsedTotal = (st.ssUsedTotal || 0) + 1;
+  count(st, "ss:" + (ss.type || "").replace(/\([^)]*\)/g, ""), 1); // 各 SS 發動次數（達成型潛能「隊友發動特殊技能<X>」用）
   log(st, `　${u.name}：${ss.name}`);
   const ctx = ctxOf(st, u);
   // 秘技結晶：SS 類型對得上就加效果值（類型名去掉「(全體)」「(單體)」後比對）
@@ -941,6 +963,7 @@ function boostSS(f, bs) {
     const partOK = !g.part || (g.part === "dot") === (f.type === "dot"); // 殘滅大魔術：初期傷害（damage）／持續傷害（dot）分開加
     if (g.value && partOK) { if (g.special && f.special) f = { ...f, special: { ...f.special, eff: f.special.eff + g.value } }; else if (!g.special) { if (PCT.includes(f.type)) add("pct", g.value); else if (VAL.includes(f.type)) add("value", g.value); } }
     if (g.turns && TURN.includes(f.type)) add("turns", g.turns);
+    if (g.hits && f.type === "damage") add("hits", g.hits); // 多重魔術：連擊數增加
     if (g.perAlive && f.type === "damage") add("perAlive", g.perAlive);
     if (g.selfDmg && (f.type === "hpDrain" || f.type === "teamDamagePct")) add("pct", g.selfDmg);
     if (g.cap) { if (f.type === "statUp") for (const k of ["atk", "hp", "cap", "value"]) add(k, g.cap); else if (f.consumeAllChain) f = { ...f, consumeAllChain: { ...f.consumeAllChain, max: f.consumeAllChain.max + g.cap } }; }
@@ -1187,6 +1210,18 @@ function ssEffect(st, u, f, ctx, meta) {
       log(st, `　　攻擊提升 +${fmt(v)}（${f.turns} 回合）`);
       break;
     }
+    case "engrave": { // 刻印：金剛（傷害失效）／會心（答題必爆）／反擊。上在自己或「目標種族」的單一隊友身上；L 狀態也上得去（刻印例外）
+      // shortcut: 目標種族的單一隊友實際由玩家指定，這裡取第一位符合的（沒有就不發動）；金剛的「部份技能效果除外」沒區分，傷害全擋
+      const t = f.races ? st.party.find((x) => !x.dead && f.races.includes(x.card.race)) : u;
+      if (!t) break;
+      if (f.kind === "會心") (st.team.buffs ||= []).push({ value: 0, crit: 100, turns: f.turns, owner: t });
+      else if (f.kind === "反擊") t.counter = { turns: f.turns, eff: f.eff };
+      else t.invul = Math.max(t.invul || 0, f.turns);
+      log(st, `　　${t.name} 刻印「${f.kind}」${f.turns} 回合`);
+      break;
+    }
+    case "dodge": for (const x of f.self ? [u] : st.party.filter((y) => !y.dead)) x.invul = Math.max(x.invul || 0, f.turns); log(st, `　　${f.self ? u.name : "全隊"}迴避敵人攻擊 ${f.turns} 回合`); break; // shortcut: 機率（p）已由 procOK 決定算不算，算的話整段時間全部迴避
+    case "duel": (st.team.reduces ||= []).push({ value: f.reduce, turns: 99, owner: u, exas: true }); (st.team.regenPlus ||= []).push({ pct: f.regen, turns: 99, units: [u], exas: true }); log(st, `　　${u.name} 決鬥：減傷 ${f.reduce}%、回復 ${f.regen}%`); break; // shortcut: 只模擬自己的減傷＋持續回復（99 回合），敵人只打自己／自己只打對手沒模擬
     case "teamReduce": (st.team.reduces ||= []).push({ value: f.value, turns: f.turns, attrs: f.attrs, owner: f.selfOnly ? u : null }); log(st, `　　減傷 ${f.value}%（${f.turns} 回合）`); break;
     case "allyBlock": st.team.allyBlock = f.value + perCountSum(st, f.perCount, u); st.team.allyBlockTurns = f.turns; st.team.allyBlockMode = f.mode || "threshold"; st.team.allyBlockSS = true; break;
     case "guts": st.team.guts = { pct: f.pct, turns: f.turns }; st.party.forEach((x) => { x.gutsUsed = false; }); break;
@@ -1423,8 +1458,8 @@ function perCountHits(st, list, u) {
 // 結晶／潛能的「答題技能「X」效果值上升」：AS 類型（例：回復・強化攻擊）有包含那個名稱才算；回復加在回復量，其餘加在傷害效果值。shortcut: 不分 AS 內哪一段，複合類型時整個傷害 fx 都加，要精準再把 fx 對到類型段落
 function asBoostOf(u, ctx) {
   const parts = (ctx.asType || "").split("・").map((t) => t.replace(/[（(].*$/, ""));
-  const r = { eff: 0, heal: 0, hits: 0 };
-  for (const g of [...openPots(u.card, u.spec), ...u.crystals.filter((c) => c.active)].flatMap((x) => x.fx)) if (g.type === "asBoost") for (const k of g.skills) if (parts.includes(k)) { if (k === "回復") r.heal += g.value; else { r.eff += g.value; r.hits += g.hits || 0; } }
+  const r = { eff: 0, heal: 0, hits: 0, reduce: 0 };
+  for (const g of [...openPots(u.card, u.spec), ...u.crystals.filter((c) => c.active)].flatMap((x) => x.fx)) if (g.type === "asBoost") for (const k of g.skills) if (parts.includes(k)) { if (k === "回復") r.heal += g.value; else if (k === "防禦") r.reduce += g.value; else { r.eff += g.value; r.hits += g.hits || 0; } }
   return r;
 }
 function asEffect(st, u, f, ctx, target, mult) {
@@ -1476,7 +1511,7 @@ function asEffect(st, u, f, ctx, target, mult) {
     }
     case "asSelfCost": u.hp = Math.max(1, u.hp - maxHp(st, u) * f.pct / 100); break; // shortcut: 至少剩 1 HP（同 asTeamCost），要算 AS 自殺時再改
     case "asSelfCharge": addCharge(st, u, pick(f.value, ctx)); break;
-    case "asPartyReduce": st.team.asReduce = Math.min(f.cap, pick(f.value, ctx) * Math.min(ctx.attrCount, f.stages)) + extraSum(st, u, f.extra, "eff", ctx.colors) + perCountSum(st, f.perCount, u); break; // 隊長加成不受 cap 限制
+    case "asPartyReduce": st.team.asReduce = asBoostOf(u, ctx).reduce + Math.min(f.cap, pick(f.value, ctx) * Math.min(ctx.attrCount, f.stages)) + extraSum(st, u, f.extra, "eff", ctx.colors) + perCountSum(st, f.perCount, u); break; // 隊長加成不受 cap 限制
     case "asChargeRight": { const r = st.party[u.slot + 1]; if (r) addCharge(st, r, pick(f.value, ctx)); break; } // 右方相鄰隊友技能充填（沒有則無效）
     case "asAllyBlock": st.team.allyBlock = pick(f.value, ctx); st.team.allyBlockTurns = f.turns; st.team.allyBlockMode = "subtract"; st.team.allyBlockSS = false; break; // AS 給的阻隔：L 狀態也吃得到（5-2 純粹夢魔實測）
     case "asChain": st.team.chainTemp = (st.team.chainTemp || 0) + pick(f.value, ctx); break; // EX-AS「增加連鎖數（持續 1 回合）」：只加在當回合的 AS 傷害，不計入敵人看的連鎖數（5-1 實戰第 2 戰沒有被 C≥10 詛咒）
@@ -1569,7 +1604,7 @@ export function runTurn(st, t) {
   for (const b of st.team.buffs || []) if (b.drain) st.chain = Math.max(0, st.chain - b.drain); // 犧牲連鎖強化：每回合扣連鎖
   if (!won) for (const k of ["buffs", "reduces", "asMults", "asExtras", "chainHits", "fieldChains"]) st.team[k] = (st.team[k] || []).filter((b) => --b.turns > 0);
   for (const b of st.team.chainHits || []) { b.gained = 0; b.extended = false; }
-  if (!won) st.party.forEach((u) => { if (u.counter && --u.counter.turns <= 0) u.counter = null; });
+  if (!won) st.party.forEach((u) => { if (u.counter && --u.counter.turns <= 0) u.counter = null; if (u.invul > 0) u.invul--; });
   if (!won) for (const u of st.party) if (u.exas && u.ex.in && u.ex.left != null && --u.ex.left <= 0) { u.inL = false; exLeave(st, u, "持續回合結束"); } // EX-AS 的 L：持續回合到就離開（條件式的靠 exLeaveCheck）
   if (!won) st.party.forEach((u) => { if (u.ssReuse && --u.ssReuse.turns <= 0) u.ssReuse = null; });
   if (!won && st.team.guts && --st.team.guts.turns <= 0) st.team.guts = null;

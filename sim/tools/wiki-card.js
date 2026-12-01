@@ -7,12 +7,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { SIM_ROOT } from "../load-node.js";
 import { parseSS, parseAS } from "../skillfx.js";
-import { parsePotential, parseLCondition } from "../potfx.js";
+import { parsePotential, parseLCondition, setAssetMagic } from "../potfx.js";
 
 const API = "https://nekowiz.fandom.com/zh/api.php";
 const UA = "mystic-wiz-guide/0.1 (personal strategy notes; https://nekowiz.fandom.com/zh)";
 const DIR = path.join(SIM_ROOT, "data", "wiki");
 const CARD_DIR = path.join(DIR, "cards");
+setAssetMagic(JSON.parse(fs.readFileSync(path.join(SIM_ROOT, "data", "asset-magic.json"), "utf8"))); // 資產魔法：依卡片 id 查表
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let snap;
 const S = () => (snap ||= Object.fromEntries(["ss", "ss2", "as", "as2", "exas", "senzai"].map((k) => [k, JSON.parse(fs.readFileSync(path.join(DIR, k + ".json"), "utf8"))])));
@@ -36,7 +37,7 @@ export function cardFromData(id, src) {
   const pot = (name, isL) => {
     if (!name) return null;
     const d = s.senzai[name];
-    return { ...parsePotential(d?.info ? `${name}：${d.info}` : name, { isL }), name };
+    return { ...parsePotential(d?.info ? `${name}：${d.info}` : name, { isL, cardId: id }), name };
   };
   const skill = (table, name, kind) => {
     const d = table[name];
