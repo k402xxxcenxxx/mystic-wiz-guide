@@ -8,7 +8,7 @@ function saveCustom(all) { localStorage.setItem(KEY, JSON.stringify(all)); }
 
 const POS = ["左", "中", "右", "左上", "右上", "左下", "右下"];
 const ATTR = ["?", "火", "水", "雷", "光", "闇"];
-const COND = { "": "不會怒", hpBelowPct: "HP 低於 N%", oneDied: "有同伴倒下", deadCount: "倒下 N 隻", chainAtLeast: "連鎖 ≥ N", ssUsed: "本戰放 SS N 次" };
+const COND = { "": "不會怒", hpBelowPct: "HP 低於 N%", oneDied: "有同伴倒下", deadCount: "倒下 N 隻", chainAtLeast: "連鎖 ≥ N", turnEnd: "第 N 回合結束", turnAtLeast: "回合數 ≥ N", ssUsed: "本戰放 SS N 次" };
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const lines = (turns) => (turns || []).map(fmtTurn).join("\n");
 const one = (acts) => (acts || []).length ? fmtTurn(acts) : "";

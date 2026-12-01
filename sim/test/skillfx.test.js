@@ -2392,3 +2392,33 @@ test("g2 引擎：EX-AS 特效傷害（狀態／屬性）、連鎖分段、固�
   const h = exTeam([{ attr: ["火"], as1: { fx: parseAS("回復自己100點HP").fx } }], [false]); h.party[0].hp = 1000; runTurn(h, ans);
   assert.equal(h.party[0].hp, 1100, "AS 固定回復自己 100 點");
 });
+test("h2 解析：AS 點數減傷（自己／對象轉全體／低 HP／X 精靈越多）", () => {
+  let r = parseAS("依照亞人夥伴數提升給予敵方的傷害（效果值：100），並減輕1000點全屬性傷害。30連鎖時傷害減免效果對象轉為全體隊友");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.at(-1), { type: "asAllyBlock", value: 1000, turns: 1, self: true, teamAt: { chainAtLeast: 30 } });
+  r = parseAS("連續攻擊敵方單體4次（效果值：100）；剩餘HP未滿50%時回復自己的HP1500點，並減輕1500點全屬性傷害");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.at(-1), { type: "asAllyBlock", value: 1500, turns: 1, self: true, cond: { hpBelow: 50 } });
+  r = parseAS("減輕全體隊友受到的2500點全屬性傷害，剩餘HP在30%以下時則減輕全體隊友受到的5000點全屬性傷害");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "asAllyBlock", value: 2500, turns: 1, upgrade: { cond: { hpBelow: 30 }, value: 5000 } }]);
+  r = parseAS("減輕全屬性傷害並提升攻擊力（效果值：5、100），隊伍中單屬性的精靈越多則效果值提升越多（效果值：1、10）（上限：5階段）；20連鎖時再減輕全體隊友受到的1500點全屬性傷害");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.map((f) => f.type), ["asPartyReduce", "asTeamBuff", "asAllyBlock"]); assert.deepEqual(r.fx[2].cond, { chainAtLeast: 20 });
+  r = parseAS("減輕全體隊友受到的800點全屬性傷害，隊伍中的「主屬性：雷、複屬性：闇」精靈越多則減輕越多（效果值：150）（上限：5階段）");
+  assert.equal(r.status, "full"); assert.equal(r.fx[0].perCount[0].eff, 150);
+});
+test("h2 引擎：AS 點數減傷只減自己；N連鎖對象轉全體", () => {
+  const hit = (text, chain) => {
+    const t = exTeam([{ as1: { fx: parseAS(text).fx } }, { attr: ["水"] }], [false, false], [{ pos: "中", attr: "無", hp: 1e9, cycle: [[{ type: "attackAll", dmg: 1000 }]] }]);
+    t.chain = chain; runTurn(t, ans); return t.party.map((u) => maxHp(t, u) - u.hp);
+  };
+  const a = hit("減輕1000點全屬性傷害。30連鎖時傷害減免效果對象轉為全體隊友", 0);
+  assert.equal(a[0], 0); assert.ok(a[1] > 0, "自己以外的隊友照扣");
+  assert.equal(hit("減輕1000點全屬性傷害。30連鎖時傷害減免效果對象轉為全體隊友", 40)[1], 0, "30連鎖：全體");
+});
+test("h2 敵人憤怒：turnEnd／turnAtLeast", () => {
+  const run = (cond, turns) => {
+    const t = exTeam([{ attr: ["火"] }], [false], [{ pos: "中", attr: "無", hp: 1e9, cycle: [[]], anger: { cond, cycle: [[]] } }]);
+    for (let i = 0; i < turns; i++) runTurn(t, ans);
+    return t.enemies[0].angry;
+  };
+  assert.ok(!run({ type: "turnEnd", value: 3 }, 2)); assert.ok(run({ type: "turnEnd", value: 3 }, 3));
+  assert.ok(!run({ type: "turnAtLeast", value: 3 }, 2)); assert.ok(run({ type: "turnAtLeast", value: 3 }, 3));
+});

@@ -155,6 +155,8 @@ function angerCond(t) {
   if (n.hp) return { type: "hpBelowPct", value: num(n.hp) };
   if (n.down) return num(n.down) <= 1 ? { type: "oneDied" } : { type: "deadCount", value: num(n.down) };
   if (n.chain) return { type: "chainAtLeast", value: num(n.chain) };
+  if (n.turn) return { type: "turnEnd", value: num(n.turn) }; // 第 N 回合結束時
+  if (n.turn2) return { type: "turnAtLeast", value: num(n.turn2) }; // 本次戰鬥總回合數 N 以上時
   return null;
 }
 // 普通攻擊的週期：cd＝每幾回合行動一次，初始CD＝第一次在第幾回合
