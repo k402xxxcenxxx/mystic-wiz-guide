@@ -80,7 +80,8 @@ export function createHandsEditor({ root, textarea, getCtx }) {
         ${ord >= 0 ? `<span class="ord">${"①②③④⑤"[ord]}${s.which === 2 ? "²" : ""}</span>` : ""}
         <div class="top">${u.attrs.map((x) => ICON[x]).join("")} ${esc(u.name)}</div>
         ${bar(u.hp, u.max)}<div class="num">${u.dead ? "倒" : W(u.hp)}</div>
-        <div class="muted">充 ${u.charge}${u.inL ? " L" : ""}${u.sealed ? " 封" : ""}</div><div class="muted">SS ${u.need1}${u.need2 != null ? `/${u.need2}` : ""}</div></button>`;
+        ${u.exas ? `<div class="muted"><b>EX-AS</b>${u.inL ? ` L${u.exLeft != null ? ` 剩 ${u.exLeft} 回合` : "（條件維持中）"}` : ""}</div><div class="muted" title="進 L 條件進度">${esc(u.exProg)}</div></button>`
+        : `<div class="muted">充 ${u.charge}${u.inL ? " L" : ""}${u.sealed ? " 封" : ""}</div><div class="muted">SS ${u.need1}${u.need2 != null ? `/${u.need2}` : ""}</div></button>`}`;
     }).join("")}</div>`;
     const swaps = before.allies.map((u, k) => (u.swapTo || t.ss.some((s) => s.swap && s.pos === k + 1) ? k + 1 : 0)).filter(Boolean);
     if (swaps.length) html += `<div class="chips">${swaps.map((k) => `<button data-swap="${k}" class="${t.ss.some((s) => s.swap && s.pos === k) ? "on" : ""}">${k}P 吃蛋糕 → ${esc(before.allies[k - 1].swapTo || "換人")}</button>`).join("")}</div>`;
@@ -121,6 +122,10 @@ export function createHandsEditor({ root, textarea, getCtx }) {
     if (d.t != null) { ti = Number(d.t); return render(); }
     if (d.foe != null) return edit((t) => { t.answer = { ...t.answer }; if (t.answer.target === d.foe) delete t.answer.target; else t.answer.target = d.foe; });
     if (d.swap != null) return edit((t) => { const k = Number(d.swap), i = t.ss.findIndex((s) => s.swap && s.pos === k); if (i >= 0) t.ss.splice(i, 1); else t.ss.unshift({ pos: k, swap: true }); }); // 換人放在這回合最前面
+    if (d.ally != null) {
+      const cur = res.battles.find((y) => y.index === bi + 1), u0 = (ti === 0 ? cur.start : cur.turns[ti - 1])?.allies[Number(d.ally) - 1];
+      if (u0?.exas) { const m = root.querySelector(".exnote") || root.insertAdjacentElement("afterbegin", Object.assign(document.createElement("div"), { className: "warn exnote" })); m.textContent = `${u0.name} 是 EX-AS 模式，不能放 SS（進 L 條件：${u0.exProg}）。要放 SS 請到隊伍編輯把它切回 SS。`; return; }
+    }
     if (d.ally != null) return edit((t) => {
       const pos = Number(d.ally), i = t.ss.findIndex((s) => s.pos === pos && !s.swap);
       const u = (ti === 0 ? res.battles.find((y) => y.index === bi + 1).start : res.battles.find((y) => y.index === bi + 1).turns[ti - 1])?.allies[pos - 1];

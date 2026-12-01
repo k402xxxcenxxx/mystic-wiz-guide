@@ -120,6 +120,7 @@ export function modelSkills(card) {
     sk.fx = r.fx; sk.parse = { status: r.status, rest: r.rest, note: r.note };
   }
   // 維基卡的潛能也每次重新解析（快取或匯出的舊卡吃得到新規則）；手建卡的潛能是人工寫的 fx，不動
+  if (card.source === "wiki" && card.lConditionText) card.lCondition = parseLCondition(card.lConditionText); // 條件文字也每次重新解析（快取的舊卡吃得到新寫法）
   if (card.source === "wiki") for (const [k, isL] of [["potentials", false], ["lPotentials", true]]) if (card[k]) card[k] = card[k].map((p) => (p.text ? { ...parsePotential(p.text, { isL }), icon: p.icon } : p));
   return card;
 }

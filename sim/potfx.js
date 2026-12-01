@@ -2,6 +2,8 @@
 // 認不出來的就回傳 applied:false，畫面上顯示「只顯示、未套用」，不會悄悄略過。
 // isL：傳奇型態頁的潛能（只在 L 中有效）→ 能力值改成 lSelfStat／lTeamStat。
 
+import { parseSS } from "./skillfx.js";
+
 const ATTRS = "火|水|雷|光|闇";
 // 不影響戰鬥數字（只影響獎勵／COST／介面資訊）
 const NOOP = [/問題類型屬性提昇/, /心眼/, /較容易出現/, /COST[-+]\d+/, /獲得(?:的)?(?:經驗值|金幣|契約經驗值)|經驗值及金幣|掉寶率|寶箱出現率/, /EXCELLENT/, /問[答題]難易度/, /得知|看穿|識破/];
@@ -232,12 +234,71 @@ function parseTrigger(desc) {
 }
 
 // 維基「傳奇型態條件」文字 → lCondition
+// 次數型（answers／colorsAnswered／hpFull／hitsTaken／fast／asDmg）EX-AS 模式從上次離開 L 後重新計；狀態型（chain／leader）每次看當下
 export function parseLCondition(text) {
   const conds = [];
-  let m;
-  if ((m = text.match(/正確答題(\d+)次/))) conds.push({ type: "answers", n: Number(m[1]) });
-  if ((m = text.match(/連鎖數達(\d+)次以上/))) conds.push({ type: "chain", n: Number(m[1]) });
-  if ((m = text.match(/正確回答(\d+)色以上/))) conds.push({ type: "colorsAnswered", n: Number(m[1]) });
+  const re = /正確答題(\d+)次|「正確答題」(?:達成)?(\d+)次|連鎖數達(\d+)次?以上|正確回答(\d+)色(以上)?的?問題類型」?(?:達成)?(?:(\d+)次)?|隊友精靈的HP從未滿\d+[%％]變為\d+[%％]」?(?:達成)?(\d+)次|(設為隊長)|隊友精靈受到傷害合計(\d+)次|在(\d+)秒內正確答題(\d+)次|累積追加傷害量達(\d+)萬以上|消耗(\d+)連鎖/g;
+  for (const m of text.matchAll(re)) {
+    if (m[1] || m[2]) conds.push({ type: "answers", n: Number(m[1] || m[2]) });
+    else if (m[3]) conds.push({ type: "chain", n: Number(m[3]) });
+    else if (m[4]) conds.push({ type: "colorsAnswered", n: Number(m[4]), ...(m[5] ? {} : { exact: true }), ...(Number(m[6]) > 1 ? { times: Number(m[6]) } : {}) }); // 老寫法「N色以上」沒寫次數＝1 次；沒寫「以上」＝剛好 N 色
+    else if (m[7]) conds.push({ type: "hpFull", n: Number(m[7]) });
+    else if (m[8]) conds.push({ type: "leader" });
+    else if (m[9]) conds.push({ type: "hitsTaken", n: Number(m[9]) });
+    else if (m[10]) conds.push({ type: "fast", sec: Number(m[10]), n: Number(m[11]) });
+    else if (m[12]) conds.push({ type: "asDmg", n: Number(m[12]) * 1e4 }); // shortcut: 「追加傷害」算成全隊答題攻擊的累計傷害，之後要精準再只算加重傷害那一段
+    else if (m[13]) conds.push({ type: "chainSpend", n: Number(m[13]) }); // 沒建模：EX-AS 模式不會進 L 並警告
+  }
   if (!conds.length) return null;
-  return conds.length === 1 ? conds[0] : { any: conds };
+  if (conds.length === 1) return conds[0];
+  return /或|任何/.test(text) ? { any: conds } : { all: conds }; // shortcut: 多個條件沒寫「或／任何一個」就當全部都要
+}
+
+// EX-AS 效果文字（as2.exText）→ { turns（null＝條件式，離開條件才收）, mods（答題時的修飾）, items（賦予全體隊友的回復／減傷／加攻，ex＝「若為EX-AS精靈」較大的數值）, fx（其他走 SS 解析）, rest }
+const EXKIND = (s) => (/回復/.test(s) ? "regen" : /減輕/.test(s) ? "reduce" : /攻擊力/.test(s) ? "atk" : null);
+export function parseExEffect(text) {
+  const out = { turns: null, mods: {}, items: [], exItems: [], fx: [], rest: [] };
+  let t = String(text || "").replace(/\s+/g, "").replace(/％/g, "%"), m;
+  const orig = t;
+  if ((m = t.match(/【持續回合數：(?:(\d+)回合|達成條件時)】/))) { if (m[1]) out.turns = Number(m[1]); else out.condMarker = true; t = t.replace(m[0], ""); }
+  let [base, ...exs] = t.split(/，?若為EX-AS的?精靈則/);
+  let exMain = exs.join("");
+  if (exMain.includes("。")) { const i = exMain.indexOf("。"); base += exMain.slice(i); exMain = exMain.slice(0, i); } // 「若為…」只管到句號，後面的句子是大家共通的
+  const turn = (v) => { if (v != null && out.turns == null) out.turns = Number(v); };
+  const take = (re, fn) => { base = base.replace(re, (...a) => { fn(a); return "，"; }); };
+  // 「賦予全體隊友 A、B 及 C 的效果［N回合］（效果值：a、b、c）」；EX-AS 那句常省略 A，效果值個數＝前面那句的個數時依前句順序對應
+  const triple = (seg, items, order) => seg.replace(/賦予(?:全體隊友)?([^（，。]*?)的效果(?:(\d+)回合)?（效果值：([\d、]+)）/, (all, names, tn, vals) => {
+    const ns = names.split(/以及|[、及和]/).map(EXKIND), vs = vals.split("、").map(Number);
+    if (order && vs.length === order.length) ns.splice(0, ns.length, ...order);
+    if (ns.length !== vs.length || ns.some((k) => !k)) return all;
+    turn(tn);
+    ns.forEach((k, i) => items.push({ k, v: vs[i] }));
+    return "";
+  });
+  base = triple(base, out.items);
+  if (exMain) { const left = triple(exMain.startsWith("賦予") ? exMain : "賦予" + exMain, out.exItems, out.items.map((x) => x.k)); if (left) out.rest.push(left); }
+  take(/(?:連續)?(\d+)回合發動(\d+)次AS/, (a) => { turn(a[1]); out.mods.times = Number(a[2]); });
+  take(/發動(\d+)次AS/, (a) => { out.mods.times = Number(a[1]); });
+  take(/(?:AS)?範圍轉為全體化(?:(\d+)回合)?/, (a) => { turn(a[1]); out.mods.all = true; });
+  take(/貫穿(?:防禦|阻隔傷害|屬性吸收)(?:[、及](?:防禦|阻隔傷害|屬性吸收))*(?:(\d+)回合)?/, (a) => { turn(a[1]); out.mods.pierce = true; }); // shortcut: 貫穿防禦／阻隔／屬性吸收一律當無視敵方防禦牆、結界、阻隔
+  take(/加重傷害（效果值：(\d+)）/, (a) => { out.mods.eff = Number(a[1]); });
+  take(/消耗(\d+)連鎖時則?又再加重（效果值：(\d+)）/, (a) => { out.mods.effChain = { n: Number(a[1]), eff: Number(a[2]) }; });
+  take(/剩餘HP在(\d+)%(以上|以下)時則?又再加重（效果值：(\d+)）/, (a) => { out.mods.effHp = { pct: Number(a[1]), eff: Number(a[3]), below: a[2] === "以下" }; });
+  take(/(\d+)連鎖時傷害又再提升（效果值：(\d+)）/, (a) => { out.mods.effChainAt = { n: Number(a[1]), eff: Number(a[2]) }; });
+  take(/增加連鎖數(\d+)次(?:(\d+)回合)?/, (a) => { turn(a[2]); out.mods.chainTemp = Number(a[1]); }); // shortcut: 沿用 5-1 實測的 EX-AS 增加連鎖數＝只加在當回合答題傷害（chainTemp），L 期間每題各加一次
+  take(/賦予增加連鎖數的效果（效果值：(\d+)）/, (a) => { out.mods.chainTemp = Number(a[1]); });
+  take(/(僅自己|全體隊友)對敵方的行動進行反擊(?:(\d+)回合)?（效果值：(\d+)）/, (a) => { turn(a[2]); out.items.push({ k: "counter", self: a[1] === "僅自己", eff: Number(a[3]) }); });
+  take(/使遭受致命傷害的隊友精靈以(\d+)%HP狀態復活（僅限一次）/, (a) => { out.items.push({ k: "guts", pct: Number(a[1]) }); });
+  take(/使全體隊友(\d+)以下的全屬性傷害失效(?:(\d+)回合)?/, (a) => { turn(a[2]); out.items.push({ k: "block", v: Number(a[1]) }); });
+  take(/減輕(?:全體隊友的)?(?:全屬性)?傷害（效果值：(\d+)）/, (a) => { out.items.push({ k: "reduce", v: Number(a[1]) }); });
+  take(/減輕(\d+)%全屬性傷害/, (a) => { out.items.push({ k: "reduce", v: Number(a[1]) }); });
+  take(/達成條件時|(\d+)回合(?=，|。|$)/, (a) => { turn(a[1]); });
+  for (const piece of base.split("。").map((p) => p.replace(/^[，並再且]+|[，並再且]+$/g, "").replace(/，[，並再且]*/g, "，")).filter(Boolean)) {
+    const r = parseSS(piece);
+    if (r.fx.length) out.fx.push(...r.fx);
+    if (r.status !== "full") out.rest.push(r.rest || piece);
+  }
+  // 沒有明確標記時，持續回合＝效果文字裡第一個「N回合」（不算「…」引號內）；明確寫「達成條件時」的維持條件式
+  if (out.turns == null && !out.condMarker && (m = orig.replace(/「[^」]*」/g, "").match(/(\d+)回合/))) out.turns = Number(m[1]);
+  return out;
 }
