@@ -2746,6 +2746,32 @@ test("k3 解析＋引擎：鄰近隊友越少再提升攻擊／加重傷害（�
   let st = mk(false); runTurn(st, { ss: [{ pos: 1 }], answer: null }); assert.equal(v(st), 250, "鄰居只有 1 名同屬性：2−1 階段");
   st = mk(true); runTurn(st, { ss: [{ pos: 1 }], answer: null }); assert.equal(v(st), 500, "鄰居主複屬性不同：0 名完全相同");
 });
+test("k3 解析＋引擎：突破極限‧光的掩護——隊友技能的 HP 代價由施放者代扣固定值", () => {
+  const T = "提升隊伍中「純屬性：光」全體隊友提升能力數值上限值的效果3回合（效果值：2倍），攻擊力能力數值在25000以上時賦予掩護的效果（效果值：500，對象：從隊友承受的傷害）（低於500傷害時無變化），並給予右方相鄰的單一隊友技能充填的效果（效果值：3）";
+  const r = parseSS(T);
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx.map((f) => f.type), ["limitBreak", "cover", "chargeSide"]);
+  assert.deepEqual(r.fx[1], { type: "cover", value: 500, turns: 3, cond: { statUpAtLeast: { atk: 25000, hp: 0 } } });
+  const st = team([{ ss1: { name: "掩", cd: 1, fx: [r.fx[1]] }, base: { hp: 10000, atk: 10000 } }, { ss1: { name: "費", cd: 1, fx: [{ type: "teamDamagePct", pct: 20 }] } }]);
+  st.party[0].statUp.atk = 25000; st.party[0].charge = 9; st.party[1].charge = 9;
+  runTurn(st, { ss: [{ pos: 1 }, { pos: 2 }], answer: null });
+  const [a, b] = st.party;
+  assert.equal(b.hp, maxHp(st, b), "被掩護的隊友不扣血");
+  assert.ok(Math.abs((maxHp(st, a) - a.hp) - (maxHp(st, a) * 0.2 + 500)) < 1e-6, "掩護者自己那份 20% 照扣，再代扣隊友那份的固定 500");
+});
+test("k3 解析＋引擎：突破極限（AS 全體化）、分段追加（AS 數量／傳奇型態）、咒印狀態", () => {
+  let r = parseSS("提升隊伍中「純屬性：水」全體隊友提升能力數值上限值的效果3回合（效果值：2倍）和HP能力數值在20000以上時賦予AS範圍轉為全體化，並給予左方相鄰的單一隊友技能充填的效果（效果值：3）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.map((f) => f.type), ["limitBreak", "asAll", "chargeSide"]);
+  r = parseSS("無視技能反彈，給予敵方全體雷・闇屬性傷害（效果值：100），發動的AS數量越多傷害再提升（上限值：120個9500），並賦予全屬性弱化的效果（效果值：50、持續回合數：3），60個以上效果再提升（效果值：100、持續回合數：6），90個以上再賦予起死回生的效果（效果值：30，持續回合數：1）（並不會因使用特殊技能而重置次數）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx.filter((f) => f.type === "attrWeaken").map((f) => f.value), [50, 100]);
+  assert.deepEqual(r.fx.find((f) => f.type === "guts").cond, { counterAtLeast: { k: "asCount", n: 90 } });
+  const st = team([{ ss1: { name: "分段", cd: 1, fx: r.fx } }]);
+  (st.counters ||= {}).asCount = 70; runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(st.enemies[0].weaken["雷"], 100, "70 個：第二階弱化"); assert.ok(!st.team.guts, "未滿 90 個沒有起死回生");
+  assert.equal(parseAS("提升給予敵方單體的傷害（效果值：100），敵方處於中毒、屬性弱化、咒印狀態時則又再提升特效傷害（效果值：4000）").status, "full");
+  const t2 = team([{}]); assert.equal(condOK(t2, t2.party[0], { statUpAtLeast: { atk: 1 } }), false, "提升的能力數值不夠就不給掩護");
+});
 test("k3 解析＋引擎：強化複屬性封印——有時效的基礎能力數值、答題傷害／SS 效果值、封印答題複屬性攻擊", () => {
   const T = "提升全體隊友攻擊力與HP的基礎能力數值2回合（效果值：5000、3000），並提升攻擊特殊技能與以任務中的解答攻擊時給予的傷害效果值（效果值：1000、1500），再封印任務中的答題複屬性攻擊（提升基礎能力數值的效果不受詛咒影響，亦不重複）";
   const r = parseSS(T);
