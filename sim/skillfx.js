@@ -1314,8 +1314,19 @@ export function parseAS(info) {
   });
   take(c, /依照隊伍中持有的屬性數，減輕全體隊友的全屬性傷害（效果值：(\d+)）（上限：(\d+)階段）/, (m) => { push({ type: "asPartyReduce", value: n(m[1]), stages: n(m[2]), cap: n(m[1]) * n(m[2]) }); });
   // 固定值減傷（每一下扣 N，只在這回合敵方攻擊生效；引擎沿用 asAllyBlock 的 subtract 模式）
-  take(c, /減輕全體隊友受到的(\d+)點全屬性傷害/, (m) => { push({ type: "asAllyBlock", value: n(m[1]), turns: 1 }); });
+  take(c, /減輕全體隊友受到的(\d+)點全屬性傷害，剩餘HP在(\d+)%以下時則減輕全體隊友受到的(\d+)點全屬性傷害/, (m) => { push({ type: "asAllyBlock", value: n(m[1]), turns: 1, upgrade: { cond: { hpBelow: n(m[2]) }, value: n(m[3]) } }); }); // 低 HP 時改成更高的點數（取代，不相加）
+  // 「減輕全屬性傷害並提升攻擊力（效果值：A、B），X 精靈越多則效果值提升越多（效果值：a、b）（上限：5階段）；N連鎖時再減輕全體隊友受到的K點全屬性傷害」：%減傷＋攻擊提升各自隨 X 精靈數增加；點數減傷在 N 連鎖
+  take(c, /減輕全屬性傷害並提升攻擊力（效果值：(\d+)、(\d+)），(隊伍中單屬性的精靈|隊伍中的[「＜][^」＞]+[」＞]精靈)越多則效果值提升越多（效果值：(\d+)、(\d+)）（上限：\d+階段）/, (m) => {
+    const who = /單屬性/.test(m[3]) ? { anyPure: true } : parseWho(m[3].replace(/^隊伍中的?/, "").replace(/精靈$/, ""));
+    push({ type: "asPartyReduce", value: n(m[1]), stages: 1, cap: n(m[1]), perCount: [{ who, eff: n(m[4]) }] }); push({ type: "asTeamBuff", value: n(m[2]), perCount: [{ who, eff: n(m[5]) }] });
+  });
+  take(c, /(?:再)?減輕全體隊友受到的(\d+)點全屬性傷害/, (m) => { push({ type: "asAllyBlock", value: n(m[1]), turns: 1 }); }); // 前面的「再」要吃掉，cond（N連鎖時）才找得到
   take(c, /(?<!精靈)減輕全體隊友受到的全屬性傷害（效果值：(\d+)）/, (m) => { push({ type: "asAllyBlock", value: n(m[1]), turns: 1 }); });
+  // 只減輕自己受到的點數（self：只扣自己）；「N連鎖時傷害減免效果對象轉為全體隊友」＝teamAt；「X 精靈越多則減輕越多」＝perCount；「剩餘HP未滿N%時回復自己的HP M點，並減輕K點」＝同條件
+  take(c, /剩餘HP未滿(\d+)%時回復自己的HP(\d+)點，並減輕(\d+)點全屬性傷害/, (m) => { const cond = { hpBelow: n(m[1]) }; fx.push({ type: "asHeal", pct: 0, flat: n(m[2]), cond }, { type: "asAllyBlock", value: n(m[3]), turns: 1, self: true, cond }); }); // shortcut: 「未滿」當「以下」
+  take(c, /(?<!全體隊友)減輕(?:自己)?(?:受到的)?(\d+)點全屬性傷害/, (m) => { push({ type: "asAllyBlock", value: n(m[1]), turns: 1, self: true }); });
+  take(c, /[。，]?(?:(\d+)連鎖時)?傷害減免效果對象轉為全體隊友/, (m) => { const b = last(fx, "asAllyBlock"); const cond = m[1] ? { chainAtLeast: n(m[1]) } : c.cur; if (!b || !cond) return false; b.teamAt = cond; }); // markConds 可能已把「N連鎖時」搬進 c.cur
+  take(c, /，?隊伍中的?((?:[「＜][^」＞]+[」＞]與?)+)的?精靈越多則減輕越多（效果值：(\d+)）(?:（上限：\d+階段）)?/, (m) => { const b = last(fx, "asAllyBlock"); if (!b) return false; (b.perCount ||= []).push({ who: parseWho(m[1]), eff: n(m[2]) }); });
   take(c, /減輕全體隊友的?全屬性傷害（效果值：(\d+)）/,(m) => { push({ type: "asPartyReduce", value: n(m[1]), stages: 1, cap: n(m[1]) }); });
   take(c, /(?:(\d+)連鎖時)?(?<!隊長時?再)減輕(?:全體隊友)?(\d+)%全屬(?:性)?傷害/, (m) => { push({ type: "asPartyReduce", value: n(m[2]), stages: 1, cap: n(m[2]), ...(m[1] ? { cond: { chainAtLeast: n(m[1]) } } : {}) }); });
   take(c, /，?剩餘HP在(\d+)%以下時再減輕(\d+)%/, (m) => { const d = last(fx, "asPartyReduce"); if (!d) return false; (d.extra ||= []).push({ cond: { hpBelow: n(m[1]) }, eff: n(m[2]) }); });
