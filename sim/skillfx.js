@@ -337,8 +337,8 @@ export function parseSS(info, { type = "" } = {}) {
     fx.push({ type: "attrSwap", who: parseWho(m[1]), turns: n(m[2]), first: Number(m[3]), capAt: n(m[4]), cap: Number(m[5]) });
     if (m[6]) fx.push({ type: "regen", pct: n(m[6]), turns: n(m[2]) }); // shortcut: 持續回復的回合數寫成與反轉相同（原文沒寫）
   });
-  take(c, /，?隊伍中精靈持有的屬性越多則再加重傷害（上限值：5屬性(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByAttrs = n(m[1]); });
-  take(c, /，?單(.)屬性的精靈越多則再加重傷害（上限值：(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByPure = { attr: m[1], max: n(m[2]) }; });
+  take(c, /，?隊伍中(?:精靈)?持有的屬性越多則再加重傷害（上限值：5屬性(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByAttrs = n(m[1]); });
+  take(c, /，?(?:單|隊伍中「純屬性：)(.)(?:屬性|」)的精靈越多則再加重傷害（上限值：(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByPure = { attr: m[1], max: n(m[2]) }; });
   // s5：每多一隻（種）加一次效果值，上限 5 階段（引擎 perCountSum）
   take(c, /，?隊伍中持有的屬性越多，則又再提升（效果值：(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; (d.perCount ||= []).push({ attrs: true, eff: n(m[1]) }); });
   take(c, /，?(?:隊伍中)?(?:單屬性|純屬性)的?精靈(?:數)?越多(?:，則|，|則)?(?:又再提升|越提升)(?:特效)?(?:傷害)?（效果值：(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; (d.perCount ||= []).push({ who: { anyPure: true }, eff: n(m[1]) }); });
@@ -609,9 +609,9 @@ export function parseSS(info, { type = "" } = {}) {
   // 犧牲魔術：效果值＝精靈數×N
   take(c, R("給予敵方(全體|單體)(AT)?(?:屬性)?傷害（效果值：精靈數×(\\d+)）"), (m) => { fx.push({ type: "damage", target: T(m[1]), attrs: attrList(m[2]).length ? attrList(m[2]) : ["self"], pct: 0, perAlive: n(m[3]), ignoreReflect }); });
   // 純屬性／融合／統一大魔術：沒寫基本效果值，只寫加重上限
-  take(c, R("給予敵方(全體|單體)(AT)屬性傷害(?=，(?:單.屬性的精靈越多|隊伍中(?:精靈)?持有的))"), (m) => { fx.push({ type: "damage", target: T(m[1]), attrs: attrList(m[2]), pct: 0, ignoreReflect }); });
-  take(c, /，?單(.)屬性的精靈越多則再加重傷害（上限值：(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByPure = { attr: m[1], max: n(m[2]) }; });
-  take(c, /，?隊伍中精靈持有的屬性越多則再加重傷害（上限值：5屬性(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByAttrs = n(m[1]); });
+  take(c, R("給予敵方(全體|單體)(AT)屬性傷害(?=，(?:單.屬性的精靈越多|隊伍中(?:精靈)?持有的|隊伍中「純屬性：.」的精靈越多))"), (m) => { fx.push({ type: "damage", target: T(m[1]), attrs: attrList(m[2]), pct: 0, ignoreReflect }); });
+  take(c, /，?(?:單|隊伍中「純屬性：)(.)(?:屬性|」)的精靈越多則再加重傷害（上限值：(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByPure = { attr: m[1], max: n(m[2]) }; });
+  take(c, /，?隊伍中(?:精靈)?持有的屬性越多則再加重傷害（上限值：5屬性(\d+)）/,(m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByAttrs = n(m[1]); });
   // 上面的純傷害規則先吃掉「給予…傷害」，所以兩個上限值的加重句要單獨接在後面
   take(c, R("，?隊伍中(?:精靈)?持有的(AT)屬性越多則再加重傷害（上限值：(\\d+)、(\\d+)）"), (m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByUnify = { caps: [n(m[2]), n(m[3])] }; });
   take(c, R("給予敵方全體(AT)屬性傷害，隊伍中(?:精靈)?持有的(AT)屬性越多則再加重傷害（上限值：(\\d+)、(\\d+)）"), (m) => {
@@ -654,8 +654,9 @@ export function parseSS(info, { type = "" } = {}) {
     [/當回合數累積的技能為此時，依照累積的承受傷害量再加重傷害（上限值：(\d+)萬傷害(\d+)）/, "damageTaken", 1e4],
     [/當回合數累積的技能為此時，依照累積的回復量再加重傷害（上限值：(\d+)萬回復(\d+)）/, "healed", 1e4],
     [/依照任務中的累積回復量再加重傷害（上限值：(\d+)萬回復(\d+)）/, "healed", 1e4],
-    [/依照任務中的累計承受傷害次數再加重傷害（上限值：(\d+)次(\d+)）/, "hitsTaken", 1],
-    [/依照任務中發動傳奇型態的次數再加重傷害（上限值：(\d+)次(\d+)）/, "lCount", 1],
+    [/依照(?:任務中的)?累計承受傷害次數(?:再|)(?:加重|提升)(?:對敵人的)?傷害（上限值：(\d+)次(?:為)?(\d+)）/, "hitsTaken", 1],
+    [/依(?:照)?(?:任務中)?(?:發動)?傳奇型態(?:的)?(?:發動)?次數，?(?:再加重傷害|傷害又再提升)（上限值：(\d+)次(\d+)）/, "lCount", 1],
+    [/發動的AS數量越多，?(?:又再加重傷害|傷害又再提升|傷害再提升)（上限值：(\d+)個(\d+)）/, "asCount", 1], // 發動 AS 的累計次數（引擎 asCount）
     [/依照任務中回答的問題類型的顏色數量加重傷害（上限值：(\d+)種顏色(\d+)）/, "colorsTotal", 1],
     [/依照任務中的解答所給予的傷害次數再加重傷害（上限值：給予傷害(\d+)次(\d+)）/, "asHits", 1],
     [/依照(?:任務中的|隊友)獲得狀態圖示的次數再加重傷害（上限值：(\d+)次(\d+)）/, "statusIcons", 1],
@@ -666,11 +667,47 @@ export function parseSS(info, { type = "" } = {}) {
     const d = last(fx, ["damage", "multiAttrDamage"]); if (!d) return false;
     (d.byCounter ||= []).push({ counter, cap: n(m[1]) * unit, max: n(m[2]) });
   });
-  take(c, /（並不會因使用特殊技能而重置次數）/, () => {});
+  take(c, /（並不會因使用特殊技能而重置次數）/, () => { const b = last(fx, ["damage", "multiAttrDamage"])?.byCounter?.at(-1); if (b) b.noReset = true; }); // 累計數字改成任務累計（不是從上次放這個 SS 後重算）
   // 計量表：最後一擊 +A、單發 ≥X 萬傷害 +B，計量表滿 100 加重 max（線性；推測，「或」當作兩者相加）。含「40ch以上」另一組上限的不吃
-  take(c, /，?依照(?:任務中的解答)?隊友(?:在答題攻擊中)?給予敵方最後一擊的次數（每達一次計量表：(\d+)），(?:或|以及)一次給予(\d+)萬以上傷害的次數（每達一次計量表：(\d+)），再加重傷害（上限值：計量表100時(\d+)）/, (m) => {
+  take(c, /，?依照(?:任務中的解答)?隊友(?:在答題攻擊中)?給予敵方最後一擊的次數（每達一次計量表：(\d+)），(?:或|以及)一次給予(\d+)萬以上傷害的次數（每達一次計量表：(\d+)），再加重傷害（上限值：計量表100時(\d+)(?:，(\d+)ch以上：(\d+))?）/, (m) => {
     const d = last(fx, ["damage", "multiAttrDamage"]); if (!d) return false;
-    (d.byCounter ||= []).push({ counter: "meter", cap: 100, max: n(m[4]), parts: [{ counter: "asKills", per: n(m[1]) }, { counter: "big" + n(m[2]) * 1e4, per: n(m[3]) }] });
+    (d.byCounter ||= []).push({ counter: "meter", cap: 100, max: n(m[4]), parts: [{ counter: "asKills", per: n(m[1]) }, { counter: "big" + n(m[2]) * 1e4, per: n(m[3]) }], ...(m[5] ? { alt: [{ cond: { chainAtLeast: n(m[5]) }, max: n(m[6]) }] } : {}) });
+  });
+  // 「40連鎖（以上）時傷害上限值提升至N」（可有兩段 40／60）：附在前面那個計量表／累計加成上，連鎖數達標時上限改成 N（取最後一個成立的）。連鎖時的條件可能已被 markConds 先標成 c.cur
+  take(c, /[，。]?(?:(\d+)連鎖(?:以上|時))?傷害上限值提升至(\d+)/, (m) => {
+    const b = last(fx, ["damage", "multiAttrDamage"])?.byCounter?.at(-1), cond = m[1] ? { chainAtLeast: n(m[1]) } : c.cur;
+    if (!b || !cond) return false;
+    b.alt = [].concat(b.alt || [], { cond, max: n(m[2]) });
+  });
+  // 「隊伍中<某類>精靈越多，則再提升傷害上限值（效果值：200）（上限：5階段）」：計量表／累計加成的上限值每多一隻 +200（最多 5 隻；推測）
+  take(c, /，?隊伍中(「[^」]+」|單屬性)的?精靈越多，?則再提升傷害上限值（效果值：(\d+)）（上限：(\d+)階段）/, (m) => {
+    const b = last(fx, ["damage", "multiAttrDamage"])?.byCounter?.at(-1);
+    if (!b) return false;
+    b.capPer = { who: m[1] === "單屬性" ? { anyPure: true } : parseWho(m[1]), per: n(m[2]), max: n(m[3]) };
+  });
+  // 增減計量表（每位精靈每個 SS 一條）：隊伍每打敵人一下，該屬性 +up、其他屬性 +down（可為負；條件成立時 down 改 downAlt），夾在 0～cap；加重傷害＝上限值 × 計量表／cap（線性；推測）。「X屬性以外」的 X 才是準的（維基有 火：1、水以外：-10 的筆誤）
+  take(c, /，?並?依照給予敵方的屬性傷害次數增減計量表（每(?:給予)?一次(.)屬性：(\d+)[；、，](.)屬性以外：(-?\d+)(?:；(?:若處於詛咒、複屬性封印狀態，每給予一次.屬性：\d+、.屬性以外：(-?\d+)|若HP>(\d+)，.屬性以外傷害不再扣除計量表))?），再依照計量表的計數加重傷害（上限值：計量表(\d+)時(\d+)）/, (m) => {
+    const d = last(fx, "damage"); if (!d) return false;
+    d.gauge = { attr: m[3], up: n(m[2]), down: n(m[4]), cap: n(m[7]), max: n(m[8]), ...(m[5] != null ? { downAlt: { cond: { cursed: true }, down: n(m[5]) || 0 } } : m[6] ? { downAlt: { cond: { hpOver: n(m[6]) }, down: 0 } } : {}) }; // shortcut: 「複屬性封印」沒建模，下降改 0 的條件只看詛咒
+  });
+  // 計量表滿時貫穿：「若處於詛咒（或複屬性封印）狀態」才貫穿的只認詛咒；只有複屬性封印的不貫穿（沒建模）。「特定狀態／對象狀態」的清單在句尾【貫穿對象】。額外貫穿鐵壁防禦：累積回復量達 7 萬 2 千（counter healed）、HP>N；「敵方異常狀態圖示 N 個以上」沒建模，留在 rest
+  take(c, /[，。]?計量表(?:若)?達上限(?:時，若處於(詛咒或)?複屬性封印狀態則|時則|則)再貫穿(特定狀態|對象狀態|[^，。/；]+)(?:，若(累積回復量達7萬2千以上|HP>(\d+))時?，則額外貫穿鐵壁防禦)?/, (m) => {
+    const d = last(fx, "damage"); if (!d?.gauge) return false;
+    const sealOnly = /複屬性封印/.test(m[0]) && !m[1], cond = /複屬性封印/.test(m[0]) ? { cursed: true } : undefined;
+    const names = (/狀態$/.test(m[2]) ? (text.match(/【貫穿對象】([^。]+)/)?.[1] || "") : m[2]).split(/[、・]/).map((s) => s.replace("多層防禦", "多層防護"));
+    const what = names.filter((s) => ["防禦", "阻隔傷害", "屬性吸收", "鐵壁防禦", "多層防護"].includes(s));
+    if (names.some((s) => ["屬性免疫", "防護牆"].includes(s))) c.note.push("貫穿屬性免疫／防護牆（模擬器沒有）");
+    if (sealOnly) c.note.push("計量表滿且複屬性封印時才貫穿（模擬器沒有複屬性封印）");
+    else (d.gauge.pierce ||= []).push({ what, ...(cond ? { cond } : {}) });
+    if (m[3]) (d.gauge.pierce ||= []).push({ what: ["鐵壁防禦"], cond: m[3].startsWith("HP") ? { hpOver: n(m[4]) } : { counterAtLeast: { k: "healed", n: 72000 } } });
+  });
+  take(c, /。?(?:\/\/)?【貫穿對象】[^。]*。?/, () => { if (!last(fx, "damage")?.gauge) return false; }); // 清單已在上面讀過
+  take(c, /，?若賦予敵方異常狀態圖示達到\d+個以上時，則不用蓄力即可發動/, () => { if (!last(fx, "damage")?.gauge) return false; c.note.push("異常狀態圖示夠多時免蓄力（蓄力未模擬）"); });
+  // 「若處於詛咒／複屬性封印狀態則無視技能反彈」（句尾，「無視技能反彈」四字已被前面的全句掃描拿掉）：無條件的 ignoreReflect 要改回 false
+  take(c, /[，。]?若處於(詛咒|複屬性封印)狀態則(?=\s*$)/, (m) => {
+    const ds = fx.filter((f) => f.type === "damage" && f.gauge); if (!ds.length || !ignoreReflect) return false;
+    for (const d of ds) { d.ignoreReflect = false; if (m[1] === "詛咒") d.ignoreReflectIf = { cursed: true }; }
+    if (m[1] !== "詛咒") c.note.push("複屬性封印時無視技能反彈（模擬器沒有複屬性封印）");
   });
   take(c, /，?消耗全部連鎖並依照消耗數再加重傷害（上限值：(\d+)連鎖(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.consumeAllChain = { cap: n(m[1]), max: n(m[2]) }; });
   // 捕食大魔術：吃掉隊友全部充能，依吃掉的量線性加重（吃到 cap 點 → +max）；自己的充能發動時已歸零，所以「隊中隊友」與「全體隊友」結果相同
@@ -733,6 +770,8 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /(?:在(\d+)回合之內，)?賦予全體隊友提升AS攻擊次數和傷害的效果[(（]攻擊次數：(\d+)、傷害[：:](\d+)[)）]/, (m) => { fx.push({ type: "asExtra", who: null, times: n(m[2]) - 1, eff: n(m[3]), turns: n(m[1]) }); });
   take(c, /，?若處於複屬性封印狀態則全體隊友不用蓄力即可發動/, () => { c.note.push("複屬性封印時免蓄力（蓄力未模擬）"); });
   take(c, /，?若處於複屬性轉換狀態則全體隊友不用蓄力即可發動/, () => { c.note.push("複屬性轉換時免蓄力（蓄力未模擬）"); });
+  // 其他條件的免蓄力（詛咒或異常、突破極限、潛在結晶 0 個、強化特定 AS）；句尾可帶「（部份特殊問題類型除外）」。蓄力本身沒模擬（chargeUp 只警告），所以免蓄力條件沒有數值可算
+  take(c, /[，。]?(?:若(?:自身)?處於(?:詛咒或異常|突破極限)狀態，?則?|若裝備中的潛在結晶為0個，則|處於強化特定AS狀態時)(?:全體隊友)?不用蓄力即可發動(?:（部[份分]特殊問題類型除外）)?/, () => { c.note.push("特定狀態免蓄力（蓄力未模擬）"); });
   take(c, /，?若處於複屬性封印狀態則持續回合數提升為(\d+)/, (m) => { c.note.push(`複屬性封印時保護連鎖數 ${m[1]} 回合（模擬器沒有複屬性封印）`); });
   take(c, /(?:[在於]\d+回合內，依照(?:答題攻擊給予敵方傷害的次數|AS的發動個數))?(?:賦予)?隊伍中((?:[＜「][^＞」]+[＞」](?:或)?)+)全體隊友提升AS攻擊次數和傷害的效果(?:(\d+)回合)?（攻擊次數：(\d+)[、，）]\s*(?:（?傷害：(\d+))?[）)]?/, (m) => {
     const turns = n(m[2] || (text.match(/(\d+)回合內/) || [0, 3])[1]);
@@ -1460,8 +1499,8 @@ export function parseAS(info) {
     (d.extra ||= []).push({ cond: { chainAtLeast: n(m[1]) }, eff: n(m[2]) }, { cond: { chainAtLeast: n(m[3]) }, eff: n(m[4]) });
   });
   // 依累計承受傷害次數線性提升（上限值：40次1700；shortcut: 線性是推測，有實測再改）；N次以上對象變全體
-  take(c, /依照累計承受傷害次數提升給予敵方單體的傷害（上限值：(\d+)次(?:為)?(\d+)）(?:，(\d+)次以上則(?:對象變為|目標變化為)敵方全體)?/, (m) => {
-    push({ type: "asDamage", target: "single", eff: 0, byCounter: [{ counter: "hitsTaken", cap: n(m[1]), max: n(m[2]) }], ...(m[3] ? { allAt: { hitsTakenAtLeast: n(m[3]) } } : {}) });
+  take(c, /依照累計承受傷害次數提升給予敵方單體的傷害（上限值：(\d+)次(?:為)?(\d+)）(?:，(?:(\d+)次以上則(?:對象變為|目標變化為)|(處於提升基礎能力數值或強化反轉狀態時)對象轉為)敵方全體)?/, (m) => {
+    push({ type: "asDamage", target: "single", eff: 0, byCounter: [{ counter: "hitsTaken", cap: n(m[1]), max: n(m[2]) }], ...(m[3] ? { allAt: { hitsTakenAtLeast: n(m[3]) } } : m[4] ? { allAt: { statBoosted: true } } : {}) });
   });
   // 依累計承受傷害次數賦予增加連鎖數的效果（效果值：2，40次以上：6，80次以上：12）
   take(c, /依照累計承受傷害次數賦予增加連鎖數的效果（效果值：(\d+)((?:，\d+次以上：\d+)*)）/, (m) => {
@@ -1539,6 +1578,10 @@ export function parseAS(info) {
     push({ type: "asDamage", target: "single", eff: n(m[2]), hits: n(m[1]), extra });
   });
   take(c, /，?若為特殊問題類型時再減輕全屬性傷害(\d+)%/, (m) => { push({ type: "asPartyReduce", value: n(m[1]), stages: 1, cap: n(m[1]), cond: { specialQuestion: true } }); });
+  // 「若為特殊問題類型時減輕全體隊友的全屬性傷害（效果值：N）」：減傷句先被一般規則吃掉，只剩前綴，回頭把條件掛上去
+  take(c, /若為特殊問題類型時(?=\s*$)/, () => { const r = last(fx, "asPartyReduce"); if (!r || r.cond) return false; r.cond = { specialQuestion: true }; });
+  // 「若為演藝、特殊問題類型時再加重傷害（效果值：N）」：只做特殊問題類型那半（盤面有特殊效果＝cond.specialQuestion）；演藝是題目類型，模擬器沒有題目類型
+  take(c, /，?若為演藝、特殊問題類型時再加重傷害（效果值：(\d+)）/, (m) => { const d = last(fx, "asDamage"); if (!d) return false; (d.extra ||= []).push({ cond: { specialQuestion: true }, eff: n(m[1]) }); c.note.push("演藝類型時另計（模擬器沒有題目類型，只算特殊問題類型）"); });
   // 回答時間分段（引擎 pick 的 byTime：回答秒數 ≤ N 取該段；tiers 由小到大，都不符合取 base＝「N秒以上」）
   const TT = (s, re) => [...s.matchAll(re)].map((x) => [n(x[1]), n(x[2])]).sort((a, b) => a[0] - b[0]);
   take(c, /依照回答時間對敵方單體發動連續攻擊(\d+)次（效果值：(\d+)，((?:\d+秒內：\d+次、\d+[；，]?)+)）/, (m) => {

@@ -2454,3 +2454,99 @@ test("h2 引擎：回答時間分段（byTime）與擊殺回復", () => {
   h.party[0].hp = 100; h.party[0].charge = 9; runTurn(h, { ss: [{ pos: 1 }], answer: null });
   assert.ok(h.party[0].hp >= 100 + maxHp(h, h.party[0]) * 0.1 - 1, "打倒 1 隻：回復 10%");
 });
+
+// ---- k1：計量表（增減計量表／最後一擊計量表）、累計不重置、特殊問題類型 ----
+const GAUGE = "無視技能反彈給予敵方全體火屬性傷害（效果值：100），並依照給予敵方的屬性傷害次數增減計量表（每一次火屬性：1；火屬性以外：-10），再依照計量表的計數加重傷害（上限值：計量表100時9000），計量表若達上限時則再貫穿屬性吸收";
+test("k1 解析：增減計量表（每屬性 +N／其他 −M、上限值、滿表貫穿）", () => {
+  let r = parseSS(GAUGE);
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].gauge, { attr: "火", up: 1, down: -10, cap: 100, max: 9000, pierce: [{ what: ["屬性吸收"] }] });
+  // 詛咒時「屬性以外」不扣；滿表在詛咒時才貫穿一串（複屬性封印沒建模，只認詛咒）
+  r = parseSS("無視技能反彈給予敵方全體闇屬性傷害（效果值：100），並依照給予敵方的屬性傷害次數增減計量表（每給予一次闇屬性：7、闇屬性以外：-10；若處於詛咒、複屬性封印狀態，每給予一次闇屬性：7、闇屬性以外：-0），再依照計量表的計數加重傷害（上限值：計量表70時12000）。計量表達上限時，若處於詛咒或複屬性封印狀態則再貫穿防禦、防護牆、阻隔傷害、屬性吸收、鐵壁防禦、多層防禦。");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].gauge.downAlt, { cond: { cursed: true }, down: 0 });
+  assert.deepEqual(r.fx[0].gauge.pierce, [{ what: ["防禦", "阻隔傷害", "屬性吸收", "鐵壁防禦", "多層防護"], cond: { cursed: true } }]);
+  // 【貫穿對象】清單、HP>N 時額外貫穿鐵壁；HP>N 時不扣計量表
+  r = parseSS("無視技能反彈，給予敵方全體光屬性傷害（效果值：100），並依照給予敵方的屬性傷害次數增減計量表（每一次光屬性：2；光屬性以外：-10；若HP>40000，光屬性以外傷害不再扣除計量表），再依照計量表的計數加重傷害（上限值：計量表115時18000），計量表若達上限則再貫穿對象狀態，若HP>40000，則額外貫穿鐵壁防禦。//【貫穿對象】屬性吸收、多層防護");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[0].gauge.downAlt, { cond: { hpOver: 40000 }, down: 0 });
+  assert.deepEqual(r.fx[0].gauge.pierce, [{ what: ["屬性吸收", "多層防護"] }, { what: ["鐵壁防禦"], cond: { hpOver: 40000 } }]);
+  // 沒有「無視技能反彈」，詛咒時才無視；複屬性封印時無視只留註記
+  r = parseSS("給予敵方全體無屬性傷害（效果值：100），並依照給予敵方的屬性傷害次數增減計量表（每一次無屬性：3；無屬性以外：-30），再依照計量表的計數加重傷害（上限值：計量表100時11000），若處於詛咒狀態則無視技能反彈");
+  assert.equal(r.status, "full"); assert.equal(r.fx[0].ignoreReflect, false); assert.deepEqual(r.fx[0].ignoreReflectIf, { cursed: true });
+  r = parseSS("給予敵方全體光屬性傷害（效果值：100），並依照給予敵方的屬性傷害次數增減計量表（每給予一次光屬性：3、光屬性以外：-30），再依照計量表的計數加重傷害（上限值：計量表100時11000），若處於複屬性封印狀態則無視技能反彈");
+  assert.equal(r.status, "full"); assert.equal(r.fx[0].ignoreReflect, false); assert.ok(r.note.some((s) => /複屬性封印/.test(s)));
+});
+test("k1 引擎：增減計量表依隊伍打敵人的屬性增減、加重傷害隨計量表、放完歸零、滿表貫穿屬性吸收", () => {
+  const mk = () => exTeam([{ attr: ["火"], ss1: { name: "g", cd: 1, fx: parseSS(GAUGE).fx } }, { attr: ["水"], ss1: { name: "w", cd: 1, fx: parseSS("給予敵方單體水屬性傷害（效果值：10）").fx } }], [false, false], [{ pos: "中", attr: "無", hp: 1e12 }]);
+  const cast = (t, g) => { t.party[0].gauges = { g }; t.party[0].charge = 9; const hp0 = t.enemies[0].hp; runTurn(t, { ss: [{ pos: 1 }], answer: null }); return hp0 - t.enemies[0].hp; };
+  const d0 = cast(mk(), 0), d50 = cast(mk(), 50), d100 = cast(mk(), 100);
+  assert.ok(d50 > d0 && d100 > d50, "計量表越高越痛");
+  assert.ok(Math.abs((d100 - d0) / d0 - 90) < 1, "滿表 +9000%（相對基本 100%）");
+  const t = mk(); cast(t, 100);
+  assert.equal(t.party[0].gauges.g, 1, "放完歸零，這一發自己打出去的火屬性算 +1");
+  const w = mk(); w.party[0].gauges = { g: 50 }; w.party[1].charge = 9; runTurn(w, { ss: [{ pos: 2 }], answer: null });
+  assert.equal(w.party[0].gauges.g, 40, "隊友打出水屬性（火以外）：−10");
+  w.party[1].charge = 9; w.party[0].gauges.g = 5; runTurn(w, { ss: [{ pos: 2 }], answer: null });
+  assert.equal(w.party[0].gauges.g, 0, "下限 0");
+  // 屬性吸收：沒滿表被吸收（傷害 0），滿表貫穿
+  const ab = (g) => { const t2 = mk(); t2.enemies[0].absorbs = [{ pct: 100 }]; t2.enemies[0].hp = 5e11; return cast(t2, g); };
+  assert.ok(ab(50) <= 0, "被吸收（反而回復敵人）"); assert.ok(ab(100) > 0);
+});
+test("k1 解析＋引擎：最後一擊計量表（40ch 以上改上限、40/60 連鎖兩段、單屬性／某組合精靈越多提升上限）", () => {
+  const base = "無視技能反彈給予敵方全體水屬性傷害（效果值：100），並依照任務中的解答隊友給予敵方最後一擊的次數（每達一次計量表：6），或一次給予25萬以上傷害的次數（每達一次計量表：3），再加重傷害（上限值：計量表100時6000）";
+  let r = parseSS(base + "，40連鎖時傷害上限值提升至12000，60連鎖時傷害上限值提升至15000");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].byCounter[0].alt, [{ cond: { chainAtLeast: 40 }, max: 12000 }, { cond: { chainAtLeast: 60 }, max: 15000 }]);
+  r = parseSS("無視技能反彈給予敵方單體雷屬性傷害（效果值：100），並依照隊友在答題攻擊中給予敵方最後一擊的次數（每達一次計量表：6），以及一次給予10萬以上傷害的次數（每達一次計量表：3），再加重傷害（上限值：計量表100時18000，40ch以上：22000）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].byCounter[0].alt, [{ cond: { chainAtLeast: 40 }, max: 22000 }]);
+  r = parseSS(base + "，隊伍中「主屬性：水、複屬性：闇」精靈越多，則再提升傷害上限值（效果值：200）（上限：5階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].byCounter[0].capPer, { who: { main: "水", sub: "闇" }, per: 200, max: 5 });
+  r = parseSS(base + "，隊伍中單屬性的精靈越多則再提升傷害上限值（效果值：200）（上限：5階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].byCounter[0].capPer.who, { anyPure: true });
+  const dmg = (text, chain, nPure) => {
+    const t = exTeam([{ attr: ["水"], ss1: { name: "m", cd: 1, fx: parseSS(text).fx } }, ...Array.from({ length: nPure }, () => ({ attr: ["水"] }))], [false], [{ pos: "中", attr: "無", hp: 1e12 }]);
+    t.chain = chain; t.counters = { asKills: 100 }; t.party[0].charge = 9; runTurn(t, { ss: [{ pos: 1 }], answer: null }); return 1e12 - t.enemies[0].hp;
+  };
+  const t12 = base + "，40連鎖時傷害上限值提升至12000";
+  assert.ok(dmg(t12, 40, 0) > dmg(t12, 0, 0) * 1.5, "40 連鎖：上限 6000→12000");
+  const tp = base + "，隊伍中單屬性的精靈越多則再提升傷害上限值（效果值：200）（上限：5階段）";
+  assert.ok(dmg(tp, 0, 3) > dmg(tp, 0, 0), "單屬性精靈多：上限提高");
+});
+test("k1 引擎：「並不會因使用特殊技能而重置次數」＝任務累計（noReset），沒寫的放完重算", () => {
+  const twice = (extra) => {
+    const t = exTeam([{ attr: ["火"], ss1: { name: "l", cd: 1, fx: parseSS("無視技能反彈給予敵方全體火屬性傷害（效果值：100），並依照任務中發動傳奇型態的次數再加重傷害（上限值：20次3000）" + extra).fx } }], [false], [{ pos: "中", attr: "無", hp: 1e12 }]);
+    t.counters = { lCount: 20 }; const out = [];
+    for (let i = 0; i < 2; i++) { t.party[0].charge = 9; const h = t.enemies[0].hp; runTurn(t, { ss: [{ pos: 1 }], answer: null }); out.push(h - t.enemies[0].hp); }
+    return out;
+  };
+  const keep = twice("（並不會因使用特殊技能而重置次數）"), reset = twice("");
+  assert.ok(Math.abs(keep[1] - keep[0]) < 1, "不重置：第二次一樣痛");
+  assert.ok(reset[1] < reset[0] / 2, "會重置：第二次只剩基本倍率");
+  assert.equal(parseSS("無視技能反彈給予敵方全體火、雷屬性傷害（效果值：100），並依傳奇型態發動次數再加重傷害（上限值：30次7000）（並不會因使用特殊技能而重置次數）").status, "full");
+  assert.equal(parseSS("無視技能反彈給予敵方全體雷屬性傷害（效果值：110），並依照累計承受傷害次數再加重傷害（上限值：70次20250），再依照給予敵方致命傷害的次數增加10連鎖數").status, "full");
+  const r = parseSS("無視技能反彈給予敵方全體火、雷屬性傷害（效果值：100），發動的AS數量越多，傷害又再提升（上限值：120個6000）（並不會因使用特殊技能而重置次數）");
+  assert.deepEqual(r.fx[0].byCounter, [{ counter: "asCount", cap: 120, max: 6000, noReset: true }]);
+});
+test("k1 解析：無效果值的純加重傷害（持有屬性數／純屬性精靈數）與免蓄力條件", () => {
+  let r = parseSS("無視技能反彈給予敵方全體水屬性傷害，隊伍中持有的屬性越多則再加重傷害（上限值：5屬性9000），並依照給予敵方致命傷害的次數賦予自己技能充填的效果（效果值：1）（上限：5階段）");
+  assert.equal(r.status, "full"); assert.equal(r.fx.find((f) => f.type === "damage").extraByAttrs, 9000);
+  r = parseSS("無視技能反彈，給予敵方全體水屬性傷害，隊伍中「純屬性：水」的精靈越多則再加重傷害（上限值：7500），並依照給予敵方致命傷害的次數賦予自己技能充填的效果（效果值：1）（上限：5階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.find((f) => f.type === "damage").extraByPure, { attr: "水", max: 7500 });
+  r = parseSS("全體隊友蓄力1回合後，回答時間停止4回合，若處於突破極限狀態則不用蓄力即可發動（部份特殊問題類型除外）");
+  assert.equal(r.status, "full"); assert.ok(r.note.some((s) => /免蓄力/.test(s)));
+  assert.equal(parseSS("全體隊友蓄力1回合後，回答時間停止8回合，若自身處於詛咒或異常狀態，則全體隊友不用蓄力即可發動（部份特殊問題類型除外）").status, "full");
+});
+test("k1 解析＋引擎：特殊問題類型時加重傷害／減傷（演藝那半只留註記）；強化狀態時對象轉為敵方全體", () => {
+  let r = parseAS("減輕10%全屬性傷害。提升給予敵方單體的傷害（效果值：100），若為演藝、特殊問題類型時再加重傷害（效果值：900）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].extra, [{ cond: { specialQuestion: true }, eff: 900 }]); assert.ok(r.note.some((s) => /演藝/.test(s)));
+  r = parseAS("依照問題類型的顏色數量回復全體隊友的HP（2種顏色：30，3種顏色：34）。若為特殊問題類型時減輕全體隊友的全屬性傷害（效果值：20）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.find((f) => f.type === "asPartyReduce").cond, { specialQuestion: true });
+  r = parseAS("依照累計承受傷害次數提升給予敵方單體的傷害（上限值：40次1500），處於提升基礎能力數值或強化反轉狀態時對象轉為敵方全體。依照回答時間進行連續攻擊（4秒內：2次、3秒內：3次、2秒內：4次、1秒內：5次）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].allAt, { statBoosted: true });
+  // 引擎：強化狀態（statUp）時打全體
+  const hit = (boost) => {
+    const t = exTeam([{ attr: ["火"], as1: { fx: parseAS("依照累計承受傷害次數提升給予敵方單體的傷害（上限值：40次1500），處於提升基礎能力數值或強化反轉狀態時對象轉為敵方全體").fx } }], [false], [{ pos: "左", attr: "無", hp: 1e12 }, { pos: "右", attr: "無", hp: 1e12 }]);
+    if (boost) t.party[0].statUp.atk = 100; runTurn(t, ans); return t.enemies.filter((e) => e.hp < 1e12).length;
+  };
+  assert.equal(hit(false), 1); assert.equal(hit(true), 2);
+});

@@ -258,6 +258,7 @@ function unsupported(st, what) {
 // kind: "ss" | "as" | "fixed"
 function hitEnemy(st, e, raw, attr, kind, opts = {}) {
   if (e.dead) return 0;
+  if (kind !== "fixed") gaugeHit(st, attr);
   let d = raw;
   if (kind !== "fixed") d *= aff(attr, e.attr);
   else d *= aff(attr, e.attr); // 神雷打水 150 萬（實測）
@@ -269,7 +270,7 @@ function hitEnemy(st, e, raw, attr, kind, opts = {}) {
   if (ab) { const h = Math.min(e.maxHp - e.hp, d * ab.pct / 100); e.hp += h; log(st, `　　${e.pos} 吸收${attr}屬性傷害，回復 ${fmt(h)}`); return 0; }
   if (e.ironwall && !opts.pierceIronwall && !opts.ignoreDef) d = Math.min(d, 1); // 鐵壁：每次傷害降為 1（不是 0）
   const b = e.barrier[attr];
-  if (b && b.value > 0 && !opts.ignoreDef && !(kind === "as" && opts.pierceBarrier) && !(kind === "fixed" && !st.rules.fixedDmgHitsBarrier)) {
+  if (b && b.value > 0 && !opts.ignoreDef && !opts.pierceBarrier &&!(kind === "fixed" && !st.rules.fixedDmgHitsBarrier)) {
     if (b.mode === "layers") { b.value -= 1; if (b.value <= 0) delete e.barrier[attr]; return 0; }
     const absorbed = Math.min(b.value, d);
     b.value -= absorbed; if (b.value <= 0) delete e.barrier[attr];
@@ -292,6 +293,19 @@ function hitEnemy(st, e, raw, attr, kind, opts = {}) {
     for (const a of e.onDeath || []) enemyAction(st, e, a, opts.phase || "ss");
   }
   return dealt;
+}
+// 計量表（SS 的 damage.gauge）：每位精靈每個 SS 一條，隊伍每打敵人一下（AS／SS，不含固定傷害）：同屬性 +up，其他屬性 +down（可為負，條件成立時改 downAlt），夾在 0～cap；放完該 SS 歸零
+// shortcut: 一個敵人一下算一次（全體攻擊算每隻）、被吸收／擋掉也算；放完歸零是比照「最後一擊」計量表的推測，不確定遊戲是否保留
+function gaugeHit(st, attr) {
+  for (const u of st.party) {
+    if (u.dead) continue;
+    for (const ss of [u.card.ss1, u.card.ss2]) {
+      const g = ss?.fx?.find((f) => f.gauge)?.gauge;
+      if (!g) continue;
+      const dn = g.downAlt && condOK(st, u, g.downAlt.cond) ? g.downAlt.down : g.down, t = (u.gauges ||= {});
+      t[ss.name] = Math.max(0, Math.min(g.cap, (t[ss.name] || 0) + (attr === g.attr ? g.up : dn)));
+    }
+  }
 }
 // 重擊連鎖領域：指定隊友累計造成的屬性傷害每滿門檻 +value 連鎖（答題攻擊／攻擊 SS 各自每回合上限）
 function fieldChainHit(st, u, attr, dealt, kind) {
@@ -414,6 +428,7 @@ export function condOK(st, u, cond, colors = 1) {
   if (cond.consumeChain != null && st.chain < cond.consumeChain) return false;
   if (cond.hpBelow != null && hpPct > cond.hpBelow) return false;
   if (cond.hpAbove != null && hpPct < cond.hpAbove) return false;
+  if (cond.hpOver != null && u.hp <= cond.hpOver) return false; // 「HP>40000」＝現在 HP 的絕對值
   if (cond.cursed && !(u.curse > 0)) return false;
   if (cond.poisoned && !(u.poison > 0)) return false;
   if (cond.weakened && !u.weakened) return false; // shortcut: 我方沒有屬性弱化狀態（敵方技能沒建模），恆為否；有再補
@@ -493,7 +508,7 @@ function syncIcons(st) {
 }
 // byCounter 的目前計數（計量表型：各來源 × 每次點數相加）
 // base：SS 的計數基準（這位精靈上次放這個 SS 當下的 st.counters 快照；放完歸零重算，玩家確認）。AS 的累積型不給 base＝任務累計
-const counterVal = (st, b, base) => { const c = (k) => (st.counters?.[k] || 0) - (base?.[k] || 0); return b.parts ? b.parts.reduce((a, p) => a + p.per * c(p.counter), 0) : c(b.counter); };
+const counterVal = (st, b, base) => { const c = (k) => (st.counters?.[k] || 0) - (b.noReset ? 0 : base?.[k] || 0); /* noReset＝「並不會因使用特殊技能而重置次數」＝任務累計 */ return b.parts ? b.parts.reduce((a, p) => a + p.per * c(p.counter), 0) : c(b.counter); };
 const ssBaseOf = (u, meta) => u.ssBase?.[meta?.ss?.name];
 // SS 強化領域（全體隊友攻擊 SS 的屬性傷害效果值提升）：同屬性的領域取大，不疊加
 const ssFieldOf = (st, at) => Math.max(0, ...(st.team.ssField || []).filter((d) => d.attrs.includes(at)).map((d) => d.value));
@@ -513,6 +528,7 @@ export function whoMatch(u, who) {
   if (who.unit) return who.unit === u; // 只有這一位（潛能「僅自己」）
   if (who.or) return who.or.some((w) => whoMatch(u, w));
   if (who.legend) return !!(u.card.ss2 || u.card.lCondition); // shortcut: 「EX-AS／傳奇型態的精靈」＝有傳奇型態頁（SS2）或維基有寫 EX-AS 條件的卡，要更準再看 EX-AS 文字
+  if (who.anyPure) return u.attrs.length === 1; // 單屬性（不限哪一屬性）
   if (who.pure) return u.attrs.length === 1 && u.attrs[0] === who.pure;
   if (who.hasSub) return u.attrs.length > 1;
   if (who.main && u.attrs[0] !== who.main) return false;
@@ -1140,12 +1156,14 @@ function ssEffect(st, u, f, ctx, meta) {
       pct += perCountSum(st, f.perCount, u);                                                       // 「X 的精靈越多提升初期效果值」
       if (f.byNeighbor) pct += f.byNeighbor[sameNeighbors(st, u) - 1] ?? 0;                        // 鄰近同屬性隊友 1／2 名
       pct += (st.team.ssAmp || []).filter((a) => a.unit === u).reduce((a, b) => a + b.value, 0);   // 隊友的「攻擊 SS 效果值提升」
-      const capOf = (o, base) => (o?.alt && condOK(st, u, o.alt.cond) ? o.alt.max : base); // 低 HP 時「上限值提升至」
+      const capOf = (o, base) => { const a = [].concat(o?.alt || []).filter((x) => condOK(st, u, x.cond)); return a.length ? a.at(-1).max : base; }; // 低 HP／高連鎖時「上限值提升至」（alt 可多段，取最後一個成立的）
+      const gv = f.gauge && (u.gauges?.[meta.ss?.name] || 0); // 計量表目前值
+      if (f.gauge) pct += capOf(f.gauge, f.gauge.max) * gv / f.gauge.cap; // 線性：滿表＝上限值（同「最後一擊」計量表，推測）
       if (f.extraByAttrs) pct += capOf({ alt: f.extraByAttrsAlt }, f.extraByAttrs) * tier(ATTR_SCALE, ctx.attrCount);
       if (f.extraByPure) pct += capOf(f.extraByPure, f.extraByPure.max) * tier(ATTR_SCALE, st.party.filter((x) => !x.dead && x.attrs.length === 1 && x.attrs[0] === f.extraByPure.attr).length);
       if (f.perConsume) pct *= Math.min(ctx.colors ?? panelColorCount(st), 5);
       if (f.perAlive) pct += (f.perAlive + extraSum(st, u, f.extraPerAlive, "value")) * st.party.filter((x) => !x.dead).length; // 犧牲魔術：精靈數×N（消耗連鎖時加成也是精靈數×N）
-      for (const b of f.byCounter || []) pct += capOf(b, b.max) * Math.min(1, counterVal(st, b, ssBaseOf(u, meta)) / b.cap); // 依累計數字（線性；推測）；SS 的計數從上次放這個 SS 後重算
+      for (const b of f.byCounter || []) pct += (capOf(b, b.max) + (b.capPer ? b.capPer.per * Math.min(b.capPer.max, countWho(st, b.capPer.who)) : 0)) * Math.min(1, counterVal(st, b, ssBaseOf(u, meta)) / b.cap); // 依累計數字（線性；推測）；SS 的計數從上次放這個 SS 後重算
       if (f.consumeAllChain) { pct += f.consumeAllChain.max * Math.min(1, st.chain / f.consumeAllChain.cap); st.chain = 0; }
       if (f.drainCharge) { const got = st.party.filter((x) => x !== u && !x.dead).reduce((a, x) => { const c = x.charge; x.charge = 0; x.inL = false; return a + c; }, 0); pct += capOf(f.drainCharge, f.drainCharge.max) * Math.min(1, got / f.drainCharge.cap); log(st, `　　吃掉隊友充能 ${got}`); }
       if (f.escalate) { u.escalate = (u.escalate ?? -1) + 1; pct *= f.escalate.mult ** Math.min(u.escalate, f.escalate.max); } // 激化：每用一次 ×N
@@ -1164,6 +1182,10 @@ function ssEffect(st, u, f, ctx, meta) {
       if (f.target === "neighbors") { const i = st.enemies.indexOf(first1(st, alive, u)); targets = [st.enemies[i - 1], st.enemies[i + 1]].filter((e) => e && !e.dead); }
       const kills0 = st.enemies.filter((e) => e.dead).length;
       const tot = new Map();
+      // 計量表滿時貫穿（防禦／阻隔傷害／屬性吸收／鐵壁防禦／多層防護；屬性免疫、防護牆沒建模）：每條 {what,cond}，條件成立才算
+      const pw = f.gauge && gv >= f.gauge.cap ? (f.gauge.pierce || []).filter((x) => condOK(st, u, x.cond)).flatMap((x) => x.what) : [];
+      const pOpts = pw.length ? { pierce: { def: pw.includes("防禦"), absorb: pw.includes("屬性吸收"), block: pw.includes("阻隔傷害") }, pierceIronwall: pw.includes("鐵壁防禦"), pierceBarrier: pw.includes("多層防護") } : {};
+      if (f.gauge) { log(st, `　　計量表 ${gv}/${f.gauge.cap}${pw.length ? "（滿：貫穿" + pw.join("、") + "）" : ""}`); (u.gauges ||= {})[meta.ss.name] = 0; } // 先讀值再歸零；這一發自己打出去的算進下一輪
       let reflectOK = false;
       if (f.ignoreReflectAt && f.ignoreReflect === false && targets.some((e) => e.reflect) && st.chain >= f.ignoreReflectAt) { st.chain -= f.ignoreReflectAt; reflectOK = true; } // 消耗 N 連鎖才無視反彈
       if (f.ignoreReflectIf && condOK(st, u, f.ignoreReflectIf)) reflectOK = true; // 條件成立時才解除技能反彈（剩餘 HP 低時）
@@ -1176,7 +1198,7 @@ function ssEffect(st, u, f, ctx, meta) {
           // 統一大魔術：每個屬性依「持有該屬性的隊友數」各自取上限的比例
           const pu = f.extraByUnify ? f.extraByUnify.caps[ai] * tier(UNIFY_SCALE, st.party.filter((x) => !x.dead && x.attrs.includes(at)).length) : 0;
           const nh = f.alternate ? Math.floor(hits / attrs.length) + (ai < hits % attrs.length ? 1 : 0) : hits; // 輪流：第 h 擊用 attrs[h % 屬性數]
-          for (let h = 0; h < nh; h++) tot.set(e, (tot.get(e) || 0) + hitEnemy(st, e, atkOf(st, u) * Math.max(0, p + pu + ssFieldOf(st, at) - domainSum(st, "ss", at)) / 100 / hits * ssMult(st, u) * R, at, "ss", { leaveOne, phase: f.atTurnEnd ? "turnEnd" : undefined, by: u }));
+          for (let h = 0; h < nh; h++) tot.set(e, (tot.get(e) || 0) + hitEnemy(st, e, atkOf(st, u) * Math.max(0, p + pu + ssFieldOf(st, at) - domainSum(st, "ss", at)) / 100 / hits * ssMult(st, u) * R, at, "ss", { leaveOne, phase: f.atTurnEnd ? "turnEnd" : undefined, by: u, ...pOpts }));
         });
       }
       if (f.chainPerHit) st.chain += hits * attrs.length; // 斬擊：每一擊加 1 連鎖
