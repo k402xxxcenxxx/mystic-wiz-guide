@@ -28,7 +28,7 @@ export function parseWho(s) {
 }
 
 // 條件片語（放在效果前面）
-const COND = "(?:(\\d+)連鎖(?:以上)?(?:時(?:可)?|可)|消耗(\\d+)連鎖時|(?:剩餘)?HP(?:在)?(\\d+)%以下時|(?:剩餘)?HP(?:在)?(\\d+)%(?:以上)?時|(?:自身)?處於(?:中毒|屬性弱化)狀態時|(?:自身)?(?:處於)?詛咒(?:或異常)?狀態時|若為隊長時|問題類型擁有(\\d)種顏色以上時|連續答對(\\d+)題可)";
+const COND = "(?:(\\d+)連鎖(?:以上)?(?:時(?:可)?|可)|消耗(\\d+)連鎖時|(?:剩餘)?HP(?:在)?(\\d+)%以下時|(?:剩餘)?HP(?:在)?(\\d+)%(?:以上)?時|(?:自身)?處於(?:中毒|屬性弱化)狀態時|(?:自身)?(?:處於)?詛咒(?:[或、]異常)?狀態時|若為隊長時|問題類型擁有(\\d)種顏色以上時|連續答對(\\d+)題可)";
 function condOf(s) {
   let m;
   if ((m = s.match(/(\d+)連鎖(?:以上)?[時可]/)) && !/消耗/.test(s)) return { chainAtLeast: n(m[1]) };
@@ -51,7 +51,7 @@ const NOOP = [
   /消耗\d+連鎖可(?=找出答案)/g, // shortcut: 找出答案本身不模擬，所以也不扣連鎖；要模擬再改
   /將(上面\d格|下面\d格|\d格|所有)?問題類型重新洗牌(\d+回合)?/g, /找出答案/g, /刪除\d個答案選項/g,
   /使敵方集中攻擊自己\d+回合/g, /（※(?:不適用依隊友技能發動的連鎖效果|隊友技能造成的連鎖效果則不列為對象)）/g, /使敵方的異常狀態攻擊失效\d+回合/g, /並?回復(全體隊友的?)?異常狀態/g,
-  /延長EXCELLENT回答時間[^，。；]*/g, /[^，。；]*回答時間[^，。；]*停止[^，。；]*/g, /(?:並|且)?有(?:極低|\d+%)機率發動爆擊/g,
+  /延長EXCELLENT回答時間[^，。；]*/g, /[^，。；]*回答時間[^，。；]*停止[^，。；]*/g, /(?:並|且)?有(?:極低|低|中等|高|\d+%)機率發動爆擊/g, /（效果在使用特殊技能前不會重複）/g, /（提升基礎能力數值的效果不受(?:敵方技能)?「?詛咒」?影響，亦不重複）/g, // 不重複＝同一技能再發動才重新計（引擎每次發動本來就覆蓋）；基礎能力值不受詛咒影響＝引擎 statUp 本來就不被詛咒扣
   /（上限設置數：\d+）/g, /（對部分敵方無效）/g, /（遭到無效化的潛在結晶不視為裝備中）/g, /（部分潛在結晶無法解放）/g,
   /（技能充填效果可(?:以)?重複）/g, /\s*\[必為單色\]/g, /（上限：\d+階段）/g, /（(?:技能)?發動中無法行動）/g, /（沒有右方相鄰隊友時則無效）/g, /\[[^\]]*\?\]/g, /\[目前血量\]/g,
 ];
@@ -91,6 +91,22 @@ function markConds(ctx, asVerbs = false) {
   // 「，50%以下時又再提升」（接在前一個 HP 分段後面、省略「剩餘HP在」）與「HP在75%以下時提升…」也算
   if (asVerbs) ctx.rest = ctx.rest.replace(/(?:若?(?:剩餘)?HP在?|(?<=，))(\d+)%以下(?:時|(?=又再))(?:則)?，?(?:可)?(?![又再可]*連續)(?=[^（，。；]*?(?:提升|回復|給予|加重|恢復))/g, (...m) => {
     ctx.condEnd.set(m[m.length - 2] + m[0].length, { hpBelow: n(m[1]) });
+    return " ".repeat(m[0].length);
+  });
+  // 「連續答對5題且剩餘HP在90%以上時，可…」（連續答對≈連鎖，同 condOf）、「10連鎖以上時，提升…」
+  if (asVerbs) {
+    ctx.rest = ctx.rest.replace(/連續答對(\d+)題且(?:剩餘)?HP在?(\d+)%以上時，?(?:可)?(?=[^（，。；]*?(?:提升|回復|給予|加重|恢復))/g, (...m) => {
+      ctx.condEnd.set(m[m.length - 2] + m[0].length, { chainAtLeast: n(m[1]), hpAbove: n(m[2]) });
+      return " ".repeat(m[0].length);
+    });
+    ctx.rest = ctx.rest.replace(/(?<!消耗)(\d+)連鎖以上時，?(?:可)?(?=[^（，。；]*?(?:提升|回復|給予|加重|恢復))/g, (...m) => {
+      ctx.condEnd.set(m[m.length - 2] + m[0].length, { chainAtLeast: n(m[1]) });
+      return " ".repeat(m[0].length);
+    });
+  }
+  // 「隊伍中只有自己是火屬性時，（可）提升／回復…」
+  if (asVerbs) ctx.rest = ctx.rest.replace(/隊伍中只有自己是([火水雷光闇])屬性時，?(?:可)?(?=[^（，。；]*?(?:提升|回復|給予|加重|恢復))/g, (...m) => {
+    ctx.condEnd.set(m[m.length - 2] + m[0].length, { onlySelfAttr: m[1] });
     return " ".repeat(m[0].length);
   });
   // 「HP80%以上時可提升傷害」「剩餘HP在75%上時」（維基少了「剩餘」「以」）
@@ -333,9 +349,10 @@ export function parseSS(info, { type = "" } = {}) {
     fx.push({ type: "attrSwap", who, turns: t, first: Number(m[3]), capAt: n(m[4]), cap: Number(m[5]), turnsPer }, ...names.map((x, i) => ({ ...KIND[x](vals[i], t), turnsPer })));
   });
   // 強化反轉：指定主／複屬性的我方精靈屬性對調 N 回合，並依發動次數提升基礎能力數值（首次 A 倍，第 K 次起上限 B 倍，線性）
-  take(c, /反轉隊伍中([＜「]主屬性：[^＞」]+[＞」])精靈的屬性(\d+)回合，並提升基礎能力數值（首次發動([\d.]+)倍，(\d+)次上限值([\d.]+)倍）(?:，再賦予持續回復的效果（效果值：(\d+)）)?/, (m) => {
+  take(c, /反轉隊伍中([＜「]主屬性：[^＞」]+[＞」])精靈的屬性(\d+)回合，並提升基礎能力數值（首次發動([\d.]+)倍，(\d+)次上限值([\d.]+)倍）(?:，再賦予持續回復的效果（效果值：(\d+)）|，再賦予攻擊力上升的效果（效果值：(\d+)）)?/, (m) => {
     fx.push({ type: "attrSwap", who: parseWho(m[1]), turns: n(m[2]), first: Number(m[3]), capAt: n(m[4]), cap: Number(m[5]) });
     if (m[6]) fx.push({ type: "regen", pct: n(m[6]), turns: n(m[2]) }); // shortcut: 持續回復的回合數寫成與反轉相同（原文沒寫）
+    if (m[7]) fx.push({ type: "atkBuff", who: parseWho(m[1]), value: n(m[7]), turns: n(m[2]) }); // shortcut: 對象＝被反轉的精靈、回合數同反轉（原文沒寫），要精準等實戰資料
   });
   take(c, /，?隊伍中(?:精靈)?持有的屬性越多則再加重傷害（上限值：5屬性(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByAttrs = n(m[1]); });
   take(c, /，?(?:單|隊伍中「純屬性：)(.)(?:屬性|」)的精靈越多則再加重傷害（上限值：(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByPure = { attr: m[1], max: n(m[2]) }; });
@@ -415,8 +432,9 @@ export function parseSS(info, { type = "" } = {}) {
     (b.byCounter ||= []).push({ counter: ASC[m[1].replace(/[值量]$/, (x) => (m[1].includes("傷害") ? "量" : x))] || ASC[m[1]], cap: n(m[2]) * (m[3] === "次" ? 1 : 1e4), max: n(m[4]) - b.value });
   });
   // 連鎖強擊：指定的隊友答題攻擊給予傷害時，賦予增加連鎖數 N 回合；1 回合內累計增加 K 以上則持續回合 +1
-  take(c, R("(?:全體隊友中)?(單.屬性|(?:AT)屬性|[「＜][^」＞]+[」＞]|擁有複屬性)的(?:精靈|隊友)於任務中解答給予傷害時，賦予增加連鎖數的效果(\\d+)回合（效果值：(\\d+)）(?:，此技能效果在1回合內達成增加連鎖數(\\d+)以上時，持續回合數增加(\\d+))?"), (m) => {
-    const w = m[1], a = attrList(w.replace(/^單/, ""));
+  // shortcut: 「單一隊友中」（只有一位隊友吃到）不限定人數，符合條件的都算；要精準再讓玩家選／取第一位
+  take(c, R("(?:全體隊友中|單一隊友中)?(單.屬性|(?:AT)屬性|[「＜][^」＞]+[」＞]|擁有複屬性)的(?:精靈|隊友)於任務中解答給予傷害時，賦予增加連鎖數的效果(\\d+)回合（效果值：(\\d+)）(?:，此技能效果在1回合內達成增加連鎖數(\\d+)以上時，持續回合數增加(\\d+))?"), (m) => {
+    const w = m[1], a = attrList(w.replace(/^單/, "").replace(/屬性$/, ""));
     const who = /^單/.test(w) ? { pure: w[1] } : /^擁有複屬性/.test(w) ? { hasSub: true } : /^[「＜]/.test(w) ? parseWho(w) : a.length === 1 ? { main: a[0], sub: "any" } : { or: a.map((x) => ({ main: x, sub: "any" })) };
     if (!who) return false;
     fx.push({ type: "chainOnHit", who, turns: n(m[2]), value: n(m[3]), ...(m[4] ? { extendAt: n(m[4]), extendBy: n(m[5]) } : {}) });
@@ -549,15 +567,25 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /提升全體隊友(\d+)(攻擊力和HP|HP|攻擊力)（上限值：(\d+)）/, (m) => { fx.push({ type: "statUp", value: n(m[1]), cap: n(m[3]), only: m[2] === "HP" ? "hp" : m[2] === "攻擊力" ? "atk" : undefined }); });
   take(c, /(?:賦予全體隊友|賦予)?減輕全屬性傷害的效果(\d+)回合（效果值：(\d+)）/, (m) => { fx.push({ type: "teamReduce", value: n(m[2]), turns: n(m[1]) }); });
   // 無屬性變化：模擬器沒有屬性相剋（我方受傷、答題都不看屬性克制），轉無屬性本身無數值影響，只套用附帶的減傷／攻擊強化
-  let neu = 0;
-  take(c, /將(?:全體|全屬性)隊友轉為無屬性(\d+)回合/, (m) => { neu = n(m[1]); c.note.push("轉為無屬性（模擬器沒有屬性相剋，無數值影響）"); });
+  let neu = 0, neuF = null;
+  take(c, /將(?:全體|全屬性|([火水雷光闇])屬性(?:全體)?)隊友轉為無屬性(\d+)回合/, (m) => { neu = n(m[2]); if (m[1]) neuF = { attr: m[1] }; c.note.push("轉為無屬性（模擬器沒有屬性相剋，無數值影響）"); });
+  const neu0 = fx.length;
   if (neu) {
     take(c, R("，?並賦予減輕(\\d+)%(AT)屬性傷害以及提升攻擊力的效果（效果值：(\\d+)）"), (m) => { fx.push({ type: "teamReduce", value: n(m[1]), turns: neu, attrs: attrList(m[2]) }, { type: "atkBuff", value: n(m[3]), turns: neu }); });
-    take(c, /，?並賦予減輕全屬性傷害以及提升攻擊力的效果（效果值：(\d+)、(\d+)）/, (m) => { fx.push({ type: "teamReduce", value: n(m[1]), turns: neu }, { type: "atkBuff", value: n(m[2]), turns: neu }); });
+    take(c, /，?並賦予減輕全屬性傷害以及(?:提升攻擊力|提升傷害|傷害提升)的效果（效果值：(\d+)、(\d+)）/, (m) => { fx.push({ type: "teamReduce", value: n(m[1]), turns: neu }, { type: "atkBuff", value: n(m[2]), turns: neu }); });
     take(c, /，?並賦予減輕全屬性傷害的效果（效果值：(\d+)）/, (m) => { fx.push({ type: "teamReduce", value: n(m[1]), turns: neu }); });
     take(c, R("，?並減輕(\\d+)%(?:(AT)屬性)?傷害"), (m) => { fx.push({ type: "teamReduce", value: n(m[1]), turns: neu, ...(m[2] ? { attrs: attrList(m[2]) } : {}) }); });
-    take(c, /，?再給予提升攻擊力的效果（效果值：(\d+)）/, (m) => { fx.push({ type: "atkBuff", value: n(m[1]), turns: neu }); });
+    take(c, /，?[並再]給予提升攻擊力的效果（效果值：(\d+)）/, (m) => { fx.push({ type: "atkBuff", value: n(m[1]), turns: neu }); });
+    // 隊伍中 X 的精靈越多再提升攻擊力（和持續回合數）：攻擊力走 perCount，回合數走 turnsPer（同強化反轉；上限 N 階段）
+    take(c, /，?隊伍中(單屬性|[「＜][^」＞]+[」＞])的精靈越多再(?:賦予)?提升攻擊力(和持續回合數)?(?:的效果)?（效果值：(\d+)(?:、(\d+))?）（上限：(\d+)階段）/, (m) => {
+      let b = last(fx, "atkBuff"); const who = m[1] === "單屬性" ? { anyPure: true } : parseWho(m[1]); if (!who) return false;
+      if (!b) fx.push((b = { type: "atkBuff", value: 0, turns: neu })); // 只有「越多再提升攻擊力」沒有基本值
+      (b.perCount ||= []).push({ who, eff: n(m[3]), max: n(m[5]) });
+      if (m[2]) fx.slice(neu0).forEach((f) => { f.turnsPer = { who, value: n(m[4]), stages: n(m[5]) }; });
+    });
+    take(c, /，?隊伍中精靈持有的屬性越多再提升攻擊力（效果值：(\d+)）（上限：(\d+)階段）/, (m) => { const b = last(fx, "atkBuff"); if (!b) return false; (b.perCount ||= []).push({ attrs: true, eff: n(m[1]), max: n(m[2]) }); });
     take(c, /，?(\d+)連鎖(?:時)?(?:又)?再提升（效果值：(\d+)）/, (m) => { const b = last(fx, "atkBuff"); if (!b) return false; (b.extra ||= []).push({ cond: { chainAtLeast: n(m[1]) }, value: n(m[2]) }); });
+    if (neuF) fx.slice(neu0).forEach((f) => { if (f.type === "atkBuff" || f.type === "teamReduce") f.filter = neuF; }); // 「將X屬性隊友轉為無屬性」：減傷／強化只給被轉的隊友
   }
 
   // 解除反轉特殊效果：解除全體隊友的反轉屬性，再依「解除的精靈數」（3名以下／4名／5名）給不同強度的效果（engine unswap：還原屬性、數出反轉的人數、跑對應段的 fx）
@@ -740,6 +768,9 @@ export function parseSS(info, { type = "" } = {}) {
     const t = n(m[1]);
     fx.push({ type: "regen", pct: n(m[2]), turns: t }, { type: "teamReduce", value: n(m[3]), turns: t }, { type: "atkBuff", value: n(m[4]), turns: t }, { type: "selfSeal", turns: t });
   });
+  // 決鬥：敵方單體與自己互相鎖定到一方倒下為止；減傷只算自己（selfOnly），回合數以 99 代表「直到決鬥結束」
+  // shortcut: 對象集中（敵人只打自己、自己只打它）沒模擬，要精準再做鎖定目標；「無視技能反射」「回復自身全部HP」等由其他規則處理
+  take(c, /使敵方單體的行動（部分除外）之對象集中於自己(?:，?[再並]減輕(?:全屬性)?傷害(\d+)%)?[。，]?並使自己的行動（部分除外）之對象集中於對方（持續至自己或對方其中一方被打倒為止[）)]?/, (m) => { if (m[1]) fx.push({ type: "teamReduce", value: n(m[1]), turns: 99, selfOnly: true }); c.note.push("決鬥：雙方行動對象互相鎖定（未模擬）"); });
   take(c, /使敵方集中攻擊自己，並減輕(\d+)%傷害(\d+)回合/, (m) => { fx.push({ type: "teamReduce", value: n(m[1]), turns: n(m[2]), selfOnly: true }); c.note.push("挑釁：敵人集中攻擊自己（未模擬）"); });
   take(c, /(?:使用|消耗)隊友MAXHP的(\d+)%，?/, (m) => { fx.push({ type: "teamDamagePct", pct: n(m[1]) }); });
   take(c, /使鄰近精靈縮短發動特殊技能回合數(\d+)回合/, (m) => { fx.push({ type: "chargeNeighbors", value: n(m[1]) }); }); // 先於一般縮短規則，免得被當全隊
@@ -779,6 +810,18 @@ export function parseSS(info, { type = "" } = {}) {
   });
   // 物理反擊（技能反擊待機）
   take(c, /(?:全體隊友)?(?:技能、多段式|多段式|技能|自己行動)(?:物理)?反擊待機(\d+)回合(?:，且(?:物理)?反擊時加重傷害（效果值：(\d+)）|\s*\[(\d+)%\])?/, (m) => { fx.push({ type: "counter", turns: n(m[1]), eff: m[2] ? n(m[2]) : m[3] ? n(m[3]) - 100 : 0 }); });
+  // 物理反擊（充填）：待機 N 回合，每被敵人技能攻擊一次自己技能充填 +A，詛咒中再 +B（不反擊；引擎 counter.charge）
+  take(c, /(\d+)回合以內，每遭到敵人的技能攻擊便讓技能充填\+(\d+)，遭到詛咒時則再(?:加|\+)(\d+)/, (m) => { fx.push({ type: "counter", turns: n(m[1]), eff: 0, charge: n(m[2]), chargeCursed: n(m[3]) }); });
+  // 強化特定AS：N 回合內提升（X屬性／全屬性）全體隊友的 AS「名稱」效果值（連擊數：H、傷害：E／效果值：V），AS 類型沒有那個名稱就沒效果（引擎 asBoostOf 比對類型名）
+  take(c, R("(?:在(\\d+)回合之內，)?提升(全屬性|(?:AT)屬性)全體隊友的AS((?:(?!（※不具備指定的AS時，沒有效果）).)+?)（※不具備指定的AS時，沒有效果）"), (m) => {
+    const boosts = [];
+    for (const seg of m[3].split(/，(?:並|又再|再)(?:提升)?AS/)) {
+      const names = [...seg.matchAll(/「([^」]+)」/g)].map((x) => x[1]), hit = seg.match(/連擊數：(\d+)[、，]傷害：(\d+)/), vals = ((seg.match(/（(?:效果值|傷害)：([\d、]+)）/) || [])[1] || "").split("、").filter(Boolean).map(n);
+      if (!names.length || !(hit || vals.length)) return false;
+      names.forEach((k, i) => boosts.push(hit ? { skill: k, value: n(hit[2]), hits: n(hit[1]) } : { skill: k, value: vals.length === names.length ? vals[i] : vals[0] }));
+    }
+    fx.push({ type: "asBoostTeam", attrs: m[2] === "全屬性" ? null : attrList(m[2].replace(/屬性$/, "")), turns: n(m[1] || 1), boosts });
+  });
   // 多段式反擊：shortcut: 段數維基沒寫，當成一般反擊（單段）；要精確等有實測段數再加 hits
   take(c, /[；，]?(?:剩餘HP在\d+%以下時|處於詛咒或異常狀態時|自身處於[^，；]*?狀態時|中毒狀態時|回復反轉狀態時)(?:又再|再度)多段式(?:物理)?反擊待機(?:\s*\[(\d+)%\])?/, (m) => { const k = last(fx, "counter"); if (!k) return false; if (m[1] && !k.eff) k.eff = n(m[1]) - 100; c.note.push("低 HP／異常時多段式反擊（段數不明，未模擬）"); });
   take(c, /，?且陷入敵方技能造成的反轉屬性狀態時，於物理反擊時加重傷害（效果值：\d+[）)]/, () => { if (!last(fx, "counter")) return false; c.note.push("反轉屬性狀態時反擊加重（未模擬）"); });
@@ -791,17 +834,25 @@ export function parseSS(info, { type = "" } = {}) {
   // 純屬性強化
   take(c, /單(.)屬性的精靈越多，單.屬性精靈造成的傷害強化越多(\d+)回合（上限值：(\d+)）/, (m) => { fx.push({ type: "atkBuff", who: { pure: m[1] }, value: n(m[3]), scale: "pure", turns: n(m[2]) }); });
   take(c, /單(.)屬性的精靈越多，單(?:.)屬性精靈的(?:攻擊力和HP的能力數值|能力數值)就提升越多（上限值：(\d+)、(\d+)）/, (m) => { fx.push({ type: "statUp", who: { pure: m[1] }, atk: n(m[2]), hp: n(m[3]), scale: "pure" }); });
+  // 融合強化（指定屬性）：屬性數越多，該屬性隊友的傷害強化越多（上限 5 屬性），可附帶永續提升（依屬性數縮放）；要排在下面的純屬性「永續提升」前面
+  take(c, /隊伍中精靈持有的屬性越多，([火水雷光闇])屬性隊友造成的傷害強化越多(\d+)回合（(?:效果值|上限值)：(\d+)）(?:，?並永續提升攻擊力(和HP)?的能力數值（上限值：(\d+)(?:、(\d+))?）)?/, (m) => {
+    fx.push({ type: "atkBuff", value: n(m[3]), scale: "attrs", turns: n(m[2]), filter: { attr: m[1] } });
+    if (m[5]) fx.push({ type: "statUp", filter: { attr: m[1] }, atk: n(m[5]), hp: m[4] ? n(m[6] || m[5]) : 0, scale: "attrs" });
+  });
   take(c, /，?並?永續提升攻擊力和HP的能力數值（上限值：(\d+)、(\d+)）/, (m) => { const p = (last(fx, "atkBuff") || {}).who; fx.push({ type: "statUp", who: p || null, atk: n(m[1]), hp: n(m[2]), scale: "pure" }); });
-  take(c, /隊伍中[「＜]純屬性：(.)[」＞](?:的)?精靈越多，賦予[「＜]純屬性：.[」＞](?:的)?全體隊友(?:提升傷害的效果（上限值：(\d+)；持續回合數：(\d+)）和)?提升能力數值的效果（(?:攻擊力：(\d+)、HP：(\d+)|攻擊力：(\d+)，HP：(\d+)|攻擊力＆HP：(\d+))）(?:（上限值：(\d+)）)?/, (m) => {
+  take(c, /隊伍中[「＜]純屬性：(.)[」＞](?:的)?精靈?越多，賦予[「＜]純屬性：.[」＞](?:的)?全體隊友(?:提升傷害(?:的效果)?（上限值：(\d+)；持續回合數：(\d+)）和)?提升能力數值的效果（(?:攻擊力：(\d+)[、；]HP：(\d+)|攻擊力：(\d+)，HP：(\d+)|攻擊力＆HP：(\d+))）(?:（上限值：(\d+)）)?/, (m) => {
     if (m[2]) fx.push({ type: "atkBuff", who: { pure: m[1] }, value: n(m[2]), scale: "pure", turns: n(m[3]) });
     const atk = n(m[4] || m[6] || m[8]), hp = n(m[5] || m[7] || m[8]);
     fx.push({ type: "statUp", who: { pure: m[1] }, atk, hp, scale: "pure", ...(m[9] ? { cap: n(m[9]) } : {}) });
   });
+  // 純屬性強化的加成：隊長時再提升（絕對值加在後面）、剩餘HP低時再提高到新的總值（＝加上與基本值的差；shortcut: 不依純屬性人數縮放，人數少時略多）
+  take(c, /，?若為隊長時又再提升(?:能力數值)?（效果值：(\d+)、(\d+)）/, (m) => { const b = last(fx, "statUp"); if (!b || b.scale !== "pure") return false; (b.extra ||= []).push({ cond: { leader: true }, atk: n(m[1]), hp: n(m[2]) }); });
+  take(c, /，?剩餘HP在(\d+)%以下時再提高提升能力數值的效果（攻擊力：(\d+)[、；]HP：(\d+)）/, (m) => { const b = last(fx, "statUp"); if (!b || b.scale !== "pure") return false; (b.extra ||= []).push({ cond: { hpBelow: n(m[1]) }, atk: n(m[2]) - b.atk, hp: n(m[3]) - b.hp }); });
   // 統一強化
-  take(c, /隊伍中([「＜][^」＞]+[」＞])精靈越多，(?:提升|賦予)[「＜][^」＞]+[」＞]全體隊友提升能力數值的效果（(?:攻擊(?:力)?：(\d+)、HP：(\d+)|攻擊力＆HP：(\d+))[，）]?(?:（)?(?:上限值：(\d+))?）?/, (m) => {
+  take(c, /隊伍中([「＜][^」＞]+[」＞])精靈越多，(?:提升|賦予)[「＜][^」＞]+[」＞]全體隊友提升能力數值的效果（(?:攻擊(?:力)?：(\d+)、HP：(\d+)|攻擊力＆HP：(\d+))[，、）]?(?:（)?(?:上限值：(\d+))?）?/, (m) => {
     fx.push({ type: "statUp", who: parseWho(m[1]), atk: n(m[2] || m[4]), hp: n(m[3] || m[4]), scale: "unify", ...(m[5] ? { cap: n(m[5]) } : {}) });
   });
-  take(c, /提升隊伍中([「＜][^」＞]+[」＞])全體隊友(\d+)攻擊和HP，同屬性的精靈越多，提升的數值越大（效果值：(\d+)）（上限值：(\d+)）/, (m) => { fx.push({ type: "statUp", who: parseWho(m[1]), per: n(m[3]), cap: n(m[4]), scale: "perCount" }); });
+  take(c, /提升隊伍中([「＜][^」＞]+[」＞])全體隊友(\d+)(攻擊力?和HP|HP|攻擊力?)，同屬性的精靈越多，提升的數值越大（效果值：(\d+)）（上限值：(\d+)）/, (m) => { fx.push({ type: "statUp", who: parseWho(m[1]), per: n(m[4]), cap: n(m[5]), scale: "perCount", ...(m[3] === "HP" ? { only: "hp" } : /^攻擊/.test(m[3]) && !/HP/.test(m[3]) ? { only: "atk" } : {}) }); });
   // EX-AS（傳奇型態）的精靈數：每多一隻加一次效果值。EX-AS 數越多越大＝基礎值＋效果值×精靈數（上限值為總量；1000×4＋500＝4500，符合）
   take(c, /提升(?:(.)屬性)?全體隊友(\d+)攻擊力和HP，EX-AS的精靈越多，提升的數值越大（效果值：(\d+)）（上限值：(\d+)）/, (m) => { fx.push({ type: "statUp", ...(m[1] ? { filter: { attr: m[1] } } : {}), base: n(m[2]), per: n(m[3]), cap: n(m[4]), scale: "perCount", perWho: { legend: true } }); });
   take(c, /賦予全體隊友提升能力數值的效果（攻擊力＆HP：(\d+)(?:，|）（)上限值：(\d+)）/, (m) => { fx.push({ type: "statUp", value: n(m[1]), cap: n(m[2]) }); });
@@ -835,6 +886,8 @@ export function parseSS(info, { type = "" } = {}) {
     const both = m[2] === "攻擊力和HP";
     fx.push({ type: "statUp", filter: { attr: m[1] }, atk: m[2] === "HP" ? 0 : n(m[3]), hp: m[2] === "攻擊力" ? 0 : both ? n(m[4] || m[3]) : n(m[3]), scale: "attrs" });
   });
+  // 接在上面（指定屬性）後的「EX-AS的精靈越多又再提升」：與前面通用規則相同，但那條排在這個 statUp 之前，所以這裡再比一次
+  take(c, /，?EX-AS的精靈越多又再提升（效果值：(\d+)）（上限：(\d+)階段）/, (m) => { const b = last(fx, "statUp"); if (!b?.filter) return false; fx.push({ type: "statUp", filter: b.filter, per: n(m[1]), scale: "perCount", perWho: { legend: true }, stages: n(m[2]), ...(b.hp === 0 ? { only: "atk" } : {}) }); });
   // 提升自己能力值
   take(c, /賦予自己攻擊力能力數值提升的效果（效果值：(\d+)，上限值：(\d+)）/, (m) => { fx.push({ type: "statUp", self: true, atk: n(m[1]), hp: 0, cap: n(m[2]) }); });
   take(c, /提升(?:自己|自身)(\d+)攻擊力和HP(，並回復全部HP)?（上限值：(\d+)）/, (m) => { fx.push({ type: "statUp", self: true, atk: n(m[1]), hp: n(m[1]), cap: n(m[3]) }); if (m[2]) fx.push({ type: "heal", pct: 100, self: true }); });
@@ -915,6 +968,14 @@ export function parseSS(info, { type = "" } = {}) {
     (d.extra ||= []).push({ cond: condOf(m[0]), value: n(m[m.length - 3]) });
   });
 
+  // 句中的連接詞殘留：「並僅賦予自己技能充填」（僅＝只有自己，fx 已是 chargeSelf）、「蓄力N回合之後」（chargeUp 已吃掉「蓄力N回合」）
+  if (/自我犧牲/.test(type)) take(c, /僅(?=[\s，並]*(?:，|$))/, () => {});
+  if (/蓄力\d+回合之後/.test(text)) take(c, /之後(?=[\s，]*$)/, () => {});
+  take(c, /，?並完全回復全體隊友的HP/, () => { fx.push({ type: "heal", pct: 100 }); }); // 其他規則先吃掉各自的「並完全回復…」，剩下的才是單純的全回復（放最後）
+  // 同理：句首的「增加連鎖數N次」與「回復自己（全部）HP」（決鬥、AS倍率強化變換問題類型…）放最後，免得搶走前面較長的規則
+  take(c, /增加連鎖數(\d+)次/, (m) => { fx.push({ type: "chainAdd", value: n(m[1]) }); });
+  take(c, /回復自[身己]全部HP/, () => { fx.push({ type: "heal", pct: 100, self: true }); });
+  take(c, /回復自己的HP（效果值：(\d+)）/, (m) => { fx.push({ type: "heal", pct: n(m[1]), self: true }); });
   for (const f of fx) if (f.pendingCap) { delete f.pendingCap; c.rest += " 能力提升的上限值"; } // 沒接到句尾上限值的 statUp：留在 rest
   for (const re of NOOP) c.rest = c.rest.replace(re, " ");
   return finish(c);
@@ -1024,6 +1085,11 @@ export function parseAS(info) {
       for (const t of ts) { extra.push({ cond: { chainAtLeast: t[0] }, eff: t[i - 1] - prev }); prev = t[i - 1]; }
       push({ type: "asTeamBuff", value: n(m[i]), filter: { attrs: attrList(m[1]) }, ...(who ? { who } : {}), extra });
     }
+  });
+  // 減輕全屬性傷害＋回復，隊伍中單屬性（純屬性）精靈越多再提升（效果值：減傷、回復各加 N，上限 5 階段）；要排在一般回復／減傷規則前面
+  take(c, /減輕全屬性傷害（效果值：(\d+)），並回復全體隊友的HP（效果值：(\d+)），隊伍中單屬性的精靈越多則又再提升（效果值：(\d+)、(\d+)）（上限：(\d+)階段）/, (m) => {
+    push({ type: "asPartyReduce", value: n(m[1]), stages: 1, cap: n(m[1]), perCount: [{ who: { anyPure: true }, eff: n(m[3]), max: n(m[5]) }] });
+    push({ type: "asHeal", pct: n(m[2]), perCount: [{ who: { anyPure: true }, eff: n(m[4]), max: n(m[5]) }] });
   });
   markConds(c, true);
 
@@ -1161,7 +1227,7 @@ export function parseAS(info) {
   // 「提升給予敵方單體的傷害（效果值：100），並依照天使與妖精夥伴數又再提升（效果值：100）」：接在前一個攻擊上
 
   // --- 屬性特效／種族特效變體（s1）---
-  const RACE_ = "(?:戰士|術士|神族|妖精|天使|龍族|魔族|亞人|物質|魔法生物|魔物|獸族)", RL = RACE_ + "(?:[、或及]" + RACE_ + ")*", racesOf = (s) => s.split(/[、或及]/);
+  const RACE_ = "(?:戰士|術士|神族|妖精|天使|龍族|魔族|亞人|物質|魔法生物|魔物|獸族)", RL = RACE_ + "(?:[、或及與]" + RACE_ + ")*", racesOf = (s) => s.split(/[、或及與]/);
   const addRS = (d, sp) => { d.raceSpecial = d.raceSpecial ? [].concat(d.raceSpecial, sp) : sp; }; // 多段種族加成（含「以外」）疊加
   // 舊式寫法：「對雷屬性敵方單體發動特效5連擊[共400%]」「給予水屬性敵方單體巨大傷害的3連續攻擊[共250%]」（shortcut: [共N%] 照既有規則當每擊 N-100，維基沒寫是每擊還是合計）
   take(c, R("(?:對|給予)(AT)屬性敵方(單體|全體)([^，。；\\[（]*?)\\[共(\\d+)%\\??\\]"), (m) => {
@@ -1302,7 +1368,7 @@ export function parseAS(info) {
   });
   take(c, R("(?:提升)?給予(AT)屬性(?:(以外)的?敵方(單體|全體)?|敵方(單體|全體))的?特效傷害（效果值：(\\d+)）"), (m) => { push({ type: "asDamage", target: T(m[3] || m[4]), eff: n(m[5]), onlyAttr: { attrs: attrList(m[1]), except: !!m[2] } }); }); // 沒寫單體／全體又沒「以外」的「X屬性敵方的特效傷害」是加在攻擊上的 special（下一條）
   // 「5連鎖時可給予雷屬性敵方單體大量傷害（效果值：700）」＝同上的屬性特效（只打該屬性）
-  take(c, R("給予(AT)屬性敵方(單體|全體)(?:特?大量|超大量)傷害（效果值：(\\d+)）"), (m) => { push({ type: "asDamage", target: T(m[2]), eff: n(m[3]), onlyAttr: { attrs: attrList(m[1]) } }); });
+  take(c, R("給予(AT)屬性敵方(單體|全體)(?:特?大量|超大量)?傷害（效果值：(\\d+)）"), (m) => { push({ type: "asDamage", target: T(m[2]), eff: n(m[3]), onlyAttr: { attrs: attrList(m[1]) } }); });
   take(c, R("給予(AT)屬性敵方(單體|全體)[^，。；\\[]*?\\[(\\d+)%\\??\\]"), (m) => { push({ type: "asDamage", target: T(m[2]), eff: n(m[3]) - 100, onlyAttr: { attrs: attrList(m[1]) } }); });
   take(c, R("(?:並)?(?:提升)?給予(AT)屬性敵[人方]?的?特效傷害（效果值：(\\d+)）"), (m) => {
     const d = last(fx, "asDamage");
@@ -1341,6 +1407,10 @@ export function parseAS(info) {
   take(c, /複屬性為(.)屬性(以外)?時又再提升（效果值：(\d+)）/, (m) => { const b = last(fx, "asTeamBuff"); if (!b) return false; b.subBonus = { attr: m[1], except: !!m[2], value: n(m[3]) }; });
   // 回復的範圍寫法「回復雷屬性隊友的HP，剩餘HP在20%以下時回復更多[11%,36%]」：[基本, 條件成立時的總回復量]；顏色寫法 [1色,2色,3色]；增量＝總量差
   take(c, R("(?:少許)?回復(?:(AT)屬性)?(?:全體)?隊友[^，。；\\[（]{0,6}HP(?=，\\s*[^，。；\\[（]*?回復更多\\[(\\d+)%\\??,)"), (m) => { push({ type: "asHeal", pct: n(m[2]), ...(m[1] ? { filter: { attrs: attrList(m[1]) } } : {}) }); });
+  take(c, R("問題類型擁有2種或3種顏色時，?可回復(AT)屬性全體隊友的HP（效果值：(\\d+)、(\\d+)）"), (m) => { push({ type: "asHeal", pct: { byColors: [[1, 0], [2, n(m[2])], [3, n(m[3])]] }, ...fAt(m[1]) }); }); // 1 色不回復
+  take(c, /，?隊伍中持有的屬性數越多，則回復更多（效果值：(\d+)）（上限：(\d+)階段）/, (m) => { const h = last(fx, "asHeal"); if (!h) return false; (h.perCount ||= []).push({ attrs: true, eff: n(m[1]), max: n(m[2]) }); });
+  take(c, /，?若處於詛咒狀態再減輕全屬性傷害(\d+)%/, (m) => { push({ type: "asPartyReduce", value: n(m[1]), stages: 1, cap: n(m[1]), cond: { cursed: true } }); }); // 與前面回復同句的額外減傷（詛咒時）
+  take(c, /回復全體隊友的HP，若為(妖精|[^，。；\[（]{1,6}?)時回復更多，並減輕(\d+)%全屬性傷害\s*\[(\d+)%,\s*(\d+)%\]/, (m) => { push({ type: "asHeal", pct: n(m[3]), raceBonus: { races: m[1].split(/或|、/), eff: n(m[4]) - n(m[3]) } }); push({ type: "asPartyReduce", value: n(m[2]), stages: 1, cap: n(m[2]) }); });
   take(c, /(?:(問題類型的顏色增加時)|(若為隊長時)|若為([^，。；\[（]+?)時)?回復更多\[(\d+)%\??(?:,(\d+)%\??)?(?:,(\d+)%\??)?\]/, (m) => {
     const h = last(fx, "asHeal"); if (!h || typeof h.pct !== "number") return false;
     const v = [m[4], m[5], m[6]].filter(Boolean).map(n), ex = [];
@@ -1429,7 +1499,7 @@ export function parseAS(info) {
     push({ type: "asDamage", target: T(m[2] || m[4] || m[6]), eff: t.v, ...(m[3] || m[5] ? { hits: n(m[3] || m[5]) } : {}), ...(t.extra.length ? { extra: t.extra } : {}) });
   });
   // 種族加成（被回復的隊友是該種族才吃）
-  const RACE = "(?:戰士|術士|神族|妖精|天使|龍族|魔族|亞人|物質|魔物|獸族)";
+  const RACE = "(?:戰士|術士|鬥士|神族|妖精|天使|龍族|魔族|亞人|物質|魔法生物|魔物|獸族)";
   take(c, new RegExp("，?(?:若(?:種族)?為|種族為)(" + RACE + "(?:[或、]" + RACE + ")*)時?，?可?回復更多（效果值：(\\d+)）"), (m) => { const h = last(fx, "asHeal"); if (!h) return false; h.raceBonus = { races: m[1].split(/[或、]/), eff: n(m[2]) }; });
   take(c, new RegExp("再?回復(" + RACE + ")的HP（效果值：(\\d+)）"), (m) => { push({ type: "asHeal", pct: n(m[2]), filter: { race: m[1] } }); });
   // 依傳奇型態（EX-AS）的精靈數
@@ -1518,7 +1588,11 @@ export function parseAS(info) {
   const lastAS = () => last(fx, ["asDamage", "asHeal", "asTeamBuff"]);
   const addExtra = (cond, eff, types = ["asDamage", "asHeal", "asTeamBuff"]) => { const d = last(fx, types); if (!d) return false; (d.extra ||= []).push({ cond, eff }); };
   take(c, /[；，]?擁有複屬性的精靈又再提升(?:攻擊力)?（效果值：(\d+)）/, (m) => { const b = last(fx, "asTeamBuff"); if (!b) return false; b.subBonus = { any: true, value: n(m[1]) }; });
-  take(c, R("[；，]?複屬性為(AT)屬性(以外)?時又再提升（效果值：(\\d+)）"), (m) => { const b = last(fx, "asTeamBuff"); if (!b) return false; b.subBonus = { attrs: attrList(m[1]), except: !!m[2], value: n(m[3]) }; });
+  take(c, R("[；，]?若?複屬性為(AT)屬性(以外)?[時則](?:又)?再提升(?:攻擊力)?（效果值：(\\d+)）"), (m) => { const b = last(fx, "asTeamBuff"); if (!b) return false; b.subBonus = { attrs: attrList(m[1]), except: !!m[2], value: n(m[3]) }; });
+  // 舊式 [+A%, +B%]：基本 A、複屬性為 Y 時總共 B（可帶「N連鎖時可」）
+  take(c, R("(?:(\\d+)連鎖時可?)?提升(AT)屬性隊友的攻擊力，複屬性為(AT)屬性時又再提升\\s*\\[\\+(\\d+)%\\s*,\\s*\\+(\\d+)%\\]"), (m) => { push({ type: "asTeamBuff", value: n(m[4]), ...fAt(m[2]), ...chainC(m[1]), subBonus: { attrs: attrList(m[3]), value: n(m[5]) - n(m[4]) } }); });
+  // 依隊伍持有的屬性數分段（3 種以上、5 種為總值）
+  take(c, R("依照隊伍中持有的屬性數，提升(AT)屬性全體隊友的攻擊力（效果值：(\\d+)，3種以上：(\\d+)，5種：(\\d+)）"), (m) => { push({ type: "asTeamBuff", value: n(m[2]), ...fAt(m[1]), extra: [{ cond: { attrsAtLeast: 3 }, eff: n(m[3]) - n(m[2]) }, { cond: { attrsAtLeast: 5 }, eff: n(m[4]) - n(m[3]) }] }); });
   take(c, R("[；，]?複屬性為(AT)屬性(以外)?時回復更多（效果值：(\\d+)）"), (m) => { const h = last(fx, "asHeal"); if (!h) return false; h.subBonus = { attrs: attrList(m[1]), except: !!m[2], value: n(m[3]) }; });
   // 「單屬性越多，（雷屬性隊友）提升越多攻擊力」＝攻擊力加成：接到前面的傷害／攻擊提升；前面沒有就自成一個 0 基礎的攻擊提升（對象：指定屬性，否則沿用前面回復的對象）
   take(c, R("，?隊伍中(單屬性|純屬性)的精靈越多，(?:(AT)屬性隊友)?提升越多攻擊力（效果值：(\\d+)）"), (m) => {
@@ -1659,12 +1733,42 @@ export function parseAS(info) {
   });
 
   s3Late();
+  // 依任務中回答過的顏色總數量加重傷害（上限值：N 種顏色時 M；線性，引擎 byCounter／colorsTotal），可接「顏色數量 A 以上時賦予全體隊友減傷、B 以上時額外賦予自身全體化」
+  take(c, /依照回答的問題類型的顏色總數量提升給予敵方(?:單體)?的傷害（上限值：(\d+)種顏色(\d+)）(?:，顏色數量(\d+)以上時，?賦予全體隊友減輕全屬性傷害的效果（效果值：(\d+)），顏色數量(\d+)以上時，?額外賦予自身全體化)?/, (m) => {
+    push({ type: "asDamage", target: "single", eff: 0, byCounter: [{ counter: "colorsTotal", cap: n(m[1]), max: n(m[2]) }], ...(m[5] ? { allAt: { colorsTotalAtLeast: n(m[5]) } } : {}) });
+    if (m[3]) push({ type: "asPartyReduce", value: n(m[4]), stages: 1, cap: n(m[4]), cond: { colorsTotalAtLeast: n(m[3]) } });
+  });
+  // 「X的精靈越多，則又再提升／加重（效果值：N）（上限：5階段）」接在前一個攻擊後：種族（可再加連擊數）、EX-AS、主屬性種類數
+  take(c, new RegExp("，?(?:種族為)?((?:" + RACE + ")(?:[、或與](?:" + RACE + "))*)(?:種族)?的精靈越多，?則?(?:又)?再(?:加重|提升)(?:連擊)?(?:傷害)?（效果值：(\\d+)）(?:（上限：(\\d+)階段）)?"), (m) => {
+    const d = last(fx, "asDamage"); if (!d) return false;
+    (d.perCount ||= []).push({ races: m[1].split(/[、或與]/), eff: n(m[2]), ...(m[3] && n(m[3]) !== 5 ? { max: n(m[3]) } : {}) });
+  });
+  take(c, new RegExp("，?種族為((?:" + RACE + ")(?:[、或與](?:" + RACE + "))*)的精靈越多，效果值又再提升（效果值：(\\d+)、(\\d+)）(?:（上限：(\\d+)階段）)?"), (m) => { // 連擊數＋傷害各加一次
+    const d = last(fx, "asDamage"); if (!d?.hits) return false;
+    (d.perCount ||= []).push({ races: m[1].split(/[、或與]/), hits: n(m[2]), eff: n(m[3]), ...(m[4] && n(m[4]) !== 5 ? { max: n(m[4]) } : {}) });
+  });
+  take(c, /，?EX-AS的精靈越多又再加重（效果值：(\d+)）（上限：(\d+)階段）/, (m) => { const d = last(fx, "asDamage"); if (!d) return false; (d.perCount ||= []).push({ who: { legend: true }, eff: n(m[1]), ...(n(m[2]) !== 5 ? { max: n(m[2]) } : {}) }); });
+  take(c, /，?隊伍中主屬性數量越多則又再提升傷害（效果值：(\d+)）（上限：(\d+)階段）/, (m) => { const d = last(fx, "asDamage"); if (!d) return false; (d.perCount ||= []).push({ mainKinds: true, eff: n(m[1]), ...(n(m[2]) !== 5 ? { max: n(m[2]) } : {}) }); });
+  take(c, /，?純屬性的精靈又再提升（效果值：(\d+)）/, (m) => { const b = last(fx, "asTeamBuff"); if (!b || b.subBonus) return false; b.subBonus = { noSub: true, value: n(m[1]) }; });
+  // shortcut: 「若為隊長時再加重傷害並改為連續攻擊N次」前面已把「連續攻擊N次（效果值）」當成另一段攻擊，這裡只補隊長條件（基本那段沒被取代，略多算）
+  take(c, /，?若為隊長時再加重傷害並改為(?=[\s，；]*$)/, () => { const d = last(fx, "asDamage"); if (!d || d.cond || !d.hits) return false; d.cond = { leader: true }; });
+  // 累計承受傷害次數門檻：減傷加上條件；N 次以上賦予「自己」起死回生（引擎 asGuts：用掉就沒了）
+  take(c, /，?累計承受傷害次數為(\d+)次以上時(?=減輕|[\s，]*$)/, (m) => { const r = last(fx, "asPartyReduce"); if (!r || r.cond) return false; r.cond = { hitsTakenAtLeast: n(m[1]) }; });
+  take(c, /[，。]?(\d+)次以上則(?:再|進一步)?(?:賦予|僅)?自己起死回生(?:的)?(?:效果)?（效果值：(\d+)）/, (m) => { push({ type: "asGuts", pct: n(m[2]), cond: { hitsTakenAtLeast: n(m[1]) } }); });
+  // shortcut: 模擬器沒有複屬性封印狀態（同前面各處），封印時改成特效 N 連擊不模擬
+  take(c, /[，。]?若處於複屬性封印狀態則轉為特效(\d+)連擊/, (m) => { c.note.push(`複屬性封印時轉為特效 ${m[1]} 連擊（模擬器沒有複屬性封印）`); });
   // 有條件的加成（最後）
   take(c, R("若?" + COND + "[^（，。；]*?(?:再|又再)?(?:加重傷害|提升(?:連擊)?傷害|提升|回復更多)（效果值：(\\d+)）"), (m) => {
     const d = last(fx, ["asDamage", "asHeal", "asTeamBuff"]); if (!d) return false;
     (d.extra ||= []).push({ cond: condOf(m[0]), eff: n(m[m.length - 3]) });
   });
   for (const re of NOOP) c.rest = c.rest.replace(re, " ");
+  // 「連續答對N題且剩餘HP在X%以上時，可…」：前面的規則只吃了「且HP…」，剩下句首的「連續答對N題」補到最後一個攻擊上（連續答對≈連鎖，同 condOf）
+  take(c, /連續答對(\d+)題且?(?=[\s，]*$)/, (m) => { const d = last(fx, "asDamage"), h = text.match(/連續答對\d+題且(?:剩餘)?HP在?(\d+)%以上/); if (!d || !h || d.cond?.chainAtLeast != null) return false; d.cond = { ...d.cond, chainAtLeast: n(m[1]), hpAbove: n(h[1]) }; });
+  // 句首的「剩餘HP在N%以上時」「HP100%時」被前面的規則留在 rest（攻擊本體已解析、沒帶條件）：補到最後一個攻擊上
+  take(c, /(?:剩餘)?HP(?:在)?(\d+)%(?:以上)?時(?=[\s，；]*$)/, (m) => { const d = last(fx, "asDamage"); if (!d || d.cond || !new RegExp("HP(?:在)?" + m[1] + "%(?:以上)?時，?(?:可)?提升給予敵方").test(text)) return false; d.cond = { hpAbove: n(m[1]) }; });
+  // 「30連鎖且問題類型擁有3種顏色時傷害又再提升」：前面只吃了「且…顏色時」→ 補上連鎖條件到那一段 extra
+  take(c, /(?<![消耗])(\d+)連鎖且?(?=[\s，；並再且]*$)/, (m) => { const d = last(fx, "asDamage"), x = d?.extra?.find((e) => e.cond?.colorsAtLeast != null && e.cond.chainAtLeast == null); if (!x || !new RegExp(m[1] + "連鎖且問題類型擁有").test(text)) return false; x.cond = { ...x.cond, chainAtLeast: n(m[1]) }; });
   { const i = fx.findIndex((f) => f.type === "asChainAdd" && f.value?.byEnemyHp); if (i >= 0) fx.push(...fx.splice(i, 1)); } // 依敵方合計 HP 的增加連鎖數寫在攻擊之後：攻擊先吃現在的連鎖
   return finish(c);
 }

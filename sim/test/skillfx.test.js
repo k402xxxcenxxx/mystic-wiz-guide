@@ -836,8 +836,9 @@ test("AS：連鎖為20次以上再加重、複屬性封印・詛咒再加重連�
 });
 test("AS：依照累計承受傷害次數（上限值）線性提升、N次以上對象變全體；賦予增加連鎖數", () => {
   const r = parseAS("消耗全體隊友MAXHP的5％，依照累計承受傷害次數提升給予敵方單體的傷害（上限值：40次1700），50次以上則對象變為敵方全體，100次以上則再賦予自己起死回生效果（效果值：20）");
-  assert.equal(r.status, "partial"); // 起死回生未模擬
+  assert.equal(r.status, "full"); // k2：起死回生＝asGuts（自己、N 次以上）
   assert.deepEqual(r.fx[1], { type: "asDamage", target: "single", eff: 0, byCounter: [{ counter: "hitsTaken", cap: 40, max: 1700 }], allAt: { hitsTakenAtLeast: 50 } });
+  assert.deepEqual(r.fx[2], { type: "asGuts", pct: 20, cond: { hitsTakenAtLeast: 100 } });
   const run = (hits, enemies) => { const st = team([{ as1: { fx: [r.fx[1]] } }], enemies); st.counters = { hitsTaken: hits }; st.hitsTaken = hits; runTurn(st, { ss: [], answer: { color: "火" } }); return st; };
   assert.ok(dealt(run(40)) > dealt(run(20)) * 1.5);
   const two = [{ pos: "左", attr: "雷", hp: 1e9 }, { pos: "右", attr: "雷", hp: 1e9 }];
@@ -2549,4 +2550,156 @@ test("k1 解析＋引擎：特殊問題類型時加重傷害／減傷（演藝�
     if (boost) t.party[0].statUp.atk = 100; runTurn(t, ans); return t.enemies.filter((e) => e.hp < 1e12).length;
   };
   assert.equal(hit(false), 1); assert.equal(hit(true), 2);
+});
+
+// ---------- k2：長尾再一輪（SS／AS／EX-AS）----------
+import { whoMatch } from "../engine.js";
+test("k2 解析：單一隊友中的連鎖強擊（雷屬性寫法也要認出對象）", () => {
+  const r = parseSS("單一隊友中雷屬性的精靈於任務中解答給予傷害時，賦予增加連鎖數的效果1回合（效果值：3），此技能效果在1回合內達成增加連鎖數20以上時，持續回合數增加1");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0], { type: "chainOnHit", who: { main: "雷", sub: "any" }, turns: 1, value: 3, extendAt: 20, extendBy: 1 });
+  assert.equal(parseSS("單一隊友中單火屬性的精靈於任務中解答給予傷害時，賦予增加連鎖數的效果1回合（效果值：4），此技能效果在1回合內達成增加連鎖數20以上時，持續回合數增加1").status, "full");
+});
+test("k2 解析＋引擎：將X屬性隊友轉為無屬性（減傷／強化只給被轉的隊友）、單屬性／主複屬性越多再提升攻擊力與回合", () => {
+  let r = parseSS("將雷屬性隊友轉為無屬性1回合，並減輕25%傷害，再給予提升攻擊力的效果（效果值：200）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "teamReduce", value: 25, turns: 1, filter: { attr: "雷" } }, { type: "atkBuff", value: 200, turns: 1, filter: { attr: "雷" } }]);
+  r = parseSS("將雷屬性全體隊友轉為無屬性1回合，並給予提升攻擊力的效果（效果值：300）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "atkBuff", value: 300, turns: 1, filter: { attr: "雷" } }]);
+  r = parseSS("將全體隊友轉為無屬性1回合，並賦予減輕全屬性傷害以及提升攻擊力的效果（效果值：50、300），隊伍中「主屬性：雷、複屬性：火」的精靈越多再提升攻擊力和持續回合數（效果值：100、1）（上限：5階段）");
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx[1].perCount, [{ who: { main: "雷", sub: "火" }, eff: 100, max: 5 }]); assert.deepEqual(r.fx[1].turnsPer, { who: { main: "雷", sub: "火" }, value: 1, stages: 5 });
+  r = parseSS("將全體隊友轉為無屬性2回合，並賦予減輕全屬性傷害的效果（效果值：30），隊伍中「主屬性：火、複屬性：水」的精靈越多再賦予提升攻擊力的效果（效果值：40）（上限：5階段）");
+  assert.equal(r.status, "full"); assert.equal(r.fx[1].value, 0);
+  // 引擎：只有火屬性隊友吃到減傷；anyPure 認單屬性
+  const st = team([{ ss1: { name: "無", cd: 1, fx: parseSS("將火屬性隊友轉為無屬性2回合，並減輕25%傷害，再給予提升攻擊力的效果（效果值：200）").fx } }, { attr: ["水"] }]);
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.deepEqual(st.team.reduces[0].units.map((x) => x.name), ["卡1"]);
+  assert.equal(whoMatch({ attrs: ["火"] }, { anyPure: true }), true); assert.equal(whoMatch({ attrs: ["火", "水"] }, { anyPure: true }), false);
+});
+test("k2 解析：純屬性強化（隊長／低 HP 再提升、完全回復）、統一強化、融合強化（指定屬性＋EX-AS 越多）", () => {
+  let r = parseSS("單雷屬性的精靈越多，單雷屬性精靈造成的傷害強化越多4回合（上限值：100），並永續提升攻擊力和HP的能力數值（上限值：500、500），若為隊長時又再提升（效果值：500、500）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[1].extra, [{ cond: { leader: true }, atk: 500, hp: 500 }]);
+  r = parseSS("隊伍中「純屬性：火」精靈越多，賦予「純屬性：火」全體隊友提升傷害的效果（上限值：100；持續回合數：4）和提升能力數值的效果（攻擊力：3000、HP：3000）（上限值：5000），剩餘HP在20%以下時再提高提升能力數值的效果（攻擊力：5000、HP：5000），並回復全體隊友的HP（效果值：50）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.find((f) => f.type === "statUp").extra, [{ cond: { hpBelow: 20 }, atk: 2000, hp: 2000 }]);
+  r = parseSS("隊伍中「純屬性：火」精靈越多，賦予「純屬性：火」全體隊友提升傷害（上限值：500；持續回合數：3）和提升能力數值的效果（攻擊力：3000；HP：8000）（上限值：12000），剩餘HP在20%以下時再提高提升能力數值的效果（攻擊力：12000；HP：12000），並完全回復全體隊友的HP");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.find((f) => f.type === "heal"), { type: "heal", pct: 100 });
+  r = parseSS("提升隊伍中「主屬性：雷、複屬性：光」全體隊友1000攻擊力和HP，同屬性的精靈越多，提升的數值越大（效果值：1000）（上限值：5000）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "statUp", who: { main: "雷", sub: "光" }, per: 1000, cap: 5000, scale: "perCount" }]);
+  r = parseSS("隊伍中「主屬性：水、複屬性：火」精靈越多，賦予「主屬性：水、複屬性：火」全體隊友提升能力數值的效果（攻擊力＆HP：4500、上限值：4500）");
+  assert.equal(r.status, "full"); assert.equal(r.fx[0].cap, 4500);
+  r = parseSS("隊伍中精靈持有的屬性越多，水屬性隊友造成的傷害強化越多4回合（效果值：100），並永續提升攻擊力和HP的能力數值（上限值：2000、2000）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "atkBuff", value: 100, scale: "attrs", turns: 4, filter: { attr: "水" } }, { type: "statUp", filter: { attr: "水" }, atk: 2000, hp: 2000, scale: "attrs" }]);
+  r = parseSS("隊伍中精靈持有的屬性越多，提升水屬性全體隊友越多攻擊力和HP的能力數值（上限值：2000、2000），EX-AS的精靈越多又再提升（效果值：800）（上限：4階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[1], { type: "statUp", filter: { attr: "水" }, per: 800, scale: "perCount", perWho: { legend: true }, stages: 4 });
+});
+test("k2 解析：強化反轉‧邪的攻擊力上升、有中等機率爆擊／不重複／蓄力之後／僅", () => {
+  let r = parseSS("反轉隊伍中＜主屬性：火、複屬性：闇＞精靈的屬性8回合，並提升基礎能力數值（首次發動1.5倍，6次上限值2倍），再賦予攻擊力上升的效果（效果值：150）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[1], { type: "atkBuff", who: { main: "火", sub: "闇" }, value: 150, turns: 8 });
+  assert.equal(parseSS("每回合消耗一名隊友MAXHP的15%，提升一名隊友的攻擊力1回合（效果值：1200），並有中等機率發動爆擊").status, "full");
+  assert.equal(parseSS("將問題類型化為水、雷屬性，並賦予技能充填的效果（效果值：1）（效果在使用特殊技能前不會重複）").status, "full");
+  assert.equal(parseSS("蓄力5回合之後，使全體隊友縮短發動特殊技能回合數5回合").status, "full");
+  assert.equal(parseSS("無視技能反彈，消耗自己MAXHP的75%，給予敵方全體火屬性傷害（效果值：4650），並僅賦予自己技能充填的效果（效果值：3）", { type: "自我犧牲魔術(全體)" }).status, "full");
+});
+test("k2 解析＋引擎：決鬥（減傷只算自己）、物理反擊（充填）、強化特定AS", () => {
+  let r = parseSS("無視技能反射，使敵方單體的行動（部分除外）之對象集中於自己，再減輕傷害50%。並使自己的行動（部分除外）之對象集中於對方（持續至自己或對方其中一方被打倒為止）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "teamReduce", value: 50, turns: 99, selfOnly: true }]);
+  r = parseSS("回復自己的HP（效果值：50），使敵方單體的行動（部分除外）之對象集中於自己，並使自己的行動（部分除外）之對象集中於對方（持續至自己或對方其中一方被打倒為止）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "heal", pct: 50, self: true }]);
+  r = parseSS("增加連鎖數5次，並在蓄力2回合後無視技能反彈，使敵方單體的行動（部分除外）之對象集中於自己，再減輕全屬性傷害50％。並使自己的行動（部分除外）之對象集中於對方（持續至自己或對方其中一方被打倒為止）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.find((f) => f.type === "chainAdd"), { type: "chainAdd", value: 5 });
+  // 物理反擊（充填）：每被打一次自己 +1，詛咒時再 +3；不反擊
+  const cf = parseSS("3回合以內，每遭到敵人的技能攻擊便讓技能充填+1，遭到詛咒時則再+3");
+  assert.equal(cf.status, "full"); assert.deepEqual(cf.fx, [{ type: "counter", turns: 3, eff: 0, charge: 1, chargeCursed: 3 }]);
+  const run = (curse) => { const st = team([{ ss1: { name: "充", cd: 9, fx: cf.fx } }], [{ pos: "中", attr: "無", hp: 1e9, cycle: [[{ type: "attackAll", dmg: 100 }]] }]); st.party[0].curse = curse; runTurn(st, { ss: [{ pos: 1 }], answer: null }); return [st.party[0].charge, 1e9 - st.enemies[0].hp]; };
+  const [c0, d0] = run(0), [c1] = run(5);
+  assert.equal(c1 - c0, 3, "詛咒時多 +3"); assert.equal(d0, 0, "只充填、不反擊");
+  // 強化特定AS：AS 類型有那個名稱才吃（連擊數 +3、傷害 +600；回復 +5）
+  const ab = parseSS("在2回合之內，提升水屬性全體隊友的AS「連擊」效果值（連擊數：3、傷害：600），並提升AS「回復」效果值（效果值：5）（※不具備指定的AS時，沒有效果）");
+  assert.equal(ab.status, "full"); assert.deepEqual(ab.fx, [{ type: "asBoostTeam", attrs: ["水"], turns: 2, boosts: [{ skill: "連擊", value: 600, hits: 3 }, { skill: "回復", value: 5 }] }]);
+  const hit = (type, boost) => { const st = team([{ attr: ["水"], as1: { type, fx: parseAS("連續攻擊敵方單體3次（效果值：100）").fx }, ss1: { name: "強", cd: 1, fx: ab.fx } }]); runTurn(st, { ss: boost ? [{ pos: 1 }] : [], answer: { color: "水" } }); return dealt(st); };
+  assert.ok(hit("連擊", true) > hit("連擊", false) * 3, "連擊型吃到 +3 連擊與 +600");
+  assert.equal(hit("攻擊", true), hit("攻擊", false), "AS 類型不含「連擊」就沒效果");
+  assert.equal(parseSS("在3回合之內，提升雷屬性全體隊友的AS「連鎖攻擊」、「回復」、「防禦」效果值（效果值：500、5、10）（※不具備指定的AS時，沒有效果）").status, "full");
+  assert.equal(parseSS("在2回合之內，提升火、水屬性全體隊友的AS「屬性特效」「屬性特效連擊」效果值（傷害：300），並提升AS「防禦」效果值（效果值：5）（※不具備指定的AS時，沒有效果）").fx[0].attrs.length, 2);
+});
+test("k2 解析：AS 屬性數分段、複屬性／純屬性加成、屬性特效、複屬性封印註記", () => {
+  let r = parseAS("依照隊伍中持有的屬性數，提升水屬性全體隊友的攻擊力（效果值：130，3種以上：190，5種：270）。依照連鎖數提升給予水屬性以外敵方單體的特效傷害（效果值：700，20ch以上：2150）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.find((f) => f.type === "asTeamBuff"), { type: "asTeamBuff", value: 130, filter: { attrs: ["水"] }, extra: [{ cond: { attrsAtLeast: 3 }, eff: 60 }, { cond: { attrsAtLeast: 5 }, eff: 80 }] });
+  r = parseAS("提升雷屬性隊友的攻擊力，複屬性為火屬性時又再提升 [+30%, +80%]");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "asTeamBuff", value: 30, filter: { attrs: ["雷"] }, subBonus: { attrs: ["火"], value: 50 } }]);
+  r = parseAS("提升全體隊友的攻擊力（效果值：50），純屬性的精靈又再提升（效果值：60）。依照累計承受傷害次數提升給予敵方單體的傷害（上限值：40次為1500），依照隊伍中的種族數增加連擊數（上限：6連擊）");
+  assert.deepEqual(r.fx[0].subBonus, { noSub: true, value: 60 });
+  r = parseAS("給予水屬性敵方單體傷害（效果值：125），剩餘HP在80%以上時再加重傷害（效果值：125）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "asDamage", target: "single", eff: 125, onlyAttr: { attrs: ["水"] }, extra: [{ cond: { hpAbove: 80 }, eff: 125 }] }]);
+  r = parseAS("提升給予敵方全體的傷害（效果值：100），若處於詛咒或異常狀態時又再提升（效果值：150）。提升給予火、闇屬性敵方的特效傷害（效果值：300），若處於複屬性封印狀態則轉為特效6連擊");
+  assert.equal(r.status, "full"); assert.ok(r.note.some((s) => /複屬性封印/.test(s)));
+  r = parseAS("提升火屬性全體隊友的攻擊力（效果值：90），若複屬性為水、雷屬性則又再提升攻擊力（效果值：150）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].subBonus, { attrs: ["水", "雷"], except: false, value: 150 });
+  r = parseAS("連續答對5題且剩餘HP在90%以上時，可極大幅提升給予敵方的傷害 [300%]");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].cond, { chainAtLeast: 5, hpAbove: 90 });
+});
+test("k2 解析＋引擎：AS 賦予自己起死回生、累計承受次數門檻減傷、顏色總數量加重傷害", () => {
+  let r = parseAS("消耗全體隊友MAXHP的5％，依照累計承受傷害次數提升給予敵方單體的傷害（上限值：40次1900），30次以上則對象變為敵方全體，60次以上則再賦予自己起死回生效果（效果值：50）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.find((f) => f.type === "asGuts"), { type: "asGuts", pct: 50, cond: { hitsTakenAtLeast: 60 } });
+  const st = team([{ as1: { fx: [{ type: "asGuts", pct: 50, cond: { hitsTakenAtLeast: 60 } }] } }], [{ pos: "中", attr: "無", hp: 1e9, cycle: [[{ type: "attackAll", dmg: 1e6 }]] }]);
+  st.hitsTaken = 60; runTurn(st, { ss: [], answer: { color: "火" } });
+  assert.equal(st.party[0].dead, false, "起死回生擋下致命傷害"); assert.ok(Math.abs(st.party[0].hp - maxHp(st, st.party[0]) / 2) < 1); assert.equal(st.party[0].asGuts, 0, "用掉就沒了");
+  r = parseAS("依照累計承受傷害次數提升給予敵方單體的傷害（上限值：40次1200），累計承受傷害次數為40次以上時減輕全體隊友的全屬性傷害（效果值：10）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.find((f) => f.type === "asPartyReduce").cond, { hitsTakenAtLeast: 40 });
+  r = parseAS("依照回答的問題類型的顏色總數量提升給予敵方單體的傷害（上限值：30種顏色5300），顏色數量6以上時，賦予全體隊友減輕全屬性傷害的效果（效果值：10），顏色數量13以上時，額外賦予自身全體化");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0], { type: "asDamage", target: "single", eff: 0, byCounter: [{ counter: "colorsTotal", cap: 30, max: 5300 }], allAt: { colorsTotalAtLeast: 13 } });
+  assert.deepEqual(r.fx[1], { type: "asPartyReduce", value: 10, stages: 1, cap: 10, cond: { colorsTotalAtLeast: 6 } });
+});
+test("k2 解析＋引擎：AS 回復系（顏色 2／3、屬性數越多、單屬性越多、只有自己是X屬性）與種族／EX-AS／主屬性數越多", () => {
+  let r = parseAS("問題類型擁有2種或3種顏色時，可回復火、雷屬性全體隊友的HP（效果值：30、34）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "asHeal", pct: { byColors: [[1, 0], [2, 30], [3, 34]] }, filter: { attrs: ["火", "雷"] } }]);
+  assert.equal(parseAS("回復全體隊友的HP（效果值：13），隊伍中持有的屬性數越多，則回復更多（效果值：2）（上限：5階段）").status, "full");
+  r = parseAS("減輕全屬性傷害（效果值：5），並回復全體隊友的HP（效果值：8），隊伍中單屬性的精靈越多則又再提升（效果值：1、1）（上限：5階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.map((f) => f.perCount), [[{ who: { anyPure: true }, eff: 1, max: 5 }], [{ who: { anyPure: true }, eff: 1, max: 5 }]]);
+  r = parseAS("隊伍中只有自己是火屬性時，可提升給予敵方的傷害（效果值：200）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].cond, { onlySelfAttr: "火" });
+  const only = (n) => { const st = team(Array.from({ length: n }, () => ({ attr: ["火"] }))); return condOK(st, st.party[0], { onlySelfAttr: "火" }); };
+  assert.equal(only(1), true); assert.equal(only(2), false);
+  r = parseAS("隊伍中只有自己是火屬性時，回復全體隊友的HP，若為妖精時回復更多，並減輕5%全屬性傷害 [10%, 25%]");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].raceBonus, { races: ["妖精"], eff: 15 });
+  r = parseAS("給予敵方全體傷害（效果值：200），種族為鬥士的精靈越多則再加重傷害（效果值：50）（上限：5階段）");
+  assert.deepEqual(r.fx[0].perCount, [{ races: ["鬥士"], eff: 50 }]);
+  r = parseAS("回復全屬性隊友的HP（效果值：10）。連續攻擊敵方單體2次（效果值：600），種族為鬥士的精靈越多，效果值又再提升（效果值：1、100）（上限：5階段）");
+  assert.deepEqual(r.fx.find((f) => f.hits === 2).perCount, [{ races: ["鬥士"], hits: 1, eff: 100 }]);
+  assert.equal(parseAS("連續攻擊敵方單體4次（效果值：200），隊伍中主屬性數量越多則又再提升傷害（效果值：350）（上限：5階段）").fx[0].perCount[0].mainKinds, true);
+  assert.deepEqual(parseAS("連續攻擊敵方單體6次（效果值：100），EX-AS的精靈越多又再加重（效果值：100）（上限：5階段）").fx[0].perCount, [{ who: { legend: true }, eff: 100 }]);
+  assert.equal(parseAS("提升術士與魔族隊友的攻擊力（效果值：100），4連鎖時又可連續攻擊敵方單體3次（效果值：200），若為隊長時再加重傷害並改為連續攻擊敵方單體5次（效果值：150）").status, "full");
+  // 引擎：主屬性種類數越多越痛
+  const afx = parseAS("連續攻擊敵方單體4次（效果值：200），隊伍中主屬性數量越多則又再提升傷害（效果值：350）（上限：5階段）").fx;
+  const st = team([{ attr: ["火"], as1: { fx: afx } }, { attr: ["水"] }]), st2 = team([{ attr: ["火"], as1: { fx: afx } }, { attr: ["火"] }]);
+  runTurn(st, { ss: [], answer: { color: "火" } }); runTurn(st2, { ss: [], answer: { color: "火" } });
+  assert.ok(dealt(st) > dealt(st2), "兩種主屬性比一種痛");
+});
+test("k2 解析：EX-AS 異常狀態再提升／連鎖時再加重／HP 條件加重／阻隔傷害兩種寫法／指定屬性攻擊力", () => {
+  let e = parseExEffect("【持續回合數：3回合】貫穿防禦、阻隔傷害、屬性吸收。AS範圍轉為全體化，並加重傷害（效果值：1000），若處於異常狀態，又再提升（效果值：500）。增加連鎖數3次，10連鎖時提升為5次");
+  assert.equal(e.mods.eff, 1000); assert.equal(e.mods.effAbn, 500); assert.deepEqual(e.rest, []);
+  e = parseExEffect("消耗全體隊友MAXHP的5%，貫穿防禦、阻隔傷害1回合，並加重傷害（效果值：1500），5連鎖時再加重傷害（效果值：1500）");
+  assert.deepEqual([e.mods.eff, e.mods.effChainAt, e.rest], [1500, { n: 5, eff: 1500 }, []]);
+  e = parseExEffect("AS範圍轉為全體化2回合，剩餘HP在15%以下時加重傷害（效果值：2500）");
+  assert.deepEqual([e.mods.eff, e.mods.effHp, e.rest], [undefined, { pct: 15, eff: 2500, below: true }, []]);
+  e = parseExEffect("【持續回合數：達成條件時】減輕全體隊友的全屬性傷害（效果值：5）。全體隊友獲得阻隔傷害的效果（效果值：1000）");
+  assert.deepEqual(e.items.find((x) => x.k === "block"), { k: "block", v: 1000, mode: "flat" }); assert.deepEqual(e.rest, []);
+  e = parseExEffect("減輕全體隊友受到的1500點全屬性傷害，並使全體隊友1500以下的全屬性傷害失效；賦予防禦連鎖3回合，遭受敵方技能「連鎖數封印」、「連鎖數解除」、「減少連鎖」時增加連鎖數10次");
+  assert.deepEqual(e.items.filter((x) => x.k === "block").map((x) => [x.v, x.mode]), [[1500, undefined], [1500, "flat"]]); assert.deepEqual(e.rest, []);
+  assert.deepEqual(parseExEffect("達成條件時，減輕全體隊友5%全屬性傷害，並使1000以下的全屬性傷害失效").rest, []);
+  e = parseExEffect("連續2回合發動2次AS，並提升火屬性全體隊友的攻擊力（效果值：100），複屬性為雷屬性時又再提升（效果值：200）");
+  assert.deepEqual(e.items, [{ k: "atk", v: 100, attr: "火" }, { k: "atk", v: 200, attr: "火", sub: "雷" }]); assert.deepEqual(e.rest, []);
+  e = parseExEffect("提升全體隊友的攻擊力（效果值：10），擁有複屬性的精靈又再提升（效果值：190）");
+  assert.deepEqual(e.items, [{ k: "atk", v: 10 }, { k: "atk", v: 190, hasSub: true }]);
+});
+test("k2 引擎：EX-AS 異常狀態再加重、指定屬性／複屬性的攻擊力、固定扣阻隔", () => {
+  const hit = (ex, mod) => { const st = exTeam([exCard({ type: "answers", n: 1 }, ex)]); mod?.(st); runTurn(st, ans); return [st, 1e9 - st.enemies[0].hp]; };
+  const t = "【持續回合數：3回合】加重傷害（效果值：1000），若處於異常狀態，又再提升（效果值：500）";
+  const [, plain] = hit(t), [, abn] = hit(t, (st) => { st.party[0].curse = 100; });
+  assert.ok(abn > plain * 1.3, "詛咒（異常）時多 +500 效果值");
+  const [st] = hit("【持續回合數：3回合】提升火屬性全體隊友的攻擊力（效果值：100），複屬性為雷屬性時又再提升（效果值：200）");
+  assert.deepEqual(st.team.buffs.filter((b) => b.exas).map((b) => [b.value, b.units.length]), [[100, 1], [200, 0]], "主屬性火的 1 位吃 100；沒有複屬性雷的就沒人吃 200");
+  const [fl] = hit("【持續回合數：3回合】減輕全體隊友受到的1500點全屬性傷害，並使全體隊友1500以下的全屬性傷害失效");
+  assert.equal(fl.team.allyBlock, 1500); assert.equal(fl.team.allyBlockMode, "flat", "同值並存只留固定扣");
+  const [th] = hit("【持續回合數：3回合】使全體隊友1500以下的全屬性傷害失效");
+  assert.equal(th.team.allyBlockMode, "threshold");
 });

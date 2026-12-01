@@ -335,6 +335,10 @@ export function parseExEffect(text) {
   take(/發動(\d+)次AS/, (a) => { out.mods.times = Number(a[1]); });
   take(/(?:AS)?範圍轉為全體化(?:(\d+)回合)?/, (a) => { turn(a[1]); out.mods.all = true; });
   take(/貫穿((?:防禦|阻隔傷害|屬性吸收)(?:[、及](?:防禦|阻隔傷害|屬性吸收))*)(?:(\d+)回合)?/, (a) => { turn(a[2]); out.mods.pierce = { def: /防禦/.test(a[1]), block: /阻隔/.test(a[1]), absorb: /吸收/.test(a[1]) }; }); // 只無視寫到的那一類（玩家確認）：防禦＝敵方防禦（defs）、阻隔傷害＝阻隔（block）、屬性吸收＝目前沒模擬
+  // 條件式加成要排在一般「加重傷害（效果值）」前面，免得被當成基礎值（「再」＝加在基礎值上）
+  take(/，?(?<!消耗)(\d+)連鎖時再(?:加重|提升)傷害（效果值：(\d+)）/, (a) => { out.mods.effChainAt = { n: Number(a[1]), eff: Number(a[2]) }; });
+  take(/，?剩餘HP在(\d+)%(以上|以下)時再?(?:加重|提升)傷害（效果值：(\d+)）/, (a) => { out.mods.effHp = { pct: Number(a[1]), eff: Number(a[3]), below: a[2] === "以下" }; });
+  take(/，?若處於異常狀態，又再提升（效果值：(\d+)）/, (a) => { out.mods.effAbn = Number(a[1]); }); // 異常狀態＝詛咒／中毒／封印（同 condOK 的 abnormal）
   take(/加重傷害（效果值：(\d+)）/, (a) => { out.mods.eff = Number(a[1]); });
   // 賦予敵方中毒／弱化：「N回合（效果值：A，持續回合數：B）」N＝EX-AS 持續、B＝中毒／弱化的回合；沒有「持續回合數」時 N 就是中毒／弱化的回合（keepTurns：引擎不要把回合數蓋成 EX-AS 的）
   take(/賦予敵方(單體|全體)中毒效果(?:(\d+)回合)?（效果值：(\d+)，持續回合數：(\d+)）/, (a) => { turn(a[2]); out.fx.push({ type: "enemyPoison", target: a[1] === "全體" ? "all" : "single", value: Number(a[3]), turns: Number(a[4]), keepTurns: true }); });
@@ -362,7 +366,10 @@ export function parseExEffect(text) {
   take(/賦予增加連鎖數的效果（效果值：(\d+)）/, (a) => { out.mods.chainTemp = Number(a[1]); });
   take(/(僅自己|全體隊友)對敵方的行動進行反擊(?:(\d+)回合)?（效果值：(\d+)）/, (a) => { turn(a[2]); out.items.push({ k: "counter", self: a[1] === "僅自己", eff: Number(a[3]) }); });
   take(/使遭受致命傷害的隊友精靈以(\d+)%HP狀態復活（僅限一次）/, (a) => { out.items.push({ k: "guts", pct: Number(a[1]) }); });
-  take(/使全體隊友(\d+)以下的全屬性傷害失效(?:(\d+)回合)?/, (a) => { turn(a[2]); out.items.push({ k: "block", v: Number(a[1]) }); });
+  take(/提升(?:([火水雷光闇])屬性)?全體隊友的攻擊力（效果值：(\d+)）(?:，(?:複屬性為([火水雷光闇])屬性時|(擁有複屬性的精靈))又再提升（效果值：(\d+)）)?/, (a) => { out.items.push({ k: "atk", v: Number(a[2]), ...(a[1] ? { attr: a[1] } : {}) }); if (a[5]) out.items.push({ k: "atk", v: Number(a[5]), ...(a[1] ? { attr: a[1] } : {}), ...(a[3] ? { sub: a[3] } : { hasSub: true }) }); });
+  take(/使?(?:全體隊友)?(\d+)以下的全屬性傷害失效(?:(\d+)回合)?/, (a) => { turn(a[2]); out.items.push({ k: "block", v: Number(a[1]) }); });
+  // 「獲得阻隔傷害的效果」「減輕受到的N點傷害」＝每一下固定扣 N（引擎 allyBlockMode flat，同純粹夢魔 L 實測）；跟「N以下失效」同值並存時固定扣較強，引擎只留 flat
+  take(/(?:在(\d+)回合內)?(?:減輕全體隊友受到的(\d+)點全屬性傷害|全體隊友獲得阻隔傷害的效果（效果值：(\d+)）)/, (a) => { turn(a[1]); out.items.push({ k: "block", v: Number(a[2] || a[3]), mode: "flat" }); });
   take(/減輕(?:全體隊友的)?(?:全屬性)?傷害（效果值：(\d+)）/, (a) => { out.items.push({ k: "reduce", v: Number(a[1]) }); });
   take(/減輕(\d+)%全屬性傷害/, (a) => { out.items.push({ k: "reduce", v: Number(a[1]) }); });
   take(/達成條件時|(\d+)回合(?=，|。|$)/, (a) => { turn(a[1]); });
