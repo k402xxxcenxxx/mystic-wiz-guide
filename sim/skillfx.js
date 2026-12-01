@@ -799,6 +799,24 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /，?與自己鄰近的相同主、複屬性隊友愈多效果值提升愈多（1名：(\d+)、2名：(\d+)）/, (m) => { const b = last(fx, "atkBuff"); if (!b) return false; b.byNeighbor = [n(m[1]), n(m[2])]; });
   take(c, /(?:在(\d+)回合之內，)?將全體隊友的AS攻擊次數提升為(\d+)次，並提升攻擊力（效果值：(\d+)）/, (m) => { fx.push({ type: "asExtra", who: null, times: n(m[2]) - 1, turns: n(m[1]) }, { type: "atkBuff", value: n(m[3]), turns: n(m[1]) }); });
   take(c, /(?:在(\d+)回合之內，)?賦予全體隊友提升AS攻擊次數和傷害的效果[(（]攻擊次數：(\d+)、傷害[：:](\d+)[)）]/, (m) => { fx.push({ type: "asExtra", who: null, times: n(m[2]) - 1, eff: n(m[3]), turns: n(m[1]) }); });
+  // 強化複屬性封印（類型）：N 回合的基礎能力數值提升（到期扣回，引擎 statExp；「不受詛咒影響」沒做＝shortcut: 詛咒照扣）＋同回合數的答題攻擊傷害／攻擊 SS 效果值提升（沿用同回合數，推測）＋封印答題複屬性攻擊（任務中，引擎 subSeal：AS 只認主屬性顏色）
+  take(c, /提升(全體隊友|自身)(攻擊力與HP|攻擊力)?的?基礎能力數值(\d+)回合（(?:效果值|攻擊力＆HP)：(\d+)(?:、(\d+))?）/, (m) => { fx.push({ type: "statUp", atk: n(m[4]), hp: m[2] === "攻擊力" ? 0 : n(m[5] ?? m[4]), timed: n(m[3]), ...(m[1] === "自身" ? { self: true } : {}) }); });
+  take(c, /（提升基礎能力數值的效果不受(?:敵方技能)?「?詛咒」?影響，亦不重複）/, () => {});
+  // 「隊伍中「主屬性：水、複屬性：雷」的精靈越多，越提升水屬性全體隊友基礎能力數值N回合（攻擊力＆HP：X）（上限：5階段），並賦予提升答題攻擊傷害的效果（效果值：Y）（上限：5階段）」
+  take(c, /隊伍中([「＜][^」＞]+[」＞])的精靈越多，越提升(.)屬性全體隊友基礎能力數值(\d+)回合（攻擊力＆HP：(\d+)）(?:（上限：(\d+)階段）)?/, (m) => { fx.push({ type: "statUp", per: n(m[4]), scale: "perCount", perWho: parseWho(m[1]), stages: m[5] ? n(m[5]) : 5, filter: { attr: m[2] }, timed: n(m[3]) }); });
+  take(c, /[，、]?[並再]?賦予提升答題攻擊傷害的效果（效果值：(\d+)）(?:（上限：\d+階段）)?/, (m) => { const t = fx.find((f) => f.type === "statUp" && f.timed && f.perWho); if (!t) return false; fx.push({ type: "atkBuff", value: 0, turns: t.timed, perCount: [{ who: t.perWho, eff: n(m[1]) }] }); });
+  take(c, /，?剩餘HP在(\d+)%以下時提高提升基礎能力數值的效果（攻擊力＆HP：(\d+)）/, (m) => { const t = fx.find((f) => f.type === "statUp" && f.timed && f.atk != null); if (!t) return false; (t.extra ||= []).push({ cond: { hpBelow: n(m[1]) }, atk: n(m[2]) - t.atk, hp: n(m[2]) - t.hp }); });
+  take(c, /，?隊伍中(?:精靈)?持有的屬性越多，?(?:又再|越)?提升(?:以任務中的)?(?:解答攻擊時給予的傷害效果值|答題攻擊傷害)(?:的效果)?（效果值：(\d+)）(?:（上限：\d+階段）)?/, (m) => {
+    const t = fx.find((f) => f.type === "statUp" && f.timed); if (!t) return false;
+    const b = last(fx, "atkBuff") || (fx.push({ type: "atkBuff", value: 0, turns: t.timed, ...(t.self ? { self: true } : {}) }), last(fx, "atkBuff")); (b.perCount ||= []).push({ attrs: true, eff: n(m[1]) });
+  });
+  take(c, /[，、]?[並再]?(?:賦予)?提升(攻擊特殊技能(?:傷害|效果值)?)?(與)?((?:以任務中的)?(?:解答攻擊時給予的傷害效果值|答題攻擊傷害)(?:的效果)?)?(?:的?效果)?（效果值：(\d+)(?:、(\d+))?）/, (m) => {
+    const t = fx.find((f) => f.type === "statUp" && f.timed); if (!t || (!m[1] && !m[3])) return false;
+    const ss = m[1] ? n(m[4]) : null, as = m[3] ? n(m[1] ? m[5] : m[4]) : null, w = t.self ? { self: true } : {};
+    if (as != null) fx.push({ type: "atkBuff", value: as, turns: t.timed, ...w });
+    if (ss != null) fx.push({ type: "ssAmpAll", value: ss, turns: t.timed, ...w });
+  });
+  take(c, /[，。]?[並再]?封印(?:任務中的)?答題複屬性攻擊/, () => { const t = fx.find((f) => f.type === "statUp" && f.timed); fx.push({ type: "subSeal", ...(t?.self ? { self: true } : {}) }); });
   take(c, /，?若處於複屬性封印狀態則全體隊友不用蓄力即可發動/, () => { c.note.push("複屬性封印時免蓄力（蓄力未模擬）"); });
   take(c, /，?若處於複屬性轉換狀態則全體隊友不用蓄力即可發動/, () => { c.note.push("複屬性轉換時免蓄力（蓄力未模擬）"); });
   // 其他條件的免蓄力（詛咒或異常、突破極限、潛在結晶 0 個、強化特定 AS）；句尾可帶「（部份特殊問題類型除外）」。蓄力本身沒模擬（chargeUp 只警告），所以免蓄力條件沒有數值可算
@@ -860,12 +878,19 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /[，。；]?(?:自身處於詛咒(?:、複屬性封印)?狀態時|剩餘HP在(\d+)%以下時)，?(?:攻擊力和HP)?(?:又|則)?再提升(\d+)(?:攻擊力和HP)?(?:（上限值：(\d+)）)?/, (m) => {
     const b = last(fx, "statUp"); if (!b) return false;
     if (b.pendingCap) { if (!m[3]) return false; b.cap = n(m[3]); delete b.pendingCap; }
-    (b.extra ||= []).push({ cond: m[1] ? { hpBelow: n(m[1]) } : { cursed: true }, value: n(m[2]) });
+    (b.extra ||= []).push({ cond: m[1] ? { hpBelow: n(m[1]) } : /複屬性封印/.test(m[0]) ? { cursedOrSealed: true } : { cursed: true }, value: n(m[2]) });
   });
   take(c, /，?若處於詛咒狀態時再提高提升能力數值的效果（攻擊力＆HP：(\d+)）/, (m) => { const b = last(fx, "statUp"); if (!b || b.value == null) return false; (b.extra ||= []).push({ cond: { cursed: true }, value: n(m[1]) - b.value }); });
   take(c, /[，。；]?(?:剩餘HP在(\d+)%以下時則|若處於詛咒狀態則)又再提升(\d+)攻擊力和上限值/, (m) => { const b = last(fx, "statUp"); if (!b) return false; (b.extra ||= []).push({ cond: m[1] ? { hpBelow: n(m[1]) } : { cursed: true }, atk: n(m[2]), hp: 0, capAdd: n(m[2]) }); });
   take(c, /[，。；]?(?:剩餘HP在(\d+)%以下時則|若處於詛咒狀態則)攻擊力和上限值又再提升(\d+)/, (m) => { const b = last(fx, "statUp"); if (!b) return false; (b.extra ||= []).push({ cond: m[1] ? { hpBelow: n(m[1]) } : { cursed: true }, atk: n(m[2]), hp: 0, capAdd: n(m[2]) }); });
   take(c, /，?(?:與)?自己鄰近的同屬性隊友越少，?再提升(\d+)攻擊力和HP(?:（上限：(\d+)階段）)?/, (m) => { const b = last(fx, "statUp"); if (!b) return false; b.fewNeighbors = { per: n(m[1]), stages: m[2] ? n(m[2]) : 2 }; });
+  // 鄰近隊友越少再加攻擊／加重傷害：每少 1 名 +效果值（階段上限預設 2）；「主、複屬性完全相同」＝exact。鄰近＝同排左右（引擎 drainUnits neighbors）。沒有前面的 atkBuff 時（無屬性變化）就補一個 value 0 的、回合數沿用減傷
+  take(c, /，?(?:與)?自己(鄰近的同屬性|的主、複屬性完全相同的鄰近)隊友越少，?則?再(?:賦予)?(提升攻擊力|加重傷害)(?:的效果)?（效果值：(\d+)）(?:（上限：(\d+)階段）)?/, (m) => {
+    const few = { per: n(m[3]), stages: m[4] ? n(m[4]) : 2, ...(m[1][0] === "的" ? { exact: true } : {}) };
+    let b = m[2] === "加重傷害" ? last(fx, "damage") || last(fx, "atkBuff") : last(fx, "atkBuff"); // 無屬性變化的「加重傷害」＝攻擊提升
+    if (!b && m[2] === "提升攻擊力") { const r = last(fx, "teamReduce"); if (!r) return false; fx.push((b = { type: "atkBuff", value: 0, turns: r.turns })); }
+    if (!b) return false; b.fewNeighbors = few;
+  });
   // 「（再）依照傳奇型態的精靈數提升N攻擊力和HP」：接在前一個能力提升後面，沿用它的上限值（500＋700×5＝4000 這類剛好等於上限）
   take(c, /(?:再?依照)?傳奇型態的精靈數(?:越多則又再)?提升(?:(\d+)攻擊力和HP|(?:能力)?數值(?:的效果)?（攻擊力(?:＆HP)?：(\d+)(?:，HP：\d+)?）)/, (m) => { const b = last(fx, "statUp"); fx.push({ type: "statUp", per: n(m[1] || m[2]), ...(b?.cap ? { cap: b.cap } : {}), scale: "perCount", perWho: { legend: true } }); });
   // SS 傷害：依隊伍中某型態精靈數提升初期效果值（每隻一次，上限 5 階段）
@@ -1130,7 +1155,7 @@ export function parseAS(info) {
   });
   // 括號裡的條件值：（效果值：13，處於詛咒或異常狀態時：21）（效果值：9，HP50%以上時：16）（效果值：80，若為隊長時：200）
   // shortcut: 「異常狀態」「複屬性封印」模擬器沒有，只看詛咒；有再補
-  const parenCond = (s) => { let m; return /^(?:處於|陷入)?詛咒或(?:異常|複屬性封印)狀態時$/.test(s) ? { cursed: true } : (m = s.match(/^HP(\d+)%以下時$/)) ? { hpBelow: n(m[1]) } : (m = s.match(/^HP(\d+)%以上時$/)) ? { hpAbove: n(m[1]) } : (m = s.match(/^HP(\d{4,})以上時$/)) ? { maxHpAtLeast: n(m[1]) } : /^處於提升基礎能力數值或強化反轉狀態時$/.test(s) ? { statBoosted: true } : /^若為隊長時$/.test(s) ? { leader: true } : null; };
+  const parenCond = (s) => { let m; return /^(?:處於|陷入)?詛咒或(?:異常|複屬性封印)狀態時$/.test(s) ? (/封印/.test(s) ? { cursedOrSealed: true } : { cursed: true }) : (m = s.match(/^HP(\d+)%以下時$/)) ? { hpBelow: n(m[1]) } : (m = s.match(/^HP(\d+)%以上時$/)) ? { hpAbove: n(m[1]) } : (m = s.match(/^HP(\d{4,})以上時$/)) ? { maxHpAtLeast: n(m[1]) } : /^處於提升基礎能力數值或強化反轉狀態時$/.test(s) ? { statBoosted: true } : /^若為隊長時$/.test(s) ? { leader: true } : null; };
   take(c, R("(?:依照HP能力數值)?回復(?:(AT)屬性)?(?:全體)?隊友的HP（效果值：(\\d+)[，、]([^：（）]+)：(\\d+)）"), (m) => { const cd = parenCond(m[3]); if (!cd) return false; push({ type: "asHeal", pct: n(m[2]), ...fAt(m[1]), extra: [{ cond: cd, eff: n(m[4]) - n(m[2]) }] }); });
   take(c, R("(?:依照HP能力數值)?" + BUFS + "（效果值：(\\d+)[，、]([^：（）]+)：(\\d+)）"), (m) => { const cd = parenCond(m[3]); if (!cd) return false; push({ type: "asTeamBuff", value: n(m[2]), ...fAt(m[1]), extra: [{ cond: cd, eff: n(m[4]) - n(m[2]) }] }); });
   // 回復＋攻擊併寫：回復全體隊友的HP並提升攻擊力（效果值：5、80）
@@ -1645,7 +1670,7 @@ export function parseAS(info) {
     const d = fx.find((f) => f.type === "asDamage" && f.hits); if (!d) return false;
     const cond = { cursed: true }; d.hitsIf = { cond, hits: n(m[1]) }; (d.extra ||= []).push({ cond, eff: n(m[2]) });
   });
-  take(c, /減輕全體隊友的全屬性傷害（效果值：(\d+)、處於詛咒或複屬性封印狀態時：(\d+)）/, (m) => { push({ type: "asPartyReduce", value: n(m[1]), stages: 1, cap: n(m[1]), extra: [{ cond: { cursed: true }, eff: n(m[2]) - n(m[1]) }] }); }); // shortcut: 複屬性封印同詛咒
+  take(c, /減輕全體隊友的全屬性傷害（效果值：(\d+)、處於詛咒或複屬性封印狀態時：(\d+)）/, (m) => { push({ type: "asPartyReduce", value: n(m[1]), stages: 1, cap: n(m[1]), extra: [{ cond: { cursedOrSealed: true }, eff: n(m[2]) - n(m[1]) }] }); });
   // 依回答的顏色總數量（任務累計；引擎 colorsTotal 每題最多算 5）分段：效果值＝基本，N種顏色以上＝累計總值
   take(c, /依照回答的問題類型的顏色總數量連續攻擊敵方單體(\d+)次（效果值：(\d+)((?:，\d+種顏色以上：\d+)*)）/, (m) => {
     let prev = n(m[2]); const extra = [...m[3].matchAll(/(\d+)種顏色以上：(\d+)/g)].map((x) => { const e = { cond: { colorsTotalAtLeast: n(x[1]) }, eff: n(x[2]) - prev }; prev = n(x[2]); return e; });

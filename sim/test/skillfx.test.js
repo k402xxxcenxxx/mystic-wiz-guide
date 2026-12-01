@@ -2731,3 +2731,33 @@ test("k3 引擎：AS 起死回生一回合最多一次、效果留著、隊伍�
   runTurn(t2, { ss: [], answer: { color: "火" } });
   assert.equal(t2.party[0].dead, true, "同一回合第二次致命傷害不再觸發"); assert.equal(t2.party[0].asGuts, 30, "效果仍留著");
 });
+test("k3 引擎：決鬥中自己的全體 SS 也只打決鬥對象", () => {
+  const st = team([{ ss1: { name: "全", cd: 1, fx: parseSS("給予敵方全體火屬性傷害（效果值：100）").fx } }], [{ pos: "左", attr: "無", hp: 1e9 }, { pos: "右", attr: "無", hp: 1e9 }]);
+  st.party[0].duelE = st.enemies[0]; runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.ok(st.enemies[0].hp < 1e9); assert.equal(st.enemies[1].hp, 1e9);
+});
+test("k3 解析＋引擎：鄰近隊友越少再提升攻擊／加重傷害（含主複屬性完全相同）", () => {
+  let r = parseSS("將全體隊友轉為無屬性2回合，並賦予減輕全屬性傷害的效果（效果值：30），與自己鄰近的同屬性隊友越少，再賦予提升攻擊力的效果（效果值：250）（上限：2階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[1], { type: "atkBuff", value: 0, turns: 2, fewNeighbors: { per: 250, stages: 2 } });
+  r = parseSS("將全體隊友轉為無屬性2回合，並賦予減輕全屬性傷害以及傷害提升的效果（效果值：50、300），與自己的主、複屬性完全相同的鄰近隊友越少則再加重傷害（效果值：500）（上限：2階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[1].fewNeighbors, { per: 500, stages: 2, exact: true });
+  const mk = (a2) => team([{ ss1: { name: "n", cd: 1, fx: [{ type: "atkBuff", value: 0, turns: 2, fewNeighbors: { per: 250, stages: 2, ...(a2 ? { exact: true } : {}) } }] } }, { attr: ["火", "水"] }, { attr: ["火"] }]);
+  const v = (st) => st.team.buffs[0].value;
+  let st = mk(false); runTurn(st, { ss: [{ pos: 1 }], answer: null }); assert.equal(v(st), 250, "鄰居只有 1 名同屬性：2−1 階段");
+  st = mk(true); runTurn(st, { ss: [{ pos: 1 }], answer: null }); assert.equal(v(st), 500, "鄰居主複屬性不同：0 名完全相同");
+});
+test("k3 解析＋引擎：強化複屬性封印——有時效的基礎能力數值、答題傷害／SS 效果值、封印答題複屬性攻擊", () => {
+  const T = "提升全體隊友攻擊力與HP的基礎能力數值2回合（效果值：5000、3000），並提升攻擊特殊技能與以任務中的解答攻擊時給予的傷害效果值（效果值：1000、1500），再封印任務中的答題複屬性攻擊（提升基礎能力數值的效果不受詛咒影響，亦不重複）";
+  const r = parseSS(T);
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx, [{ type: "statUp", atk: 5000, hp: 3000, timed: 2 }, { type: "atkBuff", value: 1500, turns: 2 }, { type: "ssAmpAll", value: 1000, turns: 2 }, { type: "subSeal" }]);
+  const st = team([{ attr: ["火", "水"], ss1: { name: "封", cd: 1, fx: r.fx } }]);
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  const u = st.party[0]; assert.equal(u.statUp.atk, 5000); assert.equal(u.subSeal, true);
+  assert.equal(st.team.ssAmp.length, 1);
+  const hp = st.enemies[0].hp; runTurn(st, { ss: [], answer: { color: "水" } });
+  assert.equal(st.enemies[0].hp, hp, "封印複屬性：水色題不再出手");
+  assert.equal(u.statUp.atk, 0, "2 回合到期扣回");
+  const r2 = parseSS("隊伍中「主屬性：水、複屬性：雷」的精靈越多，越提升水屬性全體隊友基礎能力數值8回合（攻擊力＆HP：1500）（上限：5階段），並賦予提升答題攻擊傷害的效果（效果值：200）（上限：5階段），再封印答題複屬性攻擊（提升基礎能力數值的效果不受敵方技能「詛咒」影響，亦不重複）");
+  assert.equal(r2.status, "full"); assert.equal(r2.fx[0].scale, "perCount"); assert.equal(r2.fx[1].perCount[0].eff, 200);
+});

@@ -430,6 +430,7 @@ export function condOK(st, u, cond, colors = 1) {
   if (cond.hpAbove != null && hpPct < cond.hpAbove) return false;
   if (cond.hpOver != null && u.hp <= cond.hpOver) return false; // 「HP>40000」＝現在 HP 的絕對值
   if (cond.cursed && !(u.curse > 0)) return false;
+  if (cond.cursedOrSealed && !(u.curse > 0 || u.subSeal)) return false; // 複屬性封印＝SS 的 subSeal（封印答題複屬性攻擊）
   if (cond.poisoned && !(u.poison > 0)) return false;
   if (cond.weakened && !u.weakened) return false; // shortcut: 我方沒有屬性弱化狀態（敵方技能沒建模），恆為否；有再補
   if (cond.leader && u.slot !== 0) return false;
@@ -542,7 +543,8 @@ export function whoMatch(u, who) {
 const drainUnits = (st, u, w) => { const nb = [st.party[u.slot - 1], st.party[u.slot + 1]].filter((x) => x && !x.dead); return w === "one" ? nb.slice(-1) : w === "selfNeighbors" ? [u, ...nb] : nb; };
 const countWho = (st, who) => st.party.filter((x) => !x.dead && whoMatch(x, who)).length;
 // 自己左右鄰近的「同屬性（主屬性相同）」隊友數
-const sameNeighbors = (st, u) => drainUnits(st, u, "neighbors").filter((x) => x.attrs[0] === u.attrs[0]).length;
+const sameNeighbors = (st, u, exact) => drainUnits(st, u, "neighbors").filter((x) => (exact ? x.attrs.join() === u.attrs.join() : x.attrs[0] === u.attrs[0])).length; // exact：主、複屬性完全相同
+const fewN = (st, u, f) => (f.fewNeighbors ? f.fewNeighbors.per * Math.max(0, f.fewNeighbors.stages - sameNeighbors(st, u, f.fewNeighbors.exact)) : 0); // 鄰近同屬性隊友越少越多：每少 1 名 +per（至多 stages 階段）
 // 依精靈數／屬性數取比例：pure、attrs 用 10/15/25/35/100%；unify 用 10/15/20/25/100%
 function scaleOf(st, f) {
   if (f.scale === "attrs") return tier(ATTR_SCALE, attrCount(st));
@@ -841,7 +843,7 @@ function restartAllies(st) {
   for (const u of st.helper ? [...st.party, st.helper] : st.party) {
     if (u.swap) { u.attrs = u.swap.orig; u.swap = null; }
     if (u.exas && u.ex.in) exLeave(st, u, "重新開始");
-    Object.assign(u, { statUp: { hp: 0, atk: 0 }, curse: 0, poison: u.poison0 ?? 0, poisonTurns: null, asGuts: 0, asGutsTurn: null, duelE: null, sealed: 0, sealSS: 0, sealAS: 0, fearSS: null, fearAS: null, doom: null, counter: null, ssReuse: null, inL: false, dead: false, charge: u.charge0 ?? 0, assetReady: null });
+    Object.assign(u, { statUp: { hp: 0, atk: 0 }, curse: 0, poison: u.poison0 ?? 0, poisonTurns: null, asGuts: 0, asGutsTurn: null, duelE: null, subSeal: false, sealed: 0, sealSS: 0, sealAS: 0, fearSS: null, fearAS: null, doom: null, counter: null, ssReuse: null, inL: false, dead: false, charge: u.charge0 ?? 0, assetReady: null });
     u.hp = maxHp(st, u);
   }
 }
@@ -1109,7 +1111,7 @@ function ssEffect(st, u, f, ctx, meta) {
   if (f.extra && ["teamReduce", "allyBlock", "delay", "chainProtect"].includes(f.type)) f = { ...f, turns: f.turns + extraSum(st, u, f.extra, "turns") };
   else if (f.extra && f.type === "chargeTeam") f = { ...f, value: f.value + extraSum(st, u, f.extra, "value") };
   if (f.cond && f.type !== "teamDamagePct" && !condOK(st, u, f.cond)) return; // SS 效果自帶條件（剩餘 HP 等）
-  const alive = targetsOf(st);
+  const alive = duelOf(u) ? [duelOf(u)] : targetsOf(st); // 決鬥中：自己的全體 SS 也只打決鬥對象
   const R = st.rules.rand;
   if (f.turnsPer) f = { ...f, turns: f.turns + f.turnsPer.value * Math.min(f.turnsPer.stages, countWho(st, f.turnsPer.who)) }; // 持續回合隨隊伍中符合的精靈數增加（上限 N 階段）
   switch (f.type) {
@@ -1135,7 +1137,9 @@ function ssEffect(st, u, f, ctx, meta) {
       const cap = f.value != null && st.team.limitBreak > 0 ? (f.cap + capAdd) * 2 : (f.cap ?? Infinity) + capAdd;
       targets.forEach((x) => {
         const before = maxHp(st, x);
+        const s0 = x.statUp;
         x.statUp = { hp: Math.min(cap, x.statUp.hp + addH), atk: Math.min(cap, x.statUp.atk + addA) };
+        if (f.timed) (st.team.statExp ||= []).push({ u: x, atk: x.statUp.atk - s0.atk, hp: x.statUp.hp - s0.hp, left: f.timed }); // 有時效的基礎能力數值提升：到期扣回（同打倒隻數的 statExp）
         x.hp = Math.max(1, x.hp + maxHp(st, x) - before);
       });
       if (!meta.wasLB && f.selfChargeIfNotLB) addCharge(st, u, f.selfChargeIfNotLB);
@@ -1155,6 +1159,8 @@ function ssEffect(st, u, f, ctx, meta) {
       log(st, `　　鄰近隊友攻擊 SS 效果值 +${v}（${f.turns} 回合）`);
       break;
     }
+    case "ssAmpAll": for (const x of f.self ? [u] : st.party.filter((y) => !y.dead)) (st.team.ssAmp ||= []).push({ unit: x, value: f.value, left: f.turns }); break; // 提升攻擊特殊技能效果值（自己／全體隊友）
+    case "subSeal": for (const x of f.self ? [u] : st.party.filter((y) => !y.dead)) x.subSeal = true; log(st, `　　封印答題複屬性攻擊（${f.self ? u.name : "全隊"}）`); break;
     case "panelSet": setPanel(st, f.colors, f.turns ?? 0, "技能", f.partial); break;
     case "damage": {
       // 基本倍率：死中（少的 HP）／依結晶數／一般效果值；條件替代值（詛咒時、隊長時）；條件加成；融合／純屬性加重
@@ -1164,6 +1170,7 @@ function ssEffect(st, u, f, ctx, meta) {
       if (f.allyDecay) pct *= f.allyDecay.factor ** Math.min(u.allyAtkSS || 0, f.allyDecay.times); // 奇襲：隊友放過攻擊 SS 後遞減
       pct += extraSum(st, u, f.extra, "value");
       pct += perCountSum(st, f.perCount, u);                                                       // 「X 的精靈越多提升初期效果值」
+      pct += fewN(st, u, f);
       if (f.byNeighbor) pct += f.byNeighbor[sameNeighbors(st, u) - 1] ?? 0;                        // 鄰近同屬性隊友 1／2 名
       pct += (st.team.ssAmp || []).filter((a) => a.unit === u).reduce((a, b) => a + b.value, 0);   // 隊友的「攻擊 SS 效果值提升」
       const capOf = (o, base) => { const a = [].concat(o?.alt || []).filter((x) => condOK(st, u, x.cond)); return a.length ? a.at(-1).max : base; }; // 低 HP／高連鎖時「上限值提升至」（alt 可多段，取最後一個成立的）
@@ -1342,7 +1349,7 @@ function ssEffect(st, u, f, ctx, meta) {
     }
     case "chargeNeighbors": [st.party[u.slot - 1], st.party[u.slot + 1]].filter(Boolean).forEach((x) => addCharge(st, x, f.value)); break;
     case "atkBuff": {
-      const v = (pick(f.value, ctxOf(st, u)) + extraSum(st, u, f.extra, "value") + (f.byNeighbor ? f.byNeighbor[sameNeighbors(st, u) - 1] ?? 0 : 0)) * scaleOf(st, f);
+      const v = (pick(f.value, ctxOf(st, u)) + extraSum(st, u, f.extra, "value") + (f.byNeighbor ? f.byNeighbor[sameNeighbors(st, u) - 1] ?? 0 : 0) + fewN(st, u, f)) * scaleOf(st, f);
       (st.team.buffs ||= []).push({ units: f.to ? drainUnits(st, u, f.to) : null, value: v, turns: f.turns, filter: f.filter, who: f.who, owner: f.self ? u : null, subBonus: f.subBonus, crit: pick(f.crit, ctxOf(st, u)), critExtra: f.critExtra, critPerCount: f.critPerCount, perCount: f.perCount, drain: f.drain, perKill: f.perKill, perHit: f.perHit, byCounter: f.byCounter, base: ssBaseOf(u, meta) });
       if (f.field) { fieldReplace(st); st.team.buffs.at(-1).field = true; } // AS 強化領域：蓋掉其他領域（先放的 buff 本身要留下，所以先清再標記）
       log(st, `　　攻擊提升 +${fmt(v)}（${f.turns} 回合）`);
@@ -1495,7 +1502,7 @@ function answer(st, ans) {
   st.team.asReduce = 0;
   const hits0 = st.counters?.asHits || 0;
 
-  const actors = st.party.filter((u) => !u.dead && !asSealed(u) && (cols === "ALL" || u.attrs.some((a) => cols.includes(a))));
+  const actors = st.party.filter((u) => !u.dead && !asSealed(u) && (cols === "ALL" || (u.subSeal ? [u.attrs[0]] : u.attrs).some((a) => cols.includes(a)))); // 複屬性封印：只認主屬性顏色
   const asOf = (u) => (u.inL && u.card.as2 ? u.card.as2 : u.card.as1);
   // 強化攻擊（含隊友）的 AS 先算，這一題全員的 AS 都吃得到
   st.team.asTeamBuff = [];
