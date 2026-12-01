@@ -371,7 +371,9 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /再?賦予(?:敵方)?(?:全體)?(.)屬性弱化的效果(\d+)回合（(?:效果值：)?(\d+)）/, (m) => { fx.push({ type: "attrWeaken", attr: m[1], value: n(m[3]), turns: n(m[2]) }); });
   // s5：「若給予最後一擊／致命傷害，則連鎖數再增加N」「再賦予增加連鎖數的效果（效果值：N）」＝擊殺才加（要比無條件的增加連鎖數先比對）
   take(c, /[；，]?若(?:此傷害成功擊倒敵人|給予敵方(?:致命傷害|最後一擊))(?:則|，)?(?:再賦予增加連鎖數的效果（效果值：(\d+)）|連鎖數再?增加(\d+)|連鎖數加(\d+))/, (m) => { fx.push({ type: "chainPerKill", value: n(m[1] || m[2] || m[3]) }); });
-  take(c, /再依照給[予於]敵方(?:致命傷害|最後一擊)的次數增加?(\d+)?連鎖數(?:加)?(\d+)?(?:（效果值：(\d+)）(?:（上限：(\d+)階段）)?)?/, (m) => { fx.push({ type: "chainPerKill", value: n(m[3] || m[1] || m[2] || 1), ...(m[4] ? { max: n(m[4]) } : {}) }); });
+  take(c, /，?再依照給予敵方致命傷害的次數賦予增加連鎖數的效果（效果值：(\d+)）/, (m) => { fx.push({ type: "chainPerKill", value: n(m[1]) }); });
+  take(c, /，?再依照給予敵方致命傷害的次數回復全體隊友的HP（效果值：(\d+)）（上限：(\d+)階段）(?:（並不會因使用特殊技能而重置次數）)?/, (m) => { fx.push({ type: "healPerKill", pct: n(m[1]), max: n(m[2]) }); }); // shortcut: 次數只算這一次發動的擊殺（「不會因使用特殊技能重置」的累計次數未模擬），要累計時再改
+  take(c, /再?依照給[予於]敵方(?:致命傷害|最後一擊)的次數增加?(\d+)?連鎖數(?:加)?(\d+)?(?:（效果值：(\d+)）(?:（上限：(\d+)階段）)?)?/, (m) => { fx.push({ type: "chainPerKill", value: n(m[3] || m[1] || m[2] || 1), ...(m[4] ? { max: n(m[4]) } : {}) }); });
   take(c, /(?:賦予)?(?:(?:增加|提升)連鎖數的效果（效果值：(\d+)）|(?:增加)?連鎖數(?:加)?(\d+)(?:次)?的效果)|追加連鎖數(\d+)/, (m) => { fx.push({ type: "chainAdd", value: n(m[1] || m[2] || m[3]) }); });
   take(c, /賦予連鎖數減(\d+)的效果/, (m) => { fx.push({ type: "chainAdd", value: -n(m[1]) }); });
   // 防禦連鎖（SS 類型）：保護連鎖數 N 回合＝敵方連鎖解除／減少連鎖／連鎖數封印無效，答錯連鎖也不減半；「消耗 K 連鎖時又再保護／追加 M 回合」＝多 M 回合。shortcut: 「不適用隊友技能發動的連鎖效果」沒分來源；「HP 在 20% 以下時改保護 M 回合」（毛絨絨）、「複屬性封印／轉換狀態」沒建模，留在 rest
@@ -379,7 +381,7 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /保護連鎖數(\d+)回合[，、]?消耗(\d+)連鎖時又再(?:保護|追加)(\d+)回合/, (m) => { fx.push({ type: "chainProtect", turns: n(m[1]), extra: [{ cond: { consumeChain: n(m[2]) }, turns: n(m[3]) }] }); });
   take(c, /保護連鎖數(\d+)回合/, (m) => { fx.push({ type: "chainProtect", turns: n(m[1]) }); });
   // 逆襲大魔術：依擊殺數給全體隊友技能充填
-  take(c, /，?再依照給予敵方致命傷害的次數賦予全體隊友(?:（包含自己）)?技能充填效果（效果值：(\d+)）(?:（上限：(\d+)階段）)?/, (m) => { fx.push({ type: "chargePerKill", value: n(m[1]), max: m[2] ? n(m[2]) : 99 }); });
+  take(c, /，?再?依照給予敵方致命傷害的次數賦予(全體隊友|自己)(?:（包含自己）)?技能充填的?效果（效果值：(\d+)）(?:（上限：(\d+)階段）)?(?:（技能充填的效果，在使用特殊技能前不會重複）)?/, (m) => { fx.push({ type: "chargePerKill", value: n(m[2]), max: m[3] ? n(m[3]) : 99, ...(m[1] === "自己" ? { self: true } : {}) }); });
 
   // --- 我方 ---
   // 強化傷害（舊版 [+X%] 寫法、幅度詞）：X 後的 ? 只是維基不確定；[+?%]（沒數字）與「持續?回合」不吃
@@ -681,7 +683,7 @@ export function parseSS(info, { type = "" } = {}) {
     if (o) o.alt = alt; else if (d.extraByAttrs) d.extraByAttrsAlt = alt; else return false;
   });
   // 一閃斬擊：攻擊的敵方數越多，連鎖數增加越多
-  take(c, /，?(?:且)?攻擊的敵方數越多，連鎖數增加越多（每多1張卡片增加連鎖數：([\d、]+)）/, (m) => { fx.push({ type: "chainByTargets", list: m[1].split("、").map(n) }); });
+  take(c, /，?(?:且)?攻擊的敵方數越多，連鎖數增加越多（每多[1一]張卡片增加連鎖數：([\d、-]+)）/, (m) => { fx.push({ type: "chainByTargets", list: m[1].split("、").map(n) }); });
   take(c, /，?再依照攻擊的敵方數增加或減少連鎖數（([^）]+)）/, (m) => { fx.push({ type: "chainByTargets", list: [...m[1].matchAll(/(\d+)張：(-?\d+)/g)].map((x) => n(x[2])) }); });
   // 盤面同時兩種效果：賦予問題類型增加連鎖數與技能充填的效果（效果值：1、1），問題類型的顏色增加時又再提升（上限值：3、2）
   // 化為X屬性：整盤（無格數）才決定答題顏色；N 格只記錄（玩家偏好自然單色題）
@@ -1536,6 +1538,22 @@ export function parseAS(info) {
     let prev = n(m[2]); const extra = [...m[3].matchAll(/(\d+)種顏色以上：(\d+)/g)].map((x) => { const e = { cond: { colorsTotalAtLeast: n(x[1]) }, eff: n(x[2]) - prev }; prev = n(x[2]); return e; });
     push({ type: "asDamage", target: "single", eff: n(m[2]), hits: n(m[1]), extra });
   });
+  take(c, /，?若為特殊問題類型時再減輕全屬性傷害(\d+)%/, (m) => { push({ type: "asPartyReduce", value: n(m[1]), stages: 1, cap: n(m[1]), cond: { specialQuestion: true } }); });
+  // 回答時間分段（引擎 pick 的 byTime：回答秒數 ≤ N 取該段；tiers 由小到大，都不符合取 base＝「N秒以上」）
+  const TT = (s, re) => [...s.matchAll(re)].map((x) => [n(x[1]), n(x[2])]).sort((a, b) => a[0] - b[0]);
+  take(c, /依照回答時間對敵方單體發動連續攻擊(\d+)次（效果值：(\d+)，((?:\d+秒內：\d+次、\d+[；，]?)+)）/, (m) => {
+    const t = [...m[3].matchAll(/(\d+)秒內：(\d+)次、(\d+)/g)].sort((a, b) => a[1] - b[1]);
+    push({ type: "asDamage", target: "single", eff: { byTime: { base: n(m[2]), tiers: t.map((x) => [n(x[1]), n(x[3])]) } }, hits: { byTime: { base: n(m[1]), tiers: t.map((x) => [n(x[1]), n(x[2])]) } } });
+  });
+  take(c, /依照回答時間連續攻擊敵方單體(\d+)次（(\d+)秒以上：(\d+)、((?:\d+秒內：\d+[、]?)+)）/, (m) => { push({ type: "asDamage", target: "single", eff: { byTime: { base: n(m[3]), tiers: TT(m[4], /(\d+)秒內：(\d+)/g) } }, hits: n(m[1]) }); });
+  take(c, /依照回答時間進行提升給予敵方全體的傷害（(\d+)秒以上：(\d+)，((?:\d+秒內：\d+[，]?)+)）/, (m) => { push({ type: "asDamage", target: "all", eff: { byTime: { base: n(m[2]), tiers: TT(m[3], /(\d+)秒內：(\d+)/g) } } }); });
+  take(c, /依照回答時間進行連續攻擊（((?:\d+秒內：\d+次[、，]?)+)）/, (m) => { const d = last(fx, "asDamage"); if (!d) return false; d.hits = { byTime: { base: d.hits ?? 1, tiers: TT(m[1], /(\d+)秒內：(\d+)次/g) } }; }); // 沒回答到任何一段＝原連擊數
+  take(c, /對敵方(全體|單體)(?:造成|加重)傷害（效果值：(\d+)）/, (m) => { push({ type: "asDamage", target: T(m[1]), eff: n(m[2]) }); });
+  take(c, R("依照連鎖數提升給予(AT)屬性以外敵方單體的特效傷害（效果值：(\\d+)((?:、\\d+連鎖以上：\\d+)+)）"), (m) => { push({ type: "asDamage", target: "single", eff: { byChain: [[0, n(m[2])], ...[...m[3].matchAll(/(\d+)連鎖以上：(\d+)/g)].map((x) => [n(x[1]), n(x[2])])] }, onlyAttr: { attrs: attrList(m[1]), except: true } }); });
+  take(c, /回答時間在(\d+)秒內則再增加連擊數並加重連擊傷害（效果值：1、(\d+)）(?:（上限：\d+階段）)?/, (m) => { const d = last(fx, "asDamage"); if (!d || typeof d.hits !== "number") return false; const cond = { fastAnswer: true, within: n(m[1]) }; d.hitsIf = { cond, hits: d.hits + 1 }; (d.extra ||= []).push({ cond, eff: n(m[2]) }); });
+  take(c, /，?(?:若(?:平均)?)?回答(?:時間)?越快(?:則)?(?:又)?再?提升(?:連續傷害)?（效果值：(\d+)）（上限：(\d+)階段）/, (m) => addExtra({ fastAnswer: true }, n(m[1]) * n(m[2]), ["asDamage"])); // 假設都答最快＝滿階段
+  take(c, /，?回答越快越提升（效果值：(\d+)）（上限：(\d+)階段）/, (m) => addExtra({ fastAnswer: true }, n(m[1]) * n(m[2]), ["asTeamBuff"]));
+  take(c, /，?若於(\d+)秒之內回答減輕更多（效果值：(\d+)）/, (m) => addExtra({ fastAnswer: true, within: n(m[1]) }, n(m[2]), ["asPartyReduce"]));
   // 依回答時間：假設都答最快（rules.assumeFastAnswer）→ 取最高階段；「（上限值：200）」「（上限：4階段）」＝最高階段時的累計加成
   take(c, /，?若回答快則(?:又)?再提升(?:連擊)?(?:傷害)?（效果值：(\d+)）（上限(?:值：(\d+)|：(\d+)階段)）/, (m) => addExtra({ fastAnswer: true }, m[2] ? n(m[2]) : n(m[1]) * n(m[3])));
   // 複屬性封印・詛咒：shortcut: 模擬器沒有複屬性封印，只看詛咒，加入封印時再補
@@ -1557,7 +1575,7 @@ export function parseAS(info) {
   take(c, /(\d+)連鎖且問題類型擁有2種顏色，可提升給予敵方的傷害；擁有3種顏色時又再提升\[(\d+)%,(\d+)%,(\d+)%\]/, (m) => { push({ type: "asDamage", target: "single", eff: { byColors: [[1, n(m[2]) - 100], [2, n(m[3]) - 100], [3, n(m[4]) - 100]] }, cond: { chainAtLeast: n(m[1]) } }); });
   take(c, /提升給予敵方的傷害，(\d+)連鎖時(?:又)?再(?:加重傷害|提升)\[(\d+)%,(\d+)%\]/, (m) => { const L = c.cur || lead; if (!L?.chainAtLeast) return false; push({ type: "asDamage", target: "single", eff: { byChain: [[0, 0], [L.chainAtLeast, n(m[2]) - 100], [n(m[1]), n(m[3]) - 100]] } }); });
   take(c, /，?若回答快則(?:又)?再(?:加重傷害|提升傷害|提升)（效果值：(\d+)）(?:（上限值：(\d+)階段）|（上限值：(\d+)）)/, (m) => { const d = last(fx, ["asDamage", "asHeal", "asTeamBuff"]); if (!d) return false; (d.extra ||= []).push({ cond: { fastAnswer: true }, eff: m[3] ? n(m[3]) : n(m[1]) * n(m[2]) }); });
-  take(c, /，?若(?:回答快|於(\d+)秒之內回答)則(?:又)?再(?:加重傷害|提升傷害|提升)（效果值：(\d+)）/, (m) => addExtra({ fastAnswer: true, ...(m[1] ? { within: n(m[1]) } : {}) }, n(m[2])));
+  take(c, /，?若(?:回答快|於(\d+)秒之內回答)則(?:又)?再(?:加重傷害|加重|提升傷害|提升)（效果值：(\d+)）/, (m) => addExtra({ fastAnswer: true, ...(m[1] ? { within: n(m[1]) } : {}) }, n(m[2])));
   take(c, /，?問題類型擁有2種顏色時則可(\d+)連擊，3種顏色時則可(\d+)連擊/, (m) => { const d = last(fx, "asDamage"); if (!d || typeof d.hits !== "number") return false; d.hits = { byColors: [[1, d.hits], [2, n(m[1])], [3, n(m[2])]] }; });
   // shortcut: 「並改為10連擊」沒寫條件，猜成 3 種顏色時；有實測再改
   take(c, /，?並改為(\d+)連擊/, (m) => { const d = last(fx, "asDamage"); if (!d || typeof d.hits !== "number") return false; d.hits = { byColors: [[1, d.hits], [3, n(m[1])]] }; });

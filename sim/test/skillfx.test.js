@@ -2422,3 +2422,35 @@ test("h2 敵人憤怒：turnEnd／turnAtLeast", () => {
   assert.ok(!run({ type: "turnEnd", value: 3 }, 2)); assert.ok(run({ type: "turnEnd", value: 3 }, 3));
   assert.ok(!run({ type: "turnAtLeast", value: 3 }, 2)); assert.ok(run({ type: "turnAtLeast", value: 3 }, 3));
 });
+test("h2 解析：依致命傷害次數（自己充填／連鎖／回復）", () => {
+  let r = parseSS("無視技能反彈給予敵方全體雷屬性傷害（效果值：100），並依照給予敵方致命傷害的次數賦予自己技能充填的效果（效果值：1）（上限：5階段）");
+  assert.ok(r.fx.some((f) => f.type === "chargePerKill" && f.self && f.value === 1 && f.max === 5));
+  r = parseSS("無視技能反彈給予敵方全體水屬性傷害（效果值：1000），且攻擊的敵方數越多，連鎖數增加越多（每多一張卡片增加連鎖數：1、3、7、15、31），再依照給予敵方致命傷害的次數賦予增加連鎖數的效果（效果值：5）");
+  assert.equal(r.status, "full"); assert.ok(r.fx.some((f) => f.type === "chainPerKill" && f.value === 5)); assert.ok(r.fx.some((f) => f.type === "chainByTargets"));
+  r = parseSS("無視技能反彈給予敵方全體雷、火屬性傷害（效果值：100），再依照給予敵方致命傷害的次數回復全體隊友的HP（效果值：20）（上限：5階段）（並不會因使用特殊技能而重置次數）");
+  assert.equal(r.status, "full"); assert.ok(r.fx.some((f) => f.type === "healPerKill" && f.pct === 20 && f.max === 5));
+});
+test("h2 解析：回答時間分段／特殊問題類型", () => {
+  let r = parseAS("依照回答時間對敵方單體發動連續攻擊2次（效果值：1000，4秒內：3次、1250；3秒內：4次、1500；2秒內：5次、1750；1秒內：6次、2000）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].hits, { byTime: { base: 2, tiers: [[1, 6], [2, 5], [3, 4], [4, 3]] } });
+  r = parseAS("依照回答時間進行提升給予敵方全體的傷害（3秒以上：100，3秒內：275，2秒內：450，1秒內：625）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].eff, { byTime: { base: 100, tiers: [[1, 625], [2, 450], [3, 275]] } });
+  r = parseAS("對敵方全體造成傷害（效果值：20），若於2秒之內回答則再加重傷害（效果值：75）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].extra, [{ cond: { fastAnswer: true, within: 2 }, eff: 75 }]);
+  r = parseAS("對敵方單體進行2次連續攻擊（效果值：100），回答時間在2秒內則再增加連擊數並加重連擊傷害（效果值：1、500）（上限：2階段）");
+  assert.equal(r.status, "full"); assert.equal(r.fx[0].hitsIf.hits, 3);
+  r = parseAS("提升全體隊友的攻擊力（效果值：100），回答越快越提升（效果值：60）（上限：4階段）");
+  assert.equal(r.status, "full"); assert.equal(r.fx[0].extra[0].eff, 240);
+  r = parseAS("問題類型擁有2種、3種顏色時回復全體隊友的HP（效果值：30、34），若為特殊問題類型時再減輕全屬性傷害20%");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.at(-1).cond, { specialQuestion: true });
+});
+test("h2 引擎：回答時間分段（byTime）與擊殺回復", () => {
+  const dmg = (time) => {
+    const t = exTeam([{ attr: ["火"], as1: { fx: parseAS("依照回答時間連續攻擊敵方單體2次（4秒以上：100、4秒內：450、3秒內：800、2秒內：1150、1秒內：1500）").fx } }], [false], [{ pos: "中", attr: "水", hp: 1e12 }]);
+    runTurn(t, { ss: [], answer: { color: "火", time } }); return 1e12 - t.enemies[0].hp;
+  };
+  assert.ok(dmg(1) > dmg(3) && dmg(3) > dmg(4), "越快越痛");
+  const h = exTeam([{ attr: ["火"], ss1: { name: "x", cd: 1, fx: parseSS("無視技能反彈給予敵方全體火屬性傷害（效果值：100），再依照給予敵方致命傷害的次數回復全體隊友的HP（效果值：10）（上限：5階段）").fx } }], [false], [{ pos: "中", attr: "水", hp: 1 }]);
+  h.party[0].hp = 100; h.party[0].charge = 9; runTurn(h, { ss: [{ pos: 1 }], answer: null });
+  assert.ok(h.party[0].hp >= 100 + maxHp(h, h.party[0]) * 0.1 - 1, "打倒 1 隻：回復 10%");
+});

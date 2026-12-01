@@ -43,6 +43,7 @@ const pick = (v, ctx) => {
   if (v.byCrystals) return v.byCrystals[Math.min(ctx.crystals, v.byCrystals.length - 1)];
   if (v.byChain) return tier(v.byChain, ctx.chain);
   if (v.byColors) return tier(v.byColors, ctx.colors ?? 1);
+  if (v.byTime) return (v.byTime.tiers.find(([s]) => ctx.sec <= s) ?? [0, v.byTime.base])[1]; // 依回答秒數：tiers 由小到大列「N秒內」，都不符合＝N秒以上（base）；tiers 要照秒數遞增排
   if (v.bySsUsed) return tier(v.bySsUsed, ctx.ssUsed ?? 0);
   if (v.byAttrTypes) return tier(v.byAttrTypes, ctx.attrCount);
   if (v.byHitsTaken) return tier(v.byHitsTaken, ctx.hitsTaken ?? 0);
@@ -422,6 +423,7 @@ export function condOK(st, u, cond, colors = 1) {
   if (cond.colorsAtLeast != null && colors < cond.colorsAtLeast) return false;
   if (cond.colorsTotalAtLeast != null && (st.counters?.colorsTotal || 0) < cond.colorsTotalAtLeast) return false; // 任務中回答過的顏色累計（每題最多算 5）
   if (cond.hitsTakenAtLeast != null && (st.hitsTaken || 0) < cond.hitsTakenAtLeast) return false;
+  if (cond.specialQuestion && !st.team.panelSpecial) return false; // 「若為特殊問題類型時」：盤面有特殊效果（shortcut: 不分這題是不是轉換格）
   if (cond.fastAnswer && !fastOK(st, cond.within)) return false; // 「若回答快則…」：預設假設都答得快
   if (cond.ssUsedAtLeast != null && (st.ssUsedTotal || 0) < cond.ssUsedAtLeast) return false;
   if (cond.counterAtLeast && (st.counters?.[cond.counterAtLeast.k] || 0) < cond.counterAtLeast.n) return false; // asCount＝已發動 AS 次數；swaps＝主複屬性反轉次數
@@ -1003,7 +1005,7 @@ function onLEnter(st, u, when, batch = false) {
 }
 
 // ---------- SS ----------
-function ctxOf(st, u) { return { attrCount: attrCount(st), crystals: u.crystals.filter((c) => c.active).length, chain: st.chain, ssUsed: st.ssUsedTotal || 0, hitsTaken: st.hitsTaken || 0, asHits: st.counters?.asHits || 0, swaps: st.counters?.swaps || 0, healed: st.counters?.healed || 0, dmgTaken: st.counters?.damageTaken || 0, colorsTotal: st.counters?.colorsTotal || 0, icons: st.counters?.statusIcons || 0, enemyHp: enemyTotal(st) }; }
+function ctxOf(st, u) { return { sec: st.rules.assumeFastAnswer === false ? 99 : (st.answerTime ?? st.rules.answerTime), attrCount: attrCount(st), crystals: u.crystals.filter((c) => c.active).length, chain: st.chain, ssUsed: st.ssUsedTotal || 0, hitsTaken: st.hitsTaken || 0, asHits: st.counters?.asHits || 0, swaps: st.counters?.swaps || 0, healed: st.counters?.healed || 0, dmgTaken: st.counters?.damageTaken || 0, colorsTotal: st.counters?.colorsTotal || 0, icons: st.counters?.statusIcons || 0, enemyHp: enemyTotal(st) }; }
 
 function useSS(st, u, want) {
   const ready = (ss) => ss && u.charge >= ssCd(u, ss);
@@ -1037,9 +1039,10 @@ function useSS(st, u, want) {
   // 強化精靈：持續回合內，被詛咒等解除的效果會在回合結束時補回（玩家說明）
   if (spirit) st.team.spirit = { turns: Math.max(1, ...ss.fx.map((g) => g.turns || 0)), buffs: (st.team.buffs || []).filter((b) => !spirit.buffs.includes(b)), reduces: (st.team.reduces || []).filter((r) => !spirit.reduces.includes(r)), regen: st.team.regen, stat: st.party.map((x, i) => ({ u: x, hp: (x.statUp?.hp || 0) - (spirit.stat[i]?.hp || 0), atk: (x.statUp?.atk || 0) - (spirit.stat[i]?.atk || 0) })) };
   for (const f of ss.fx) if (f.type === "chainPerKill") { const k = Math.min(f.max ?? 99, st.enemies.filter((e) => e.dead).length - dead0); if (k > 0) { st.chain += f.value * k; log(st, `　　擊殺 ${k} 隻 → 連鎖 +${f.value * k}`); } } // 擊殺才加連鎖
+  for (const f of ss.fx) if (f.type === "healPerKill") { const k = Math.min(f.max, st.enemies.filter((e) => e.dead).length - dead0); if (k > 0) { st.party.filter((x) => !x.dead).forEach((x) => healUnit(st, x, maxHp(st, x) * f.pct * k / 100)); log(st, `　　擊殺 ${k} 隻 → 全體回復 ${f.pct * k}%`); } }
   for (const f of ss.fx) if (f.type === "chargePerKill") { // 逆襲大魔術：依這次的擊殺數給全體隊友充填
     const kills = Math.min(f.max, st.enemies.filter((e) => e.dead).length - dead0);
-    if (kills > 0) { st.party.filter((x) => !x.dead).forEach((x) => addCharge(st, x, f.value * kills)); log(st, `　　擊殺 ${kills} 隻 → 全員充能 +${f.value * kills}`); }
+    if (kills > 0) { st.party.filter((x) => !x.dead && (!f.self || x === u)).forEach((x) => addCharge(st, x, f.value * kills)); log(st, `　　擊殺 ${kills} 隻 → 全員充能 +${f.value * kills}`); }
   }
   (u.ssBase ||= {})[ss.name] = { ...st.counters }; // 累積型計數放完這個 SS 就歸零重算
   // shortcut: 只要 fx 裡有傷害就算「攻擊特殊技能」，之後要精準再依技能類型名單判斷
