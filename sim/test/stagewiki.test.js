@@ -457,3 +457,29 @@ test("狀態圖示：強化精靈＋結晶＝每人 4 條；覆蓋不算；被�
   assert.equal(icons(), 16);
   assert.ok(st.team.reduces.length > 0 && st.party[1].statUp.atk > 0);
 });
+
+test("打完整戰的回合：buff 回合數不減、debuff 照減", async () => {
+  const { parseSS } = await import("../skillfx.js");
+  const mk = (id, extra = {}) => ({ id, name: "卡" + id, short: "卡" + id, attr: ["水"], race: "神族", base: { hp: 10000, atk: 1000 }, potentials: [], ...extra });
+  const buff = { name: "強化", cd: 1, fx: [...parseSS("提升全體隊友的攻擊力3回合（效果值：500）").fx, { type: "damage", target: "all", attrs: ["水"], pct: 100, hits: 1 }] };
+  const db = { cards: { 1: mk(1, { ss1: buff }), 2: mk(2) }, crystals: {} };
+  const st = buildParty({ team: [{ card: 1, pots: 0 }, { card: 2, pots: 0 }] }, db);
+  startBattle(st, { name: "t", enemies: [{ pos: "中", attr: "火", hp: 1, cycle: [[]] }] }, 1);
+  st.party[0].charge = 9; st.party[1].sealed = 3;
+  runTurn(st, { ss: [{ pos: 1 }], answer: { color: "水" } }); // SS 打死唯一的敵人
+  assert.equal(st.team.buffs[0].turns, 3);
+  assert.equal(st.party[1].sealed, 2);
+});
+
+test("L 狀態的 EX-AS 精靈上不了 SS 給的狀態（減傷），其他隊友照吃", async () => {
+  const { parseSS } = await import("../skillfx.js");
+  const mk = (id, extra = {}) => ({ id, name: "卡" + id, short: "卡" + id, attr: ["水"], race: "神族", base: { hp: 100000, atk: 1000 }, potentials: [], ...extra });
+  const db = { cards: { 1: mk(1, { ss1: { name: "減傷", cd: 1, fx: parseSS("賦予全體隊友減輕全屬性傷害的效果3回合（效果值：50）").fx } }), 2: mk(2) }, crystals: {} };
+  const st = buildParty({ team: [{ card: 1, pots: 0 }, { card: 2, pots: 0 }] }, db);
+  startBattle(st, { name: "t", enemies: [{ pos: "中", attr: "火", hp: 1e9, cycle: [[{ type: "attackAll", dmg: 10000 }]] }] }, 1);
+  st.party[0].charge = 9; st.party[1].inL = true;
+  const hp0 = st.party.map((u) => u.hp);
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(hp0[0] - st.party[0].hp, 5000);
+  assert.equal(hp0[1] - st.party[1].hp, 10000);
+});

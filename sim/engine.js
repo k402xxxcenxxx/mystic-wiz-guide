@@ -368,6 +368,10 @@ function count(st, k, v) { (st.counters ||= {})[k] = (st.counters[k] || 0) + v; 
 // 狀態圖示（玩家說明）：隊員身上的每一條 buff／debuff 各算一個圖示（領域上的不算）；同一條覆蓋不算，消失後再補上才算
 // → 每位隊員記下目前有哪些圖示，同步時「新出現的」才計數。shortcut: 同類型的不同來源（兩個不同 SS 的加攻）合成一個圖示，要精準再依來源分開
 function iconKeys(st, u) {
+  if (u.inL) return iconKeysRaw(st, u).filter((k) => k === "statUp" || k[0] === "-" || k === "asReduce");
+  return iconKeysRaw(st, u);
+}
+function iconKeysRaw(st, u) {
   const t = st.team, on = (b) => (!b.owner || b.owner === u) && (!b.units || b.units.includes(u)) && attrMatch(b.filter, u) && whoMatch(u, b.who);
   const k = [];
   if ((t.buffs || []).some(on)) k.push("atkBuff");
@@ -449,7 +453,7 @@ function takenMult(st, u, phase, attr, race) {
   for (const t of u.takenBy) if ((t.attrs ? attr && t.attrs.includes(attr) : race && t.races.includes(race))) m *= t.value;
   if (st.team.panelReduce && phase !== "ss") m *= 1 - st.team.panelReduce / 100;
   if (st.rules.asPartyReduce && st.team.asReduce && phase === "enemy") m *= 1 - st.team.asReduce / 100;
-  for (const r of st.team.reduces || []) if ((!r.owner || r.owner === u) && (!r.attrs || !attr || r.attrs.includes(attr))) m *= 1 - r.value / 100;
+  for (const r of u.inL ? [] : st.team.reduces || []) if ((!r.owner || r.owner === u) && (!r.attrs || !attr || r.attrs.includes(attr))) m *= 1 - r.value / 100;
   return m;
 }
 function hurtAlly(st, u, raw, phase, why, src, pierce) {
@@ -458,10 +462,10 @@ function hurtAlly(st, u, raw, phase, why, src, pierce) {
   for (const t of pierce ? [] : u.takenFlat) if (!t.attrs || (src?.attr && t.attrs.includes(src.attr))) d = Math.max(0, d - t.value);
   if (phase === "enemy" || phase === "pre" || phase === "anger") { st.hitsTaken = (st.hitsTaken || 0) + 1; count(st, "hitsTaken", 1); count(st, "damageTaken", d); st.party.forEach((x) => { x.cdHits = st.hitsTaken; }); } // 累計承受傷害（每位隊友被打一下算一次；推測）；cdHits 給 cdReduce 用（shortcut: 累計不歸零，放過 SS 也不重算）
   // 阻隔傷害兩種：EX-AS（純粹夢魔 L）每一下扣固定值（5-2 實戰 HP 對得上）；SS「使 N 以下的傷害失效」是門檻
-  if (!pierce && st.team.allyBlockTurns > 0 && phase === "enemy") d = st.team.allyBlockMode === "threshold" ? (d <= st.team.allyBlock ? 0 : d) : Math.max(0, d - st.team.allyBlock);
+  if (!pierce && st.team.allyBlockTurns > 0 && phase === "enemy" && !(u.inL && st.team.allyBlockSS)) d = st.team.allyBlockMode === "threshold" ? (d <= st.team.allyBlock ? 0 : d) : Math.max(0, d - st.team.allyBlock);
   const hp0 = u.hp;
   u.hp -= d;
-  if (u.hp <= 0 && st.team.guts && st.team.guts.turns > 0 && !u.gutsUsed) {
+  if (u.hp <= 0 && st.team.guts && st.team.guts.turns > 0 && !u.gutsUsed && !u.inL) {
     u.gutsUsed = true; u.hp = maxHp(st, u) * st.team.guts.pct / 100;
     log(st, `　${u.name} 起死回生（${st.team.guts.pct}%）`);
   }
@@ -721,6 +725,7 @@ function checkL(st, when, defer = false) {
     if (u.dead || u.inL || !u.card.ss2 || !u.card.lPotentials) continue;
     if (u.charge >= ssCd(u, u.card.ss2) && exMet(st, u)) {
       u.inL = true;
+      u.counter = null; u.guard = null; // 進 L：自己身上隊友給的狀態全部消失（基礎能力數值提升除外），L 期間也上不去（玩家說明）。shortcut: 潛能「刻印」可以在 L 狀態施加，刻印還沒建模
       count(st, "lCount", 1);
       log(st, `　${u.name} 進入傳奇型態（${when}）`);
       if (defer) { (st.pendingL ||= []).push(u); continue; }
@@ -1043,7 +1048,7 @@ function ssEffect(st, u, f, ctx, meta) {
       break;
     }
     case "teamReduce": (st.team.reduces ||= []).push({ value: f.value, turns: f.turns, attrs: f.attrs, owner: f.selfOnly ? u : null }); log(st, `　　減傷 ${f.value}%（${f.turns} 回合）`); break;
-    case "allyBlock": st.team.allyBlock = f.value + perCountSum(st, f.perCount, u); st.team.allyBlockTurns = f.turns; st.team.allyBlockMode = f.mode || "threshold"; break;
+    case "allyBlock": st.team.allyBlock = f.value + perCountSum(st, f.perCount, u); st.team.allyBlockTurns = f.turns; st.team.allyBlockMode = f.mode || "threshold"; st.team.allyBlockSS = true; break;
     case "guts": st.team.guts = { pct: f.pct, turns: f.turns }; st.party.forEach((x) => { x.gutsUsed = false; }); break;
     case "revive": st.party.filter((x) => x.dead && attrMatch(f.filter, x)).forEach((x) => { x.dead = false; x.hp = maxHp(st, x) * pick(f.pct, ctx) / 100; log(st, `　　${x.name} 復活`); }); break;
     case "delay": { const tn = pick(f.turns, ctx); for (const e of f.one ? alive.slice(0, 1) : alive) e.delay = (e.delay || 0) + tn; log(st, `　　敵人攻擊延遲 ${tn} 回合`); break; }
@@ -1182,11 +1187,11 @@ function answer(st, ans) {
     const pen = left && !left.dead && asOf(left)?.fx.find((g) => g.type === "asRightNeighborMult");
     if (pen) mult *= pick(pen.value, ctxOf(st, left));
     // AS 倍率強化：多個來源「相加再減 1」（維基）
-    const mults = (st.team.asMults || []).filter((m) => whoMatch(u, m.who));
+    const mults = (u.inL ? [] : st.team.asMults || []).filter((m) => whoMatch(u, m.who));
     const pm = st.team.panelAsMult || 0; // 盤面特殊效果的 AS 倍率強化，一樣「相加再減 1」
     if (mults.length || pm) mult *= 1 + mults.reduce((a, m) => a + (m.mult - 1), 0) + pm;
     // 賦予雙重 AS：多發動幾次，並加傷害
-    const extras = (st.team.asExtras || []).filter((x) => whoMatch(u, x.who));
+    const extras = (u.inL ? [] : st.team.asExtras || []).filter((x) => whoMatch(u, x.who));
     const times = 1 + extras.reduce((a, x) => a + x.times, 0);
     ctx.extraEff = extras.reduce((a, x) => a + x.eff, 0);
     // 「發動左方相鄰精靈的答題技能」：把左邊隊友的 AS 效果當成自己的來算（shortcut: 以自己的攻擊力／條件結算；左邊的強化攻擊 asTeamBuff 不重複發動；左邊也是 copy 或已倒下則無效）
@@ -1208,7 +1213,7 @@ function answer(st, ans) {
 // SS 給的攻擊提升（強化傷害）＋這一題的 AS 強化攻擊＋盤面攻擊提升 → 加到 AS 效果值上（維基：AS 倍率＝100%＋各種效果值）
 function asBuffFor(st, u) {
   let v = st.team.panelAtk || 0;
-  for (const b of [...(st.team.buffs || []), ...(st.team.asTeamBuff || [])]) {
+  for (const b of [...(u.inL ? [] : st.team.buffs || []), ...(st.team.asTeamBuff || [])]) { // L 狀態的 EX-AS 精靈上不了 SS 給的狀態（AS 當題的加攻照算）
     if (b.owner && b.owner !== u) continue;
     if (b.units && !b.units.includes(u)) continue;
     if (!attrMatch(b.filter, u) || (b.filter?.attr && !u.attrs.includes(b.filter.attr)) || (b.filter?.race && u.card.race !== b.filter.race) || (b.filter?.races && !b.filter.races.includes(u.card.race)) || !whoMatch(u, b.who)) continue;
@@ -1222,7 +1227,7 @@ function asBuffFor(st, u) {
 // 爆擊機率（%）：盤面（複色／全色）＋強化附帶的爆擊率，相加、上限 100；答題攻擊用期望值 ×(1＋p×(倍率−1))
 function critOf(st, u, colors) {
   let p = st.answerNatural === false ? 0 : colors >= 3 ? st.rules.critPanel3 : colors >= 2 ? st.rules.critPanel2 : 0; // 轉換格沒有天然爆擊
-  for (const b of [...(st.team.buffs || []), ...(st.team.asTeamBuff || [])]) {
+  for (const b of [...(u.inL ? [] : st.team.buffs || []), ...(st.team.asTeamBuff || [])]) {
     if (!b.crit || (b.owner && b.owner !== u) || (b.units && !b.units.includes(u)) || !attrMatch(b.filter, u) || !whoMatch(u, b.who)) continue;
     p += b.crit;
   }
@@ -1315,7 +1320,7 @@ function asEffect(st, u, f, ctx, target, mult) {
     case "asSelfCharge": addCharge(st, u, pick(f.value, ctx)); break;
     case "asPartyReduce": st.team.asReduce = Math.min(f.cap, pick(f.value, ctx) * Math.min(ctx.attrCount, f.stages)) + extraSum(st, u, f.extra, "eff", ctx.colors) + perCountSum(st, f.perCount, u); break; // 隊長加成不受 cap 限制
     case "asChargeRight": { const r = st.party[u.slot + 1]; if (r) addCharge(st, r, pick(f.value, ctx)); break; } // 右方相鄰隊友技能充填（沒有則無效）
-    case "asAllyBlock": st.team.allyBlock = pick(f.value, ctx); st.team.allyBlockTurns = f.turns; st.team.allyBlockMode = "subtract"; break;
+    case "asAllyBlock": st.team.allyBlock = pick(f.value, ctx); st.team.allyBlockTurns = f.turns; st.team.allyBlockMode = "subtract"; st.team.allyBlockSS = false; break; // AS 給的阻隔：L 狀態也吃得到（5-2 純粹夢魔實測）
     case "asChain": st.team.chainTemp = (st.team.chainTemp || 0) + pick(f.value, ctx); break; // EX-AS「增加連鎖數（持續 1 回合）」：只加在當回合的 AS 傷害，不計入敵人看的連鎖數（5-1 實戰第 2 戰沒有被 C≥10 詛咒）
     case "asChainAdd": addChain(st, pick(f.value, ctx)); break; // AS 賦予增加連鎖數：答題後直接加到連鎖（shortcut: 立刻生效，不分到下一題）
     case "asRightNeighborMult": break; // 由 answer() 對右邊隊友套用
@@ -1359,17 +1364,18 @@ export function runTurn(st, t) {
   if (!st.enemies.every((e) => e.dead)) enemyTurn(st);
   // 回合結束
   const answered = !cleared && t.answer !== null && !t.answer?.wrong;
+  const won = st.enemies.every((e) => e.dead); // 這回合打完整戰：我方 buff 的持續回合不減，debuff 照減（玩家說明）
   st.team.panelReduce = 0;
   st.team.chainTemp = 0;
-  if (st.team.limitBreak > 0) st.team.limitBreak--;
-  if (st.team.adversity > 0) st.team.adversity--;
-  if (st.team.allyBlockTurns > 0) st.team.allyBlockTurns--;
-  if (st.team.chainProtTurns > 0) st.team.chainProtTurns--;
-  for (const b of st.team.statExp || []) if (--b.left <= 0) { b.u.statUp.atk = Math.max(0, b.u.statUp.atk - b.atk); b.u.statUp.hp = Math.max(0, b.u.statUp.hp - b.hp); b.u.hp = Math.min(b.u.hp, maxHp(st, b.u)); }
+  if (!won && st.team.limitBreak > 0) st.team.limitBreak--;
+  if (!won && st.team.adversity > 0) st.team.adversity--;
+  if (!won && st.team.allyBlockTurns > 0) st.team.allyBlockTurns--;
+  if (!won && st.team.chainProtTurns > 0) st.team.chainProtTurns--;
+  for (const b of won ? [] : st.team.statExp || []) if (--b.left <= 0) { b.u.statUp.atk = Math.max(0, b.u.statUp.atk - b.atk); b.u.statUp.hp = Math.max(0, b.u.statUp.hp - b.hp); b.u.hp = Math.min(b.u.hp, maxHp(st, b.u)); }
   if (st.team.statExp) st.team.statExp = st.team.statExp.filter((b) => b.left > 0);
-  for (const x of st.party) if (x.swap && --x.swap.turns <= 0) { x.attrs = x.swap.orig; x.swap = null; x.hp = Math.min(x.hp, maxHp(st, x)); } // 反轉屬性到期
+  for (const x of st.party) if (x.swap && (!won || x.swap.enemy) && --x.swap.turns <= 0) { x.attrs = x.swap.orig; x.swap = null; x.hp = Math.min(x.hp, maxHp(st, x)); } // 反轉屬性到期
   if (st.team.domains) st.team.domains = st.team.domains.filter((d) => --d.left > 0);
-  if (st.team.ssAmp) st.team.ssAmp = st.team.ssAmp.filter((a) => --a.left > 0);
+  if (st.team.ssAmp && !won) st.team.ssAmp = st.team.ssAmp.filter((a) => --a.left > 0);
   if (st.panel) st.panel.turns = Math.max(0, st.panel.turns - 1);
   else { const sp = st.team.panelSpecial; if (sp && (sp.left = (sp.left ?? sp.turns ?? 1) - 1) <= 0) st.team.panelSpecial = null; } // 沒有盤面狀態的特殊效果：照 turns 回合數
   for (const e of st.enemies) {
@@ -1399,14 +1405,14 @@ export function runTurn(st, t) {
   st.team.timed = (st.team.timed || []).filter((t) => t.after > 0);
   // 我方持續效果
   const alive = st.party.filter((u) => !u.dead);
-  for (const r of [st.team.regen, ...(st.team.regenPlus || [])]) if (r?.turns > 0) { alive.forEach((u) => { const h = maxHp(st, u) * r.pct / 100 * advFor(st, u).heal; if (healRevOn(st, u)) hurtHeal(st, u, h); else u.hp = Math.min(maxHp(st, u), u.hp + h); }); r.turns--; }
+  for (const r of [st.team.regen, ...(st.team.regenPlus || [])]) if (r?.turns > 0) { alive.filter((u) => !u.inL).forEach((u) => { const h = maxHp(st, u) * r.pct / 100 * advFor(st, u).heal; if (healRevOn(st, u)) hurtHeal(st, u, h); else u.hp = Math.min(maxHp(st, u), u.hp + h); }); if (!won) r.turns--; }
   if (st.team.drain?.turns > 0) { const d = st.team.drain; (d.self ? alive.filter((x) => x === d.self) : d.units ? alive.filter((x) => d.units.includes(x)) : alive).forEach((u) => { u.hp = Math.max(1, u.hp - (d.flat ?? maxHp(st, u) * d.pct / 100)); }); st.team.drain.turns--; }
   for (const b of st.team.buffs || []) if (b.drain) st.chain = Math.max(0, st.chain - b.drain); // 犧牲連鎖強化：每回合扣連鎖
-  for (const k of ["buffs", "reduces", "asMults", "asExtras", "chainHits", "fieldChains"]) st.team[k] = (st.team[k] || []).filter((b) => --b.turns > 0);
+  if (!won) for (const k of ["buffs", "reduces", "asMults", "asExtras", "chainHits", "fieldChains"]) st.team[k] = (st.team[k] || []).filter((b) => --b.turns > 0);
   for (const b of st.team.chainHits || []) { b.gained = 0; b.extended = false; }
-  st.party.forEach((u) => { if (u.counter && --u.counter.turns <= 0) u.counter = null; });
-  st.party.forEach((u) => { if (u.ssReuse && --u.ssReuse.turns <= 0) u.ssReuse = null; });
-  if (st.team.guts && --st.team.guts.turns <= 0) st.team.guts = null;
+  if (!won) st.party.forEach((u) => { if (u.counter && --u.counter.turns <= 0) u.counter = null; });
+  if (!won) st.party.forEach((u) => { if (u.ssReuse && --u.ssReuse.turns <= 0) u.ssReuse = null; });
+  if (!won && st.team.guts && --st.team.guts.turns <= 0) st.team.guts = null;
   st.party.forEach((u) => { for (const k of ["sealed", "sealSS", "sealAS"]) if (u[k] > 0) u[k]--; if (!u.dead && u.doom != null && --u.doom <= 0) doomKill(st, u); });
   if (st.team.panic > 0) st.team.panic--;
   for (const k of ["stat", "chain"]) if (st.team.lawRev?.[k] > 0) st.team.lawRev[k]--;
@@ -1419,7 +1425,7 @@ export function runTurn(st, t) {
   for (const e of st.enemies) if (!e.dead && e.riot) { e.riotAtk = (e.riotAtk || 0) + e.riot.atkUp; if (--e.riot.turns <= 0) e.riot = null; }
   // 強化精靈：回合結束時把被解除的效果補回來（補回也算新的狀態圖示）
   const sp = st.team.spirit;
-  if (sp && sp.turns-- > 0) {
+  if (sp && (won ? sp.turns : sp.turns--) > 0) {
     for (const b of sp.buffs) if (b.turns > 0 && !(st.team.buffs ||= []).includes(b)) st.team.buffs.push(b);
     for (const r of sp.reduces) if (r.turns > 0 && !(st.team.reduces ||= []).includes(r)) st.team.reduces.push(r);
     if (sp.regen?.turns > 0 && !st.team.regen) st.team.regen = sp.regen;

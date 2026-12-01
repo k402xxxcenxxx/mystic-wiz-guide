@@ -276,7 +276,7 @@ test("引擎：每打倒 N 隻敵人觸發（回復／消耗 MAXHP／連鎖／�
   assert.equal(c.team.chainProtTurns, 1, "擊殺在回合尾結算：保護延續到下一回合");
   runTurn(c, { ss: [], answer: { color: "火", wrong: true } });
   assert.equal(c.chain, 15, "下一回合答錯：連鎖保留");
-  assert.equal(c.team.chainProtTurns, 0);
+  assert.equal(c.team.chainProtTurns, 1, "敵人全滅的回合（打完整戰）buff 回合數不減");
 });
 test("引擎：打倒敵人累積（答題傷害提升、達標後 ATK／HP）", () => {
   const st = p2team([{ ...p2As, fx: p2P("x：每當打倒敵人時，賦予自己答題攻擊傷害提升的效果（打倒2張卡片達上限值：200，持續回合數：永續），打倒2張卡片後再賦予提升基礎能力數值的效果（攻擊力：500、HP：500、持續回合數：1）").fx }],
