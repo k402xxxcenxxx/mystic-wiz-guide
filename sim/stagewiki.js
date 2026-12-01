@@ -34,10 +34,11 @@ const ATTRS = ["火", "水", "雷", "光", "闇"];
 const targetsOf = (t) => (num(t) >= 5 || t === "all" ? null : num(t) || 1); // null＝全體
 // 維基招式（Monster/Skill）→ 引擎行動；沒對應的寫成 note，模擬時會列「未模擬」
 export function skillToAction(t, ctx = {}) {
+  if (t.pos.length > 1 && t.pos[0] === "") t = { ...t, pos: t.pos.slice(1) }; // 維基有時寫成「{{Monster/Skill||屬性特效|…}}」
   const [a1, a2] = t.pos, n = t.named, name = t.pos.length ? a1 : "";
   const turns = num(n.buff_round);
   const note = (text) => ({ type: "note", text: text || wikiSkillText(t) });
-  const all5 = n.target !== undefined && targetsOf(n.target) === null, atk0 = (x) => (ATTRS.includes(x) ? [x] : [...String(x ?? "")].filter((c) => ATTRS.includes(c) || c === "無"));
+  const all5 = n.target !== undefined && targetsOf(n.target) === null, atk0 = (x) => (ATTRS.includes(x) ? [x] : x === "全" ? [...ATTRS, "無"] : [...String(x ?? "")].filter((c) => ATTRS.includes(c) || c === "無"));
   const res = name.match(/^(AS|SS)(?:耐性|抗性)＆(AS|SS)弱(?:體)?化$/); // shortcut: 位置參數順序（輕減率、弱體化率）是猜的，沒對過維基原文
   if (res) return { type: res[1] === "SS" ? "ssResist" : "asResist", rate: num(a2) ?? 0, weak: num(t.pos[2]) ?? 0, ...(turns ? { turns } : {}), ...(all5 ? { all: true } : {}) };
   switch (name) {
@@ -75,14 +76,18 @@ export function skillToAction(t, ctx = {}) {
     case "全體防護牆": case "防護牆": return { type: "barrier", mode: "amount", value: num(a2) ?? 0, ...(name === "防護牆" ? { target: "self" } : {}) };
     case "全體多層防護": case "多層防護": return { type: "barrier", mode: "layers", value: num(a2) ?? 1, ...(name === "多層防護" ? { target: "self" } : {}) };
     case "阻隔": case "全體阻隔": return { type: "damageBlock", value: num(n.const ?? a2) ?? 0, ...(name === "全體阻隔" ? { all: true } : {}), ...(turns ? { turns } : {}) };
-    case "屬性特效": return { type: "attackAll", dmg: num(t.pos[2]) ?? 0, note: `${a2}屬性特效` }; // shortcut: 當成全體攻擊（對該屬性的加倍沒算），要精準再加屬性判斷
+    case "屬性特效": {
+      const byAttr = byAttrOf(a2);
+      if (byAttr) return { type: "attackAll", dmg: 0, byAttr }; // 「27000?(對雷)<br>1600?(對光)」：依隊友主屬性取傷害；沒列到的屬性不受傷（shortcut: 猜的，實戰對不上再改）
+      return { type: "attackAll", dmg: num(t.pos[2]) ?? 0, note: `${a2}屬性特效` }; // shortcut: 當成全體攻擊（對該屬性的加倍沒算），要精準再加屬性判斷
+    }
     case "變換問題類型": { const at = [a2, t.pos[2], t.pos[3]].filter((x) => ATTRS.includes(x)); return at.length ? { type: "panelChange", colors: at, ...(turns ? { turns } : {}) } : note(); }
     // --- e3 批：分裂／蓄力／亡者的怨念／盜取／貫穿防禦攻擊／奪取結晶／AS 特殊變化／類型變化／反轉力場／暴亂／AD。參數名多半是猜的（維基沒範例），對不上就用編輯器改
     case "分裂": return { type: "split", ...(num(n.hp) ? { hp: num(n.hp) } : {}) };
     case "蓄力": return { type: "charge", mult: num(a2) ?? 200 };
     case "亡者的怨念": return { type: "attackAll", dmg: num(n.attack) ?? ctx.attack ?? 0, ...(num(n.dead_up ?? a2) ? { perDead: num(n.dead_up ?? a2) } : {}) }; // shortcut: 每倒一隻 +N 的參數位置是猜的；單體版沒有
     case "盜取": return { type: "ssSteal", dmg: num(n.attack) ?? ctx.attack ?? 0, ...tgtOf(n) };
-    case "貫穿防禦攻擊": return targetsOf(n.target) || !n.target ? { type: "pierceAttack", dmg: num(n.attack) ?? ctx.attack ?? 0, ...(num(n.atks) > 1 ? { hits: num(n.atks) } : {}), ...(targetsOf(n.target) > 1 ? { targets: targetsOf(n.target) } : {}) } : { type: "pierceAttackAll", dmg: num(n.attack) ?? ctx.attack ?? 0 };
+    case "貫穿防禦攻擊": return targetsOf(n.target) || !n.target ? { type: "pierceAttack", dmg: num(n.attack) ?? num(a2) ?? ctx.attack ?? 0, ...(num(n.atks) > 1 ? { hits: num(n.atks) } : {}), ...(targetsOf(n.target) > 1 ? { targets: targetsOf(n.target) } : {}) } : { type: "pierceAttackAll", dmg: num(n.attack) ?? num(a2) ?? ctx.attack ?? 0 };
     case "強制奪取潛在結晶": return { type: "crystalSteal", dmg: num(n.attack) ?? ctx.attack ?? 0, count: num(a2) || 1, ...tgtOf(n) };
     case "AS特殊變化": return { type: "asSpecial", turns: turns || 1, tiers: [] }; // shortcut: 秒數／效果的參數格式不明，只留空殼，要在編輯器補「4秒:傷害-100」
     case "類型變化": return { type: "typeChange", ...(turns ? { turns } : {}), ...(a2 ? { text: a2 } : {}) };
@@ -93,6 +98,12 @@ export function skillToAction(t, ctx = {}) {
     default: return note();
   }
 }
+// 「27000?(對雷)<br>22000?(對火光闇)」→ { 雷: 27000, 火: 22000, 光: 22000, 闇: 22000 }
+const byAttrOf = (x) => {
+  const out = {};
+  for (const [, v, at] of String(x ?? "").replace(/,/g, "").matchAll(/(\d+)\??\s*[（(]對([火水雷光闇無]+)[)）]/g)) for (const c of at) out[c] = Number(v);
+  return Object.keys(out).length ? out : null;
+};
 const tgtOf = (n) => (targetsOf(n.target) ? { targets: targetsOf(n.target) } : { all: true });
 export function wikiSkillText(t) {
   const n = t.named;
@@ -117,7 +128,7 @@ function arrowCycle(text, skills, basic) {
     const tok = (m ? m[1] : raw).trim().replace(/[，,。]+$/, ""), times = m ? Number(m[2]) : 1;
     if (!tok) continue;
     let act;
-    if (/^(全體)?攻擊$/.test(tok)) act = basic();
+    if (/^(全體)?攻擊$/.test(tok)) act = basic(tok);
     else {
       const j = find(ALIAS[tok] || tok);
       if (j < 0) act = { type: "note", text: tok };
@@ -147,9 +158,10 @@ export function enemyFromCard(t, info = {}) {
   const cdRaw = n.cd || "";
   const initM = cdRaw.match(/初始CD\|(\d+)/), lead = num(cdRaw.replace(/\{\{[^}]*\}\}/g, ""));
   const period = lead || (initM ? Number(initM[1]) : 1), initial = initM ? Number(initM[1]) : period;
-  const atk = num(n.attack);
+  const txtAtk = num(((n.note || "").match(/(?<!貫穿)攻擊\[(\d[\d,]*)/) || [])[1]); // attack 欄空白時，說明文字「全體攻擊[2500?]」的數字
+  const atk = num(n.attack) ?? txtAtk;
   const all = /^(all|全體)$/.test(n.attack_target || "");
-  const basic = () => (atk == null ? { type: "note", text: "普通攻擊（維基沒寫傷害，請補）" } : all ? { type: "attackAll", dmg: atk } : { type: "attack", dmg: atk });
+  const basic = (tok = "") => (atk == null ? { type: "note", text: "普通攻擊（維基沒寫傷害，請補）" } : all || tok.startsWith("全體") ? { type: "attackAll", dmg: atk } : { type: "attack", dmg: atk });
   const { list, text } = templates(n.note || "");
   const e = { attr: info.attr || "?", ...(info.attr ? {} : { attrGuess: true }), hp: num(n.hp) ?? 0, name: info.name || n.id, ...(info.race ? { race: info.race } : {}), wiki: n.note ? templates(n.note).text || list.map(wikiSkillText).join("、") : "" };
   // 依「憤怒」把招式分成怒前、怒後
@@ -165,6 +177,10 @@ export function enemyFromCard(t, info = {}) {
   const [txtBefore, txtAfter] = text.split(/憤怒後[，,]?/);
   const cyc = (skills, txt) => arrowCycle(txt || "", skills, basic) || { pre: [], cycle: skills.length ? skills.map((s) => [s.action]) : [[basic()]] };
   const c0 = cyc(normal(before), txtBefore), p = [...pre(before), ...c0.pre];
+  // 「先制…＆全體攻擊[2500?]→」：先制模板裡沒寫攻擊，只寫在說明文字
+  const preTok = (txtBefore || "").split("→")[0];
+  const preAtk = num((preTok.match(/^\s*先制.*?(?<!貫穿)攻擊\[(\d[\d,]*)/) || [])[1]);
+  if (preAtk != null && !p.some((a) => /^(attack|attackAll)$/.test(a.type))) p.push(all || /全體攻擊/.test(preTok) ? { type: "attackAll", dmg: preAtk } : { type: "attack", dmg: preAtk });
   if (p.length) e.preemptive = p;
   Object.assign(e, withCd(c0.cycle, period, initial));
   const death = list.filter((x) => x.pos[0] === "死亡時行動").flatMap((x) => templates(x.pos.slice(1).join("|")).list.map((y) => skillToAction(y)));
@@ -228,7 +244,7 @@ const JUMP_KEY = { enemy: "敵人", ally: "隊友", exas: "EX-AS", field: "領�
 export function fmtAction(a) {
   const L = LABEL[a.type] || a.type;
   switch (a.type) {
-    case "attackAll": case "pierceAttackAll": return `${L} ${a.dmg}${a.perDead ? ` 每倒一隻加${a.perDead}` : ""}`;
+    case "attackAll": case "pierceAttackAll": return `${L} ${a.dmg}${a.perDead ? ` 每倒一隻加${a.perDead}` : ""}${a.byAttr ? Object.entries(a.byAttr).map(([k, v]) => ` 對${k}${v}`).join("") : ""}`;
     case "attack": case "pierceAttack": return `${L} ${a.dmg}${a.hits > 1 ? ` 連擊${a.hits}` : ""}${a.all ? " 全體" : a.targets > 1 ? ` 對象${a.targets}` : ""}`;
     case "hpUp": case "chargeAllies": return `${L} ${a.value}`;
     case "allyPoison": return `${L} ${a.value}${a.turns ? ` 回合${a.turns}` : ""}`;
@@ -274,7 +290,7 @@ export function parseAction(s) {
   const N = num(arg), kv = (k) => num((arg.match(new RegExp(k + "\\s*(\\d+)")) || [])[1]);
   switch (type) {
     case undefined: if (rest.length === 0 && head.startsWith("{")) return JSON.parse(head); throw new Error(`看不懂的行動「${s}」（可用：${ACTION_HELP}）`);
-    case "attackAll": case "pierceAttackAll": return { type, dmg: N ?? 0, ...(kv("每倒一隻[加+]") ? { perDead: kv("每倒一隻[加+]") } : {}) };
+    case "attackAll": case "pierceAttackAll": { const by = Object.fromEntries([...arg.matchAll(/對([火水雷光闇無])(\d+)/g)].map(([, k, v]) => [k, Number(v)])); return { type, dmg: N ?? 0, ...(kv("每倒一隻[加+]") ? { perDead: kv("每倒一隻[加+]") } : {}), ...(Object.keys(by).length ? { byAttr: by } : {}) }; }
     case "attack": case "pierceAttack": return { type, dmg: N ?? 0, ...(kv("連擊") > 1 ? { hits: kv("連擊") } : {}), ...(/全體/.test(arg) ? { all: true } : kv("對象") ? { targets: kv("對象") } : {}) };
     case "hpUp": case "chargeAllies": return { type, value: N ?? 0 };
     case "allyPoison": return { type, value: N ?? 0, ...(kv("回合") ? { turns: kv("回合") } : {}) };

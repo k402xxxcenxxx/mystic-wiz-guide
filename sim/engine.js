@@ -515,9 +515,9 @@ function enemyAction(st, e, a, phase) {
   switch (a.type) {
     case "attackAll": case "pierceAttackAll": {
       const extra = a.perDead ? a.perDead * st.enemies.filter((o) => o.dead).length : 0;
-      const raw = (a.dmg + extra) * curseMult(e) * chargeMult(e);
-      const ds = alive.map((u) => hurtAlly(st, u, raw, "enemy", `${e.pos}攻擊`, e, a.type === "pierceAttackAll"));
-      log(st, `　${e.pos}：全體 ${fmt(raw)} → 每人約 ${fmt(Math.max(...ds, 0))}`);
+      const m = curseMult(e) * chargeMult(e), raw = (a.dmg + extra) * m;
+      const ds = alive.map((u) => hurtAlly(st, u, a.byAttr ? (a.byAttr[u.attrs[0]] ?? 0) * m : raw, "enemy", `${e.pos}攻擊`, e, a.type === "pierceAttackAll")); // byAttr：屬性特效，依隊友當下主屬性（反轉後也算）
+      log(st, `　${e.pos}：全體 ${a.byAttr ? "屬性特效" : fmt(raw)} → 每人約 ${fmt(Math.max(...ds, 0))}`);
       // 物理反擊：待機中的隊友被打到就反擊攻擊者（倍率 100%＋效果值；推測）
       for (const u of alive) if (!u.dead && u.counter?.turns > 0 && !e.dead) {
         const d = hitEnemy(st, e, atkOf(st, u) * (100 + u.counter.eff) / 100 * advFor(st, u).dealt * u.dmgMult, u.attrs[0], "as", { phase: "enemy", phys: true });

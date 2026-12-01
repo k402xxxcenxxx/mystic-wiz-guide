@@ -483,3 +483,20 @@ test("L 狀態的 EX-AS 精靈上不了 SS 給的狀態（減傷），其他隊�
   assert.equal(hp0[0] - st.party[0].hp, 5000);
   assert.equal(hp0[1] - st.party[1].hp, 10000);
 });
+
+test("維基先制：空白第一參數的屬性特效依主屬性、貫穿攻擊傷害寫在位置參數、只寫在說明文字的全體攻擊[N]", () => {
+  const wt = ["== 甲 ==", "{{關卡數據}}",
+    "{{關卡數據/卡片|round=1|id=X|hp=100|attack=|cd=1|note={{Monster/Skill|先制|{{Monster/Skill||屬性特效|27000?(對雷)<br>2500?(對闇水)|target=5}}{{Monster/Skill|貫穿防禦攻擊|5000?|target=5}}}}}}",
+    "{{關卡數據/卡片|round=1|id=Y|hp=100|attack=|cd=1|note={{Monster/Skill|先制|{{Monster/Skill|防禦|全|100|buff_round=11}}}}先制全屬盾＆全體攻擊[2,500?]→全體攻擊}}",
+    "{{關卡數據/結束}}"].join("\n");
+  const [a, b] = parseStagePage(wt, "t").battles.B1.enemies;
+  assert.deepEqual(a.preemptive, [{ type: "attackAll", dmg: 0, byAttr: { 雷: 27000, 闇: 2500, 水: 2500 } }, { type: "pierceAttackAll", dmg: 5000 }]);
+  assert.deepEqual(b.preemptive, [{ type: "defense", rate: 100, attrs: ["火", "水", "雷", "光", "闇", "無"], turns: 11 }, { type: "attackAll", dmg: 2500 }]);
+  assert.deepEqual(b.cycle, [[{ type: "attackAll", dmg: 2500 }]]);
+  assert.deepEqual(parseTurn(fmtTurn(a.preemptive)), a.preemptive);
+  const db = { cards: { 1: { id: 1, name: "甲", short: "甲", attr: ["水"], race: "戰士", base: { hp: 30000, atk: 1 }, potentials: [] }, 2: { id: 2, name: "乙", short: "乙", attr: ["火"], race: "戰士", base: { hp: 30000, atk: 1 }, potentials: [] } }, crystals: {} };
+  const st = buildParty({ team: [{ card: 1, pots: 0 }, { card: 2, pots: 0 }] }, db);
+  const hp0 = st.party.map((u) => u.hp);
+  startBattle(st, { name: "t", enemies: [{ pos: "中", attr: "無", hp: 1e9, preemptive: [a.preemptive[0]], cycle: [] }] }, 1);
+  assert.deepEqual(st.party.map((u, i) => Math.round(hp0[i] - u.hp)), [2500, 0]); // 火沒列到：不受傷
+});
