@@ -353,6 +353,8 @@ function describeCond(c) {
 }
 
 // ---------- 條件（技能說明裡的「N連鎖以上時」「剩餘HP…」等）----------
+// 敵人身上有（其中之一）狀態：特效傷害（EX-AS／AS）的條件。沒建模的狀態（盜取、挑釁、咒印…）不收，由解析端留在 rest
+const enemyHas = (e, states) => states.some((k) => (k === "中毒" ? e.poison > 0 : k === "阻隔傷害" ? e.block > 0 : k === "防禦" ? (e.defs || []).length > 0 : Object.values(e.weaken || {}).some((v) => v > 0)));
 export function condOK(st, u, cond, colors = 1) {
   if (!cond) return true;
   const hpPct = (u.hp / maxHp(st, u)) * 100;
@@ -901,7 +903,7 @@ function exCast(st, u) {
     else if (it.k === "guts") { st.team.guts = { pct: it.pct, turns: T, exas: true, exOwner: u }; st.party.forEach((x) => { x.gutsUsed = false; }); log(st, `　　EX-AS 起死回生 ${it.pct}%`); }
     else if (it.k === "block") { st.team.allyBlock = it.v; st.team.allyBlockTurns = T; st.team.allyBlockMode = "threshold"; st.team.allyBlockSS = false; st.team.allyBlockOwner = u; log(st, `　　EX-AS 阻隔 ${it.v} 以下`); }
   }
-  for (const f of p.fx) mark(() => ssEffect(st, u, f.turns != null ? { ...f, turns: T } : f, ctxOf(st, u), META0(st)));
+  for (const f of p.fx) mark(() => ssEffect(st, u, f.turns != null && !f.keepTurns ? { ...f, turns: T } : f, ctxOf(st, u), META0(st)));
 }
 const inField = (st, u) => st.team.field?.attrs.includes(u.attrs[0]); // 反轉力場的對象：不受技能充填／放電影響
 function addCharge(st, u, n) { if (!u.dead) u.charge = Math.min(maxCd(u), u.charge + n); }
@@ -1104,6 +1106,7 @@ function ssEffect(st, u, f, ctx, meta) {
       const tot = new Map();
       let reflectOK = false;
       if (f.ignoreReflectAt && f.ignoreReflect === false && targets.some((e) => e.reflect) && st.chain >= f.ignoreReflectAt) { st.chain -= f.ignoreReflectAt; reflectOK = true; } // 消耗 N 連鎖才無視反彈
+      if (f.ignoreReflectIf && condOK(st, u, f.ignoreReflectIf)) reflectOK = true; // 條件成立時才解除技能反彈（剩餘 HP 低時）
       for (const e of targets) {
         if (e.reflect && f.ignoreReflect === false && !reflectOK) { st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的 SS 會被 ${e.pos} 反彈（沒有無視技能反彈）`); if (e.reflectAct) { log(st, `　　${e.pos} 反彈 ${u.name} 的 SS`); enemyAction(st, e, e.reflectAct, "enemy"); } continue; } // shortcut: 反彈行動打前排，不一定是出手的精靈
         // 特效：對符合屬性的敵人 +效果值，且倍率另加 100（維基實測）
@@ -1299,6 +1302,7 @@ function ssEffect(st, u, f, ctx, meta) {
         if (w.includes("屬性吸收")) e.absorbs = [];
         if (w.includes("鐵壁防禦") || w.includes("鐵壁")) e.ironwall = false;
         if (w.includes("技能反彈")) { e.reflect = false; e.reflectAct = null; }
+        if (w.includes("物理反擊")) e.asCounter = null; // shortcut: 「單體」也解除所有敵人的（玩家會對準有反擊的那隻），要精準再讓 SS 指定對象
         if (w.includes("SS抗性/AS弱化") || w.includes("AS抗性/SS弱化")) { e.ssTaken = e.asTaken = 1; e.resTurns = null; }
         for (const [k, b] of Object.entries(e.barrier || {})) if (w.includes(b.mode === "layers" ? "屬性多重結界" : "屬性結界")) delete e.barrier[k];
       }
@@ -1411,7 +1415,7 @@ function answer(st, ans) {
     if (ex) {
       ctx.exEff = (ex.eff || 0) + (ex.effChainAt && st.chain >= ex.effChainAt.n ? ex.effChainAt.eff : 0) + (ex.effHp && (u.hp / maxHp(st, u) >= ex.effHp.pct / 100) !== !!ex.effHp.below ? ex.effHp.eff : 0); // shortcut: 「剩餘HP」＝自己的 HP 比例
       if (ex.effChain && st.chain >= ex.effChain.n) { st.chain -= ex.effChain.n; ctx.exEff += ex.effChain.eff; log(st, `　　${u.name} EX-AS 消耗 ${ex.effChain.n} 連鎖，加重 +${ex.effChain.eff}`); } // 每位精靈每題消耗一次
-      if (ex.chainTemp) addChain(st, ex.chainTemp); // EX-AS「增加連鎖數 N 次」：L 期間每題每位 EX-AS 精靈觸發一次，直接加到連鎖（玩家確認；不是暫時連鎖）
+      if (ex.chainTemp) addChain(st, (ex.chainTiers || []).reduce((v, [c, k]) => (st.chain >= c ? k : v), ex.chainTemp)); // EX-AS「增加連鎖數 N 次」：L 期間每題每位 EX-AS 精靈觸發一次，直接加到連鎖（玩家確認；不是暫時連鎖）
     }
     count(st, "asCount", 1);
     let mult = 1;
@@ -1510,7 +1514,8 @@ function asEffect(st, u, f, ctx, target, mult) {
   if (!condOK(st, u, f.cond, ctx.colors)) return;
   switch (f.type) {
     case "asHeal": {
-      const pct = (pick(f.pct, ctx) + asBoostOf(u, ctx).heal + extraSum(st, u, f.extra, "eff", ctx.colors) + perCountSum(st, f.perCount, u)) * advFor(st, u).heal;
+      if (f.flat != null) { healUnit(st, u, f.flat); log(st, `　　${u.name} 回復 ${f.flat}`); break; } // 「回復自己N點HP」固定值
+      const pct =(pick(f.pct, ctx) + asBoostOf(u, ctx).heal + extraSum(st, u, f.extra, "eff", ctx.colors) + perCountSum(st, f.perCount, u)) * advFor(st, u).heal;
       st.party.filter((x) => !x.dead && matches(st, f.filter, x) && attrMatch(f.filter, x)).forEach((x) => healUnit(st, x, maxHp(st, x) * (pct + (f.subBonus && subBonusOK(x, f.subBonus) ? f.subBonus.value * advFor(st, u).heal : 0) + (f.raceBonus?.races.includes(x.card.race) ? f.raceBonus.eff * advFor(st, u).heal : 0)) / 100));
       log(st, `　　${u.name} 回復 ${pct.toFixed(1)}%`);
       break;
@@ -1531,7 +1536,7 @@ function asEffect(st, u, f, ctx, target, mult) {
       const split = f.target === "spread" ? Math.max(1, targets.length) : 1;
       let tot = 0;
       for (const e of targets) {
-        const sp = (f.perPartyAttr ? f.perPartyAttr * Math.min(5, st.party.filter((x) => !x.dead && x.attrs.includes(e.attr)).length) : 0) + (f.special && f.special.attrs.includes(e.attr) && condOK(st, u, f.special.cond, ctx.colors) ? f.special.eff : 0) + [].concat(f.raceSpecial || []).reduce((a, r) => a + (r.races.includes(e.race) !== !!r.except ? r.eff : 0), 0); // raceSpecial 可以是陣列；except＝「X 以外」
+        const sp = (f.perPartyAttr ? f.perPartyAttr * Math.min(5, st.party.filter((x) => !x.dead && x.attrs.includes(e.attr)).length) : 0) + (f.special && f.special.attrs.includes(e.attr) && condOK(st, u, f.special.cond, ctx.colors) ? f.special.eff : 0) + [...(ctx.ex?.specials || []), ...(f.stateSpecial || [])].reduce((a, s) => a + ((s.attrs ? s.attrs.includes(e.attr) : enemyHas(e, s.states)) ? s.eff : 0), 0) + [].concat(f.raceSpecial || []).reduce((a, r) => a + (r.races.includes(e.race) !== !!r.except ? r.eff : 0), 0); // raceSpecial 可以是陣列；except＝「X 以外」
         const cp = critOf(st, u, ctx.colors);
         const raw = (1 + cp / 100 * (st.rules.critMult - 1)) * atkOf(st, u) * (100 + eff + sp) / 100 * (1 + (st.chain + (st.team.chainTemp || 0)) / 100) * advFor(st, u).dealt * u.dmgMult * (u.colorMult && ctx.colors >= u.colorMult.n ? u.colorMult.value : 1) * selfMult * mult / split; // colorMult：shortcut 「答對 N 色」當成 N 色以上，要精準再改成剛好 N 色
         // AS 連擊：每一下都是完整效果值（沿用 5-1 校驗過的算法）；SS 多重魔術才是平分

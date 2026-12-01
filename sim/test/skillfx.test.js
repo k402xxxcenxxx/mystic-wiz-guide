@@ -2310,3 +2310,85 @@ test("g1 網頁規則開關有機率型潛能（luckyProc），沒有已被取�
   const app = fs.readFileSync(path.join(SIM_ROOT, "web/app.js"), "utf8");
   assert.ok(/luckyProc:\s*"/.test(app)); assert.ok(!/centerFirst/.test(app));
 });
+test("g2 解析：強化精靈（持續回復系）——回復＋起死回生／強化傷害／減傷＋能力提升", () => {
+  same(parseSS("逐漸回復全體隊友的HP5回合（效果值：20），並提升250攻擊力和HP（上限值：3000）（發動中無法行動）").fx, [{ type: "regen", pct: 20, turns: 5 }, { type: "statUp", atk: 250, hp: 250, cap: 3000 }]);
+  const a = parseSS("逐漸回復全體隊友的HP5回合，並賦予起死回生、強化傷害的效果（效果值：20、20、350）；又再提升1000攻擊力和HP（上限值：5000）；同時使敵方的異常狀態攻擊失效（發動中無法行動）");
+  assert.equal(a.status, "full");
+  same(a.fx, [{ type: "regen", pct: 20, turns: 5 }, { type: "guts", pct: 20, turns: 5 }, { type: "atkBuff", value: 350, turns: 5 }, { type: "statUp", atk: 1000, hp: 1000, cap: 5000 }]);
+  const b = parseSS("蓄力2回合後，持續回復全體隊友的HP3回合，並賦予減輕全屬性傷害以及提升傷害的效果（效果值：30、30、350）（發動中僅自己無法行動）");
+  same(b.fx, [{ type: "chargeUp", turns: 2 }, { type: "regen", pct: 30, turns: 3 }, { type: "teamReduce", value: 30, turns: 3 }, { type: "atkBuff", value: 350, turns: 3 }, { type: "selfSeal", turns: 3 }]);
+  same(parseSS("賦予全體隊友持續回復和減輕全屬性傷害的效果3回合（效果值：10、10），再賦予提升能力數值的效果（攻擊力＆HP：500，上限值：3000）（發動中僅自己無法行動）").fx.slice(0, 3), [{ type: "regen", pct: 10, turns: 3 }, { type: "teamReduce", value: 10, turns: 3 }, { type: "statUp", atk: 500, hp: 500, cap: 3000 }]);
+  same(parseSS("逐漸回復全體隊友的HP3回合，並減輕傷害（發動中無法行動）[20%,10%]").fx, [{ type: "regen", pct: 20, turns: 3 }, { type: "teamReduce", value: 10, turns: 3 }]);
+  same(parseSS("提升隊友的攻擊力4回合，並減輕傷害（效果值：150、20）（發動中無法行動）").fx, [{ type: "atkBuff", value: 150, turns: 4 }, { type: "teamReduce", value: 20, turns: 4 }]);
+  assert.equal(parseSS("逐漸回復全體隊友的HP3回合（效果值：15），20連鎖時又逐漸回復全體隊友的HP5回合（效果值：10）").fx.filter((f) => f.stack).length, 1, "疊一層的舊寫法不被搶走");
+});
+test("g2 解析：遭受致命傷害復活／復活括號／解除物理反擊／詛咒再加重／低HP解除反彈", () => {
+  same(parseSS("3回合內，使遭受致命傷害的隊友精靈以80%HP狀態復活（僅限一次）").fx, [{ type: "guts", pct: 80, turns: 3 }]);
+  same(parseSS("回復全體隊友的HP，並使火、雷屬性隊友復活[25%,10%]").fx, [{ type: "heal", pct: 25 }, { type: "revive", pct: 10, filter: { attrs: ["火", "雷"] } }]);
+  same(parseSS("回復全體隊友的HP，並回復異常狀態，消耗3連鎖時回復更多[25%,50%]").fx, [{ type: "heal", pct: 25, extra: [{ cond: { consumeChain: 3 }, value: 25 }] }]);
+  same(parseSS("解除敵方單體的物理反擊").fx, [{ type: "dispel", what: "物理反擊" }]);
+  const c = parseSS("無視技能反彈給予敵方全體主、複屬性傷害（效果值：100），若處於詛咒狀態再加重傷害（效果值：1500），反轉屬性精靈越多，則傷害又再提升（效果值：400）（上限：5階段），並解除反轉屬性");
+  assert.equal(c.status, "full"); assert.deepEqual(c.fx[0].extra, [{ cond: { cursed: true }, value: 1500 }]);
+  const d = parseSS("給予敵方全體火屬性傷害（效果值：100），剩餘HP在40%以下時又再解除技能反彈，並加重傷害（效果值：100）").fx[0];
+  assert.deepEqual([d.ignoreReflect, d.ignoreReflectIf, d.extra], [false, { hpBelow: 40 }, [{ cond: { hpBelow: 40 }, value: 100 }]]);
+  same(parseSS("提升自己2000攻擊力和HP，並回復全部HP（上限值：6000）").fx, [{ type: "statUp", self: true, atk: 2000, hp: 2000, cap: 6000 }, { type: "heal", pct: 100, self: true }]);
+  assert.equal(parseSS("將所有問題類型化為火、水、雷屬性5回合，並賦予減輕全屬性傷害和技能充填的效果（效果值：25、3）").fx[0].c1.reduce, 25);
+});
+test("g2 解析：AS 回復自己固定值／連擊分段／AS數量／狀態特效／承受傷害次數／結晶減傷", () => {
+  same(parseAS("回復自己100點HP").fx, [{ type: "asHeal", pct: 0, flat: 100 }]);
+  const a = parseAS("連續攻擊敵方單體3次（效果值：150）；剩餘HP在80%以上時，可連續攻擊敵方單體4次").fx[0];
+  assert.deepEqual(a.hitsIf, { cond: { hpAbove: 80 }, hits: 4 });
+  const b = parseAS("減輕10％全屬性傷害，並連續攻擊敵方單體4次（效果值：100），10連鎖時可連續攻擊6次並加重傷害（效果值：400）").fx[0];
+  assert.deepEqual([b.hitsIf, b.extra], [{ cond: { chainAtLeast: 10 }, hits: 6 }, [{ cond: { chainAtLeast: 10 }, eff: 400 }]]);
+  const c = parseAS("提升火、雷屬性全體隊友的攻擊力（效果值：80），並連續攻擊敵方單體3次（效果值：100），發動的AS數量為30個以上時再提升連擊傷害（效果值：700）");
+  assert.deepEqual(c.fx.find((f) => f.type === "asDamage").extra, [{ cond: { counterAtLeast: { k: "asCount", n: 30 } }, eff: 700 }]);
+  const d = parseAS("提升給予敵方全體的傷害（效果值：30），敵方處於中毒、屬性弱化狀態時則又再提升特效傷害（效果值：1200）");
+  assert.equal(d.status, "full"); assert.deepEqual(d.fx.find((f) => f.type === "asDamage").stateSpecial, [{ states: ["中毒", "屬性弱化"], eff: 1200 }]);
+  const e = parseAS("消耗全體隊友MAXHP的5%，對敵方全體發動分散攻擊（效果值：550），累計承受傷害次數為40次以上時再提升傷害（效果值：2000），80次以上時HP消耗量降為1%");
+  assert.equal(e.status, "full"); assert.deepEqual(e.fx[1].extra, [{ cond: { hitsTakenAtLeast: 40 }, eff: 2000 }]);
+  assert.deepEqual(parseAS("依照裝備中的潛在結晶減輕全體隊友的全屬性傷害（0個：10，1個以上：5）").fx[0].value, { byCrystals: [10, 5] });
+});
+test("g2 解析：EX-AS 中毒／弱化／特效傷害／連鎖分段／持續回合數", () => {
+  const a = parseExEffect("連續2回合發動2次AS，並加重傷害（效果值：100），賦予敵方單體中毒效果（效果值：50000，持續回合數：3）");
+  assert.deepEqual(a.fx, [{ type: "enemyPoison", target: "single", value: 50000, turns: 3, keepTurns: true }]); assert.equal(a.turns, 2); assert.deepEqual(a.rest, []);
+  const b = parseExEffect("減輕10%全屬性傷害，並賦予敵方單體全屬性弱化10回合（效果值：50，持續回合數：4）");
+  assert.deepEqual(b.fx, [{ type: "attrWeaken", attr: "all", value: 50, turns: 4, keepTurns: true, one: true }]); assert.equal(b.turns, 10);
+  const c = parseExEffect("連續2回合發動2次AS，並提升傷害（效果值：100），敵方若為水、雷屬性時再提升特效傷害（效果值：1500）");
+  assert.deepEqual(c.mods, { times: 2, eff: 100, specials: [{ attrs: ["水", "雷"], eff: 1500 }] });
+  assert.deepEqual(parseExEffect("連續2回合發動2次AS，並提升給予中毒狀態敵人的特效傷害（效果值：500）").mods.specials, [{ states: ["中毒"], eff: 500 }]);
+  assert.equal(parseExEffect("提升給予盜取、屬性免疫以及挑釁狀態敵人的特效傷害（效果值：500）").rest.length, 1, "沒建模的狀態不收");
+  const d = parseExEffect("【持續回合數：達成條件時】AS範圍轉為全體化。貫穿防禦，並加重傷害（效果值：2000）。增加連鎖數1次，3連鎖時提升為3次，5連鎖時提升為5次");
+  assert.deepEqual([d.mods.chainTemp, d.mods.chainTiers, d.rest], [1, [[3, 3], [5, 5]], []]);
+  const e = parseExEffect("【持續回合數：1回合】貫穿防禦、阻隔傷害，並依照連鎖數加重傷害（效果值：700，15ch以上：1700）。賦予增加連鎖數的效果（效果值：3）");
+  assert.deepEqual([e.mods.eff, e.mods.effChainAt, e.mods.chainTemp, e.rest], [700, { n: 15, eff: 1000 }, 3, []]);
+  const f = parseExEffect("將問題類型化為火、水、雷屬性2回合，並賦予回復的效果（效果值：10、持續回合數：3）");
+  assert.deepEqual([f.items, f.turns, f.rest], [[{ k: "regen", v: 10 }], 3, []]);
+  assert.equal(parseExEffect("【持續回合數：5回合】全體隊友對敵方的行動進行反擊（效果値：100）").items[0].eff, 100, "「効果値」異體字");
+});
+test("g2 引擎：解除物理反擊清掉敵方 asCounter；低 HP 才無視反彈", () => {
+  const st = exTeam([{ attr: ["火"], ss1: { name: "x", cd: 1, fx: parseSS("解除敵方單體的物理反擊").fx } }], [false]);
+  st.enemies[0].asCounter = { dmg: 100, multi: false, left: 5 };
+  st.party[0].charge = 9; runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(st.enemies[0].asCounter, null);
+  const run = (hpFrac) => {
+    const t = exTeam([{ attr: ["火"], ss1: { name: "x", cd: 1, fx: parseSS("給予敵方全體火屬性傷害（效果值：100），剩餘HP在40%以下時又再解除技能反彈，並加重傷害（效果值：100）").fx } }], [false], [{ pos: "中", attr: "水", hp: 1e12 }]);
+    t.enemies[0].reflect = true; t.party[0].hp = maxHp(t, t.party[0]) * hpFrac; t.party[0].charge = 9;
+    runTurn(t, { ss: [{ pos: 1 }], answer: null }); return 1e12 - t.enemies[0].hp;
+  };
+  assert.equal(run(1), 0, "HP 高：被反彈、沒傷害"); assert.ok(run(0.3) > 0, "HP 在 40% 以下：反彈解除，打得進去");
+});
+test("g2 引擎：EX-AS 特效傷害（狀態／屬性）、連鎖分段、固定回復自己（AS）", () => {
+  const dmg = (text, setup) => {
+    const t = exTeam([exCard({ type: "answers", n: 1 }, text)], [true], [{ pos: "中", attr: "水", hp: 1e12 }]);
+    setup?.(t); runTurn(t, ans); return 1e12 - t.enemies[0].hp;
+  };
+  const base = dmg("【持續回合數：2回合】發動2次AS");
+  assert.ok(dmg("【持續回合數：2回合】發動2次AS。提升給予中毒狀態敵人的特效傷害（效果值：1000）", (t) => { t.enemies[0].poison = 5; }) > base * 3, "中毒的敵人吃特效傷害");
+  assert.ok(Math.abs(dmg("【持續回合數：2回合】發動2次AS。提升給予中毒狀態敵人的特效傷害（效果值：1000）") / base - 1) < 1e-9, "沒中毒不加成");
+  assert.ok(dmg("【持續回合數：2回合】發動2次AS，並提升傷害（效果值：100），敵方若為水屬性時再提升特效傷害（效果值：1000）") > dmg("【持續回合數：2回合】發動2次AS，並提升傷害（效果值：100），敵方若為火屬性時再提升特效傷害（效果值：1000）") * 3, "屬性符合才加");
+  const chainAfter = (text, c0) => { const t = exTeam([exCard({ type: "answers", n: 1 }, text)]); t.chain = c0; runTurn(t, ans); return t.chain; };
+  assert.equal(chainAfter("【持續回合數：2回合】增加連鎖數1次，3連鎖時提升為3次", 5) - chainAfter("【持續回合數：2回合】增加連鎖數1次", 5), 2, "連鎖 ≥3：每題改加 3 次");
+  assert.equal(chainAfter("【持續回合數：2回合】增加連鎖數1次，3連鎖時提升為3次", 0), chainAfter("【持續回合數：2回合】增加連鎖數1次", 0), "連鎖不到：維持 1 次");
+  const h = exTeam([{ attr: ["火"], as1: { fx: parseAS("回復自己100點HP").fx } }], [false]); h.party[0].hp = 1000; runTurn(h, ans);
+  assert.equal(h.party[0].hp, 1100, "AS 固定回復自己 100 點");
+});

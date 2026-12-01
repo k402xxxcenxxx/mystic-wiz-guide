@@ -307,10 +307,10 @@ export function parseLCondition(text) {
 }
 
 // EX-AS 效果文字（as2.exText）→ { turns（null＝條件式，離開條件才收）, mods（答題時的修飾）, items（賦予全體隊友的回復／減傷／加攻，ex＝「若為EX-AS精靈」較大的數值）, fx（其他走 SS 解析）, rest }
-const EXKIND = (s) => (/回復/.test(s) ? "regen" : /減輕/.test(s) ? "reduce" : /攻擊力/.test(s) ? "atk" : null);
+const EXKIND = (s) => (/回復/.test(s) ? "regen" : /減輕/.test(s) ? "reduce" : /增加連鎖數/.test(s) ? "chain" : /攻擊力/.test(s) ? "atk" : null);
 export function parseExEffect(text) {
   const out = { turns: null, mods: {}, items: [], exItems: [], fx: [], rest: [] };
-  let t = String(text || "").replace(/\s+/g, "").replace(/％/g, "%"), m;
+  let t = String(text || "").replace(/\s+/g, "").replace(/％/g, "%").replace(/値/g, "值"), m; // 維基偶爾把「效果值」寫成「效果値」
   const orig = t;
   if ((m = t.match(/【持續回合數：(?:(\d+)回合|達成條件時)】/))) { if (m[1]) out.turns = Number(m[1]); else out.condMarker = true; t = t.replace(m[0], ""); }
   let [base, ...exs] = t.split(/，?若為EX-AS的?精靈則/);
@@ -319,12 +319,12 @@ export function parseExEffect(text) {
   const turn = (v) => { if (v != null && out.turns == null) out.turns = Number(v); };
   const take = (re, fn) => { base = base.replace(re, (...a) => { fn(a); return "，"; }); };
   // 「賦予全體隊友 A、B 及 C 的效果［N回合］（效果值：a、b、c）」；EX-AS 那句常省略 A，效果值個數＝前面那句的個數時依前句順序對應
-  const triple = (seg, items, order) => seg.replace(/賦予(?:全體隊友)?([^（，。]*?)的效果(?:(\d+)回合)?（效果值：([\d、]+)）/, (all, names, tn, vals) => {
+  const triple = (seg, items, order) => seg.replace(/賦予(?:全體隊友)?([^（，。]*?)的效果(?:(\d+)回合)?（效果值：([\d、]+)(?:[，、]持續回合數：(\d+))?）/, (all, names, tn, vals, dur) => {
     const ns = names.split(/以及|[、及和]/).map(EXKIND), vs = vals.split("、").map(Number);
     if (order && vs.length === order.length) ns.splice(0, ns.length, ...order);
-    if (ns.length !== vs.length || ns.some((k) => !k)) return all;
-    turn(tn);
-    ns.forEach((k, i) => items.push({ k, v: vs[i] }));
+    if (ns.length !== vs.length || ns.some((k) => !k) || (items === out.exItems && ns.includes("chain"))) return all;
+    turn(tn); turn(dur); // shortcut: 「持續回合數」＝EX-AS 持續回合（沒寫「N回合」時）；各效果各自的回合數不分開算
+    ns.forEach((k, i) => { if (k === "chain") out.mods.chainTemp = vs[i]; else items.push({ k, v: vs[i] }); }); // 增加連鎖數＝既有的 mods.chainTemp（L 期間每題加連鎖）
     return "";
   });
   base = triple(base, out.items);
@@ -334,6 +334,18 @@ export function parseExEffect(text) {
   take(/(?:AS)?範圍轉為全體化(?:(\d+)回合)?/, (a) => { turn(a[1]); out.mods.all = true; });
   take(/貫穿((?:防禦|阻隔傷害|屬性吸收)(?:[、及](?:防禦|阻隔傷害|屬性吸收))*)(?:(\d+)回合)?/, (a) => { turn(a[2]); out.mods.pierce = { def: /防禦/.test(a[1]), block: /阻隔/.test(a[1]), absorb: /吸收/.test(a[1]) }; }); // 只無視寫到的那一類（玩家確認）：防禦＝敵方防禦（defs）、阻隔傷害＝阻隔（block）、屬性吸收＝目前沒模擬
   take(/加重傷害（效果值：(\d+)）/, (a) => { out.mods.eff = Number(a[1]); });
+  // 賦予敵方中毒／弱化：「N回合（效果值：A，持續回合數：B）」N＝EX-AS 持續、B＝中毒／弱化的回合；沒有「持續回合數」時 N 就是中毒／弱化的回合（keepTurns：引擎不要把回合數蓋成 EX-AS 的）
+  take(/賦予敵方(單體|全體)中毒效果(?:(\d+)回合)?（效果值：(\d+)，持續回合數：(\d+)）/, (a) => { turn(a[2]); out.fx.push({ type: "enemyPoison", target: a[1] === "全體" ? "all" : "single", value: Number(a[3]), turns: Number(a[4]), keepTurns: true }); });
+  take(/(?:，?並)?賦予中毒效果（效果值：(\d+)，持續回合數：(\d+)）/, (a) => { out.fx.push({ type: "enemyPoison", target: "single", value: Number(a[1]), turns: Number(a[2]), keepTurns: true }); }); // shortcut: 接在「賦予敵方單體…弱化」後面，當成同一個單體
+  take(/賦予敵方(單體|全體)(全|[火水雷光闇無])屬性弱化(?:(\d+)回合)?（效果值：(\d+)(?:，持續回合數：(\d+))?）/, (a) => { if (a[5]) turn(a[3]); out.fx.push({ type: "attrWeaken", attr: a[2] === "全" ? "all" : a[2], value: Number(a[4]), turns: Number(a[5] || a[3]), keepTurns: true, ...(a[1] === "單體" ? { one: true } : {}) }); });
+  // 提升傷害（＝加重傷害）、N 連鎖時又再加重／提升：沿用既有 mods
+  take(/(?:提升|加重)(?:給予敵方(?:單體)?的)?傷害(?:(\d+)回合)?（效果值：(\d+)）/, (a) => { turn(a[1]); out.mods.eff = Number(a[2]); });
+  take(/(?<!消耗)(\d+)連鎖時(?:則)?又再(?:加重|提升)（效果值：(\d+)）/, (a) => { out.mods.effChainAt = { n: Number(a[1]), eff: Number(a[2]) }; });
+  // 特效傷害：對屬性或「中毒／阻隔傷害／防禦／屬性弱化」狀態的敵人加成（盜取、挑釁、屬性免疫等沒建模的狀態不收，留在 rest）
+  take(/(?:提升|加重)給予((?:[火水雷光闇無][、・]?)+屬性|(?:(?:中毒|阻隔傷害|防禦|屬性弱化)[、・]?)+狀態)之?敵[人方]的特效傷害(?:(\d+)回合)?（效果值：(\d+)）/, (a) => { turn(a[2]); const at = a[1].endsWith("屬性"); out.mods.specials = [...(out.mods.specials || []), at ? { attrs: attrsOf(a[1]), eff: Number(a[3]) } : { states: a[1].replace(/狀態$/, "").split(/[、・]/), eff: Number(a[3]) }]; });
+  take(/(?:，?並)?(?:敵方若為|若為)([火水雷光闇無、]+)屬性的?(?:敵方單體)?時再提升特效傷害（效果值：(\d+)）/, (a) => { (out.mods.specials ||= []).push({ attrs: attrsOf(a[1]), eff: Number(a[2]) }); });
+  take(/（持續回合數：(\d+)）/, (a) => { turn(a[1]); });
+  take(/提升全體隊友的能力數值（攻擊力：(\d+)、HP：(\d+)）（上限值：(\d+)）/, (a) => { out.fx.push({ type: "statUp", atk: Number(a[1]), hp: Number(a[2]), cap: Number(a[3]) }); });
   take(/消耗(\d+)連鎖時則?又再加重（效果值：(\d+)）/, (a) => { out.mods.effChain = { n: Number(a[1]), eff: Number(a[2]) }; });
   take(/剩餘HP在(\d+)%(以上|以下)時則?又再加重（效果值：(\d+)）/, (a) => { out.mods.effHp = { pct: Number(a[1]), eff: Number(a[3]), below: a[2] === "以下" }; });
   take(/(\d+)連鎖時傷害又再提升（效果值：(\d+)）/, (a) => { out.mods.effChainAt = { n: Number(a[1]), eff: Number(a[2]) }; });
@@ -343,6 +355,8 @@ export function parseExEffect(text) {
     out.fx.push({ type: "chainProtect", turns: 1, bonus: Number(a[4] || a[5]), ...(a[2] ? { colors: Number(a[2]) } : {}), ...(a[3] ? { hpFull: true } : {}), ...(a[6] ? { up: { colors: Number(a[6]), value: Number(a[7]) } } : {}) });
   });
   take(/增加連鎖數(\d+)次(?:(\d+)回合)?/, (a) => { turn(a[2]); out.mods.chainTemp = Number(a[1]); }); // 欄位沿用舊名 chainTemp，但引擎是一般加連鎖數（st.chain += N，L 期間每題每位各加一次；玩家確認）
+  take(/，?(\d+)連鎖時提升為(\d+)次/g, (a) => { if (!out.mods.chainTemp) return; (out.mods.chainTiers ||= []).push([Number(a[1]), Number(a[2])]); }); // 增加連鎖數 N 次，M 連鎖時提升為 K 次（引擎依當下連鎖取最高一段）
+  take(/依照連鎖數加重傷害（效果值：(\d+)，(\d+)ch以上：(\d+)）/, (a) => { out.mods.eff = Number(a[1]); out.mods.effChainAt = { n: Number(a[2]), eff: Number(a[3]) - Number(a[1]) }; }); // 總值寫法：N ch 以上時總共 B，所以加成＝B−A
   take(/賦予增加連鎖數的效果（效果值：(\d+)）/, (a) => { out.mods.chainTemp = Number(a[1]); });
   take(/(僅自己|全體隊友)對敵方的行動進行反擊(?:(\d+)回合)?（效果值：(\d+)）/, (a) => { turn(a[2]); out.items.push({ k: "counter", self: a[1] === "僅自己", eff: Number(a[3]) }); });
   take(/使遭受致命傷害的隊友精靈以(\d+)%HP狀態復活（僅限一次）/, (a) => { out.items.push({ k: "guts", pct: Number(a[1]) }); });
