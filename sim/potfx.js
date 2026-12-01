@@ -215,6 +215,7 @@ function parseTrigger(desc) {
     const g = { type: "engrave", kind: m[1], turns: Number(m[4]), ...(eff ? { eff: Number(eff[1]) } : {}), ...(m[5] ? { races: splitList(m[5]) } : {}) };
     return out([{ type: "onBossEnter", fx: [g] }], `刻印「${m[1]}」${m[2] === "賦予自己" ? "自己" : "目標種族隊友"} ${m[4]} 回合（進頭目戰時）`, "partial");
   }
+  if (/^傳奇型態時可任意變身，並使能力變化/.test(desc)) return out([{ type: "transform" }], "傳奇型態時可變身（手順「NP變身」換成 form2）"); // 變身／化龍：換成維基「<id>-2」頁的卡片（card.form2）
   // 傳奇型態時（發動當下）：弱化／延遲／虛無／AS 次數／回復／減傷／連鎖／阻隔。每段都認得才收（否則交給舊規則）
   if ((m = desc.match(/^傳奇型態時[，、]?(.+?)。?$/))) {
     const fx = [], labels = [];
@@ -262,8 +263,9 @@ function achieveCond(text) {
   return null;
 }
 function parseAchieve(desc, cardId) {
-  let m, cond, eff, name = "";
+  let m, cond, eff, name = "", manual = false;
   if (/\[\[資產魔法\]\]/.test(desc)) {
+    manual = true; // 資產魔法：達成後燈亮，由玩家在手順寫「NP資產魔法」才施放（玩家說明）
     const a = ASSET[cardId];
     if (!a) return { fx: [], applied: false, label: `未套用（資產魔法：資料表沒有卡片 ${cardId ?? "?"}）` };
     [cond, eff, name] = [a.cond, a.ss, a.name];
@@ -282,7 +284,7 @@ function parseAchieve(desc, cardId) {
     fx = r.fx; full = r.status === "full" && !drop; label = `${name || "效果"}（${eff.slice(0, 40)}）`;
   }
   if (!fx.length) return { fx: [], applied: false, label: `未套用（達成型效果沒模擬：${eff.slice(0, 50)}）` };
-  return { fx: [{ type: "onAchieve", cond: c, name, fx }], applied: full ? true : "partial", label: `達成 ${cond.replace(/[「」]/g, "").replace(/^達成/, "").slice(0, 40)} 時：${label}` };
+  return { fx: [{ type: "onAchieve", cond: c, name, ...(manual && { manual: true }), fx }], applied: full ? true : "partial", label: `達成 ${cond.replace(/[「」]/g, "").replace(/^達成/, "").slice(0, 40)} 時：${label}` };
 }
 
 // 維基「傳奇型態條件」文字 → lCondition

@@ -9,6 +9,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const ICON = { 火: "🔥", 水: "💧", 雷: "⚡", 光: "☀", 闇: "🌑", "?": "？" };
 const ANSWERS = [["", "自動"], ["火", "火"], ["水", "水"], ["雷", "雷"], ["光", "光"], ["闇", "闇"], ["2色", "天然2色"], ["3色", "天然3色"], ["ALL", "ALL"], ["轉換", "轉換格"], ["錯", "答錯"]];
 const TIMES = [[null, "<4秒"], [3, "3秒內"], [2, "2秒內"], [1, "1秒內"], [99, "慢答"]];
+const isSS = (s) => !s.swap && !s.asset && !s.transform; // 放 SS 以外的動作：換人、資產魔法、變身
 const bar = (hp, max) => `<div class="bar"><i style="width:${max ? Math.max(0, Math.min(100, (hp / max) * 100)) : 0}%"></i></div>`;
 
 // 一份手順文字跑整個任務（編輯器與方案比較共用）
@@ -74,7 +75,7 @@ export function createHandsEditor({ root, textarea, getCtx }) {
       ${!e.dead && e.next?.length ? `<div class="next">下回合：${esc(fmtTurn(e.next))}</div>` : ""}</button>`).join("")}</div>`;
     // 我方
     html += `<div class="side">我方<span class="muted">（點一下＝放 SS，再點換 SS2／取消）</span></div><div class="cards allies">${before.allies.map((u, k) => {
-      const sss = t.ss.filter((s) => !s.swap), ord = sss.findIndex((s) => s.pos === k + 1), s = sss[ord];
+      const sss = t.ss.filter(isSS), ord = sss.findIndex((s) => s.pos === k + 1), s = sss[ord];
       const r1 = u.charge >= u.need1, r2 = u.need2 != null && u.charge >= u.need2;
       return `<button class="card ${u.dead ? "dead" : ""} ${ord >= 0 ? "on" : ""} ${r1 || r2 ? "ready" : ""}" data-ally="${k + 1}" ${u.dead ? "disabled" : ""}>
         ${ord >= 0 ? `<span class="ord">${"①②③④⑤"[ord]}${s.which === 2 ? "²" : ""}</span>` : ""}
@@ -85,6 +86,13 @@ export function createHandsEditor({ root, textarea, getCtx }) {
     }).join("")}</div>`;
     const swaps = before.allies.map((u, k) => (u.swapTo || t.ss.some((s) => s.swap && s.pos === k + 1) ? k + 1 : 0)).filter(Boolean);
     if (swaps.length) html += `<div class="chips">${swaps.map((k) => `<button data-swap="${k}" class="${t.ss.some((s) => s.swap && s.pos === k) ? "on" : ""}">${k}P 吃蛋糕 → ${esc(before.allies[k - 1].swapTo || "換人")}</button>`).join("")}</div>`;
+    const acts = before.allies.flatMap((u, k) => {
+      const pos = k + 1, out = [];
+      if (u.asset) { const on = t.ss.some((s) => s.asset && s.pos === pos); out.push(u.asset.ready || on ? `<button data-asset="${pos}" class="${on ? "on" : ""}" title="${esc(u.asset.name)}">${pos}P 資產魔法 可用</button>` : `<span class="muted">${esc(u.name)} 資產魔法 ${u.asset.progress}/${u.asset.need}</span>`); }
+      if (u.tf) { const on = t.ss.some((s) => s.transform && s.pos === pos); out.push(u.tf.can || on ? `<button data-tf="${pos}" class="${on ? "on" : ""}">${pos}P NP ${u.transformed ? "解除變身" : "變身"}</button>` : `<span class="muted" title="${esc(u.tf.reason)}">${esc(u.name)}${u.transformed ? "（變身中）" : ""} 不能${u.tf.undo ? "解除" : ""}變身：${esc(u.tf.reason)}</span>`); }
+      return out;
+    });
+    if (acts.length) html += `<div class="chips">${acts.join("")}</div>`;
     html += `<div class="muted">連鎖 ${before.chain}${before.panel ? `｜盤面 ${before.panel.colors === "ALL" ? "ALL" : before.panel.colors.join("")}（保留 ${before.panel.turns}、剩 ${before.panel.cells} 格）` : ""}</div>`;
     // 答題
     const cur = a.wrong ? "錯" : a.converted ? "轉換" : a.color === "ALL" ? "ALL" : a.color || (a.colors > 1 ? a.colors + "色" : "");
@@ -122,12 +130,13 @@ export function createHandsEditor({ root, textarea, getCtx }) {
     if (d.t != null) { ti = Number(d.t); return render(); }
     if (d.foe != null) return edit((t) => { t.answer = { ...t.answer }; if (t.answer.target === d.foe) delete t.answer.target; else t.answer.target = d.foe; });
     if (d.swap != null) return edit((t) => { const k = Number(d.swap), i = t.ss.findIndex((s) => s.swap && s.pos === k); if (i >= 0) t.ss.splice(i, 1); else t.ss.unshift({ pos: k, swap: true }); }); // 換人放在這回合最前面
+    if (d.asset != null || d.tf != null) return edit((t) => { const k = Number(d.asset ?? d.tf), key = d.asset != null ? "asset" : "transform", i = t.ss.findIndex((s) => s[key] && s.pos === k); if (i >= 0) t.ss.splice(i, 1); else t.ss.unshift({ pos: k, [key]: true }); });
     if (d.ally != null) {
       const cur = res.battles.find((y) => y.index === bi + 1), u0 = (ti === 0 ? cur.start : cur.turns[ti - 1])?.allies[Number(d.ally) - 1];
       if (u0?.exas) { const m = root.querySelector(".exnote") || root.insertAdjacentElement("afterbegin", Object.assign(document.createElement("div"), { className: "warn exnote" })); m.textContent = `${u0.name} 是 EX-AS 模式，不能放 SS（進 L 條件：${u0.exProg}）。要放 SS 請到隊伍編輯把它切回 SS。`; return; }
     }
     if (d.ally != null) return edit((t) => {
-      const pos = Number(d.ally), i = t.ss.findIndex((s) => s.pos === pos && !s.swap);
+      const pos = Number(d.ally), i = t.ss.findIndex((s) => s.pos === pos && isSS(s));
       const u = (ti === 0 ? res.battles.find((y) => y.index === bi + 1).start : res.battles.find((y) => y.index === bi + 1).turns[ti - 1])?.allies[pos - 1];
       if (i < 0) t.ss.push({ pos });
       else if (!t.ss[i].which && u?.need2 != null) t.ss[i].which = 2; // 有 SS2：第二下改放 SS2

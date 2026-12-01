@@ -66,7 +66,7 @@ function skillBlock(doc, ...classes) {
 
 // 一張卡：一般頁＋傳奇型態頁 → 跟 cards.json 同格式（技能只有文字，fx 留空，由模擬器標成「未建模」）
 export function fetchCard(id) {
-  return cached(`wiki:card:v3:${id}`, async () => {
+  return cached(`wiki:card:v4:${id}`, async () => {
     const p = await parsePage(`卡片資料/${id}`);
     const d = p.doc;
     const attr = [];
@@ -104,6 +104,10 @@ export function fetchCard(id) {
         card.skillCats.push(...L.cats.filter((c) => /^(答題技能2|特殊技能2)\//.test(c)));
       } catch (e) { card.warn = "傳奇型態頁讀不到：" + e.message; }
     }
+    // 變身／化龍：變身後的卡是另一頁「卡片資料/<id>-2」（含 /L），存成 card.form2（引擎 NP變身換成它）
+    if (!/-2$/.test(String(id)) && (card.lPotentials || []).some((p) => p.fx?.some((f) => f.type === "transform"))) {
+      try { card.form2 = await fetchCard(`${id}-2`); } catch (e) { card.warn = [card.warn, "變身後的卡片頁讀不到：" + e.message].filter(Boolean).join("；"); }
+    }
     return card;
   }).then(modelSkills);
 }
@@ -119,6 +123,7 @@ export function modelSkills(card) {
     const r = parse(sk.text, { type: sk.type });
     sk.fx = r.fx; sk.parse = { status: r.status, rest: r.rest, note: r.note };
   }
+  if (card.form2) modelSkills(card.form2);
   // 維基卡的潛能也每次重新解析（快取或匯出的舊卡吃得到新規則）；手建卡的潛能是人工寫的 fx，不動
   if (card.source === "wiki" && card.lConditionText) card.lCondition = parseLCondition(card.lConditionText); // 條件文字也每次重新解析（快取的舊卡吃得到新寫法）
   if (card.source === "wiki") for (const [k, isL] of [["potentials", false], ["lPotentials", true]]) if (card[k]) card[k] = card[k].map((p) => (p.text ? { ...parsePotential(p.text, { isL, cardId: card.id }), icon: p.icon } : p));

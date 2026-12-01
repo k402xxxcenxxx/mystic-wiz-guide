@@ -484,3 +484,79 @@ test("L 狀態的 EX-AS 精靈上不了 SS 給的狀態（減傷），其他隊�
   assert.equal(hp0[0] - st.party[0].hp, 5000);
   assert.equal(hp0[1] - st.party[1].hp, 10000);
 });
+
+// ---------- H1：單體 SS 預設目標／資產魔法手動／變身 ----------
+test("單體 SS 預設目標：挑釁 > 手順集火 > 被剋制者中 HP 最少 > HP 最少", () => {
+  const mk = (id, extra = {}) => ({ id, name: "卡" + id, short: "卡" + id, attr: ["火"], race: "戰士", base: { hp: 100000, atk: 1000 }, potentials: [], ...extra });
+  const ss = { name: "單", cd: 1, fx: [{ type: "damage", target: "single", attrs: ["火"], pct: 100, hits: 1 }] };
+  const db = { cards: { 1: mk(1, { ss1: ss }) }, crystals: {} };
+  const run = (answer, foes) => { const st = buildParty({ team: [{ card: 1, pots: 0 }] }, db); startBattle(st, { name: "t", enemies: foes }, 1); st.party[0].charge = 9; runTurn(st, { ss: [{ pos: 1 }], answer }); return st.enemies.map((e) => e.hp < e.maxHp); };
+  const foes = () => [{ pos: "左", attr: "水", hp: 1e6, cycle: [[]] }, { pos: "中", attr: "雷", hp: 9e6, cycle: [[]] }, { pos: "右", attr: "雷", hp: 5e6, cycle: [[]] }];
+  assert.deepEqual(run(null, foes()), [false, false, true], "火剋雷：雷裡 HP 最少的右");
+  assert.deepEqual(run({ target: "中" }, foes()), [false, true, false], "手順集火優先");
+  assert.deepEqual(run(null, foes().map((e) => ({ ...e, attr: "水" }))), [true, false, false], "沒有被剋制者：HP 最少");
+  const t = foes(); t[1].taunt = 3;
+  assert.deepEqual(run({ target: "右" }, t), [false, true, false], "挑釁最優先");
+});
+
+test("資產魔法：達成後燈亮、手順「NP資產魔法」才施放、施放後重新累積", async () => {
+  const { parseTurn, formatTurn } = await import("../notation.js");
+  assert.deepEqual(parseTurn("2P資產魔法→答題").ss, [{ pos: 2, asset: true }]);
+  assert.equal(formatTurn(parseTurn("2P資產魔法")), "2P資產魔法");
+  const { parsePotential, setAssetMagic } = await import("../potfx.js");
+  setAssetMagic({ 99: { cond: "達成「正確答題2次」", ss: "賦予我方全體提升能力數值效果（攻擊力＆HP：100、上限值：1000）", name: "魔" } });
+  const pot = parsePotential("資產魔法：詳細敘述請見[[資產魔法]]頁面", { cardId: 99 });
+  assert.equal(pot.fx[0].manual, true);
+  const db = { cards: { 1: { id: 99, name: "甲", short: "甲", attr: ["火"], race: "戰士", base: { hp: 100000, atk: 1000 }, potentials: [pot], ss1: { name: "s", cd: 99, fx: [] } } }, crystals: {} };
+  const st = buildParty({ team: [{ card: 1, pots: 1 }] }, db);
+  startBattle(st, { name: "t", enemies: [{ pos: "中", attr: "水", hp: 1e9, cycle: [[]] }] }, 1);
+  runTurn(st, { ss: [], answer: { color: "火" } });
+  const u = st.party[0];
+  assert.ok(!u.assetReady);
+  runTurn(st, { ss: [], answer: { color: "火" } });
+  assert.ok(u.assetReady, "2 題後燈亮");
+  assert.equal(u.statUp.atk, 0, "沒有自動施放");
+  runTurn(st, { ss: [{ pos: 1, asset: true }], answer: { color: "火" } });
+  assert.ok(!u.assetReady); assert.ok(u.statUp.atk > 0);
+  const snap = runTurn(st, { ss: [{ pos: 1, asset: true }], answer: { color: "火" } });
+  assert.ok(st.warnings.some((w) => /資產魔法還沒達成/.test(w)));
+  assert.equal(snap.allies[0].asset.need, 2);
+});
+
+test("刻印「強敵出現」：有 boss:true 的敵人就在開戰時算", () => {
+  const db = { cards: { 1: { id: 1, name: "甲", short: "甲", attr: ["火"], race: "戰士", base: { hp: 1000, atk: 1 }, potentials: [{ fx: [{ type: "onBossEnter", fx: [{ type: "chargeTeam", value: 999 }] }] }], ss1: { name: "s", cd: 5, fx: [] } } }, crystals: {} };
+  const st = buildParty({ team: [{ card: 1, pots: 1 }] }, db);
+  startBattle(st, { name: "t", enemies: [{ pos: "中", attr: "水", hp: 1e9, boss: true, cycle: [[]] }] }, 1);
+  assert.equal(st.party[0].charge, 5);
+  const st2 = buildParty({ team: [{ card: 1, pots: 1 }] }, db);
+  startBattle(st2, { name: "t", enemies: [{ pos: "中", attr: "水", hp: 1e9, cycle: [[]] }] }, 1);
+  assert.equal(st2.party[0].charge, 0);
+});
+
+test("變身：L 狀態＋form2 才能 NP變身，換成 form2 的能力，解除要先解答 1 題，之後等 1 回合", async () => {
+  const { parsePotential } = await import("../potfx.js");
+  const { parseTurn, formatTurn } = await import("../notation.js");
+  assert.deepEqual(parseTurn("3P變身").ss, [{ pos: 3, transform: true }]);
+  assert.equal(formatTurn({ ss: [{ pos: 3, transform: true }], answer: { implicit: true } }), "3P變身");
+  const tp = parsePotential("變身：傳奇型態時可任意變身，並使能力變化（解答1題後可任意解除變身，解除變身後無法立刻變身）", { isL: true });
+  assert.deepEqual(tp.fx, [{ type: "transform" }]);
+  const form2 = { id: "1-2", name: "乙", short: "乙", attr: ["水"], race: "戰士", base: { hp: 200000, atk: 5000 }, potentials: [], ss1: { name: "s2", cd: 3, fx: [] } };
+  const db = { cards: { 1: { id: 1, name: "甲", short: "甲", attr: ["火"], race: "戰士", base: { hp: 100000, atk: 1000 }, potentials: [], lPotentials: [tp], ss1: { name: "s", cd: 5, fx: [] }, form2 } }, crystals: {} };
+  const st = buildParty({ team: [{ card: 1, pots: 0 }] }, db);
+  startBattle(st, { name: "t", enemies: [{ pos: "中", attr: "水", hp: 1e9, cycle: [[]] }] }, 1);
+  const u = st.party[0], T = { ss: [{ pos: 1, transform: true }], answer: { color: "火" } };
+  runTurn(st, T);
+  assert.ok(!u.transformed && st.warnings.some((w) => /要在傳奇型態才能變身/.test(w)));
+  u.inL = true; u.hp = u.hp / 2; const r = u.hp / 100200;
+  runTurn(st, { ss: [{ pos: 1, transform: true }], answer: null });
+  assert.ok(u.transformed); assert.equal(u.card, form2); assert.deepEqual(u.attrs, ["水"]);
+  assert.equal(u.cardHp, 200200); assert.ok(Math.abs(u.hp / 200200 - r) < 1e-9, "HP 依比例");
+  runTurn(st, { ss: [{ pos: 1, transform: true }], answer: null }); // 還沒解答過
+  assert.ok(u.transformed);
+  runTurn(st, { ss: [], answer: { color: "水" } });
+  runTurn(st, { ss: [{ pos: 1, transform: true }], answer: null });
+  assert.ok(!u.transformed && u.card.id === 1);
+  u.inL = true;
+  runTurn(st, { ss: [{ pos: 1, transform: true }], answer: null }); // 解除的回合結束後已過 1 回合，這回合可再變
+  assert.ok(u.transformed);
+});

@@ -47,7 +47,7 @@ export function cardFromData(id, src) {
   };
   const ex = s.exas[String(id)];
   const card = {
-    id: Number(id), source: "wiki", name: field(src, "name"), race: field(src, "breed"),
+    id: /^\d+$/.test(id) ? Number(id) : id, source: "wiki", name: field(src, "name"), race: field(src, "breed"),
     attr: [field(src, "prop"), field(src, "prop2")].filter(Boolean), cost: Number(field(src, "cost")) || 0,
     base: { hp: Number(field(src, "max_hp")), atk: Number(field(src, "max_atk")) },
     wiki: "https://nekowiz.fandom.com/zh/wiki/卡片資料/" + id,
@@ -80,7 +80,12 @@ export async function fetchCards(ids, { refresh = false } = {}) {
     for (const id of batch) {
       const s = src[`模板:Card/Data/${id}`];
       if (!s) { console.error(`維基沒有 Card/Data/${id}`); continue; }
-      fs.writeFileSync(path.join(CARD_DIR, `${id}.json`), JSON.stringify(cardFromData(id, s), null, 1));
+      const card = cardFromData(id, s);
+      if (card.lPotentials?.some((p) => p.fx?.some((f) => f.type === "transform"))) { // 變身／化龍：變身後的卡是 Card/Data/<id>-2
+        const f2 = (await templateSource([`模板:Card/Data/${id}-2`]))[`模板:Card/Data/${id}-2`];
+        if (f2) card.form2 = cardFromData(`${id}-2`, f2); else console.error(`維基沒有 Card/Data/${id}-2（變身後的卡）`);
+      }
+      fs.writeFileSync(path.join(CARD_DIR, `${id}.json`), JSON.stringify(card, null, 1));
     }
     await sleep(1000);
   }

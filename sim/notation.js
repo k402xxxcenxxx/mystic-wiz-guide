@@ -91,6 +91,8 @@ export function parseTurn(body) {
   for (const seg of segs) {
     let m;
     if ((m = seg.match(/^(\d)\s*P\s*(換幫手|吃蛋糕|換人|換回)$/i))) { turn.ss.push({ pos: Number(m[1]), swap: true }); continue; } // 蛋糕結晶：和候補互換（換上幫手／換回原本那位）
+    if ((m = seg.match(/^(\d)\s*P\s*(?:資產魔法|資產)$/i))) { turn.ss.push({ pos: Number(m[1]), asset: true }); continue; } // 資產魔法：燈亮後由玩家選時機施放
+    if ((m = seg.match(/^(\d)\s*P\s*(?:解除變身|變身|化龍)$/i))) { turn.ss.push({ pos: Number(m[1]), transform: true }); continue; } // 變身（已變身時＝解除）
     if ((m = seg.match(/^(\d)\s*P\s*SS\s*([12])?$/i))) { turn.ss.push({ pos: Number(m[1]), ...(m[2] ? { which: Number(m[2]) } : {}) }); continue; }
     if ([...seg].every((c) => CIRCLED.includes(c))) { for (const c of seg) turn.ss.push({ pos: CIRCLED.indexOf(c) + 1 }); continue; }
     let used = false;
@@ -132,7 +134,7 @@ export function selectSections(sections, questKey, nBattles) {
 }
 
 export function formatTurn(t) {
-  const ss = t.ss.map((s) => (s.swap ? `${s.pos}P換人` : `${s.pos}PSS${s.which ? s.which : ""}`)).join("、");
+  const ss = t.ss.map((s) => (s.swap ? `${s.pos}P換人` : s.asset ? `${s.pos}P資產魔法` : s.transform ? `${s.pos}P變身` : `${s.pos}PSS${s.which ? s.which : ""}`)).join("、");
   const a = t.answer;
   let ans = "";
   if (a && !a.implicit) {
