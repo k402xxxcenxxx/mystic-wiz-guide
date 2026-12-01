@@ -53,7 +53,8 @@ export function createStageEditor({ root, onSaved }) {
     if (!cur) { body.innerHTML = `<div class="muted">從維基匯入，或按「新增空白關卡」「複製目前關卡」開始。</div>`; return; }
     const qs = Object.keys(cur.quests);
     if (!qs.includes(qsel)) qsel = qs[0] ?? null;
-    let html = `<div class="row">關卡名稱 <input data-f="stageName" value="${esc(cur.name)}" style="flex:1"></div>
+    let html = `<div class="row">關卡名稱 <input data-f="stageName" value="${esc(cur.name)}" style="flex:1">
+        <label class="muted" title="答錯時 AS 照常發動、連鎖數不變，只是 SS 不充能；一般關卡答錯連鎖減半、AS 不發動"><input data-f="knowledgeDrive" type="checkbox" ${cur.knowledgeDrive ? "checked" : ""}>知識驅動關卡</label></div>
       <div class="row">任務 <select id="seQuest" style="flex:1;min-width:0">${qs.map((q) => `<option ${q === qsel ? "selected" : ""}>${esc(q)}</option>`).join("")}</select><button data-act="addQuest">＋任務</button></div>`;
     if (qsel != null) {
       html += `<div class="row">任務名稱 <input data-f="questName" value="${esc(qsel)}" style="flex:1"><button data-act="addBattle">＋戰鬥</button><button data-act="delQuest">刪除任務</button></div>`;
@@ -67,6 +68,7 @@ export function createStageEditor({ root, onSaved }) {
   function onField(el) {
     const f = el.dataset.f;
     if (f === "stageName") { cur.name = el.value; return; }
+    if (f === "knowledgeDrive") { if (el.checked) cur.knowledgeDrive = true; else delete cur.knowledgeDrive; return; }
     if (f === "battleName") { cur.battles[el.dataset.b].name = el.value; return; }
     if (f === "questName") { const v = el.value.trim(); if (v && v !== qsel && !cur.quests[v]) { cur.quests = Object.fromEntries(Object.entries(cur.quests).map(([k, x]) => [k === qsel ? v : k, x])); qsel = v; render(); } return; }
     const cell = el.closest("td"), e = cur.battles[cell.dataset.b].enemies[cell.dataset.i];

@@ -37,6 +37,10 @@
   - **離開 L**：效果有持續回合（`【持續回合數：N回合】`、`N回合發動…`）的到期離開；條件式（`達成條件時`、`【持續回合數：達成條件時】`、沒寫回合）的，條件不成立（例：連鎖斷掉）就離開，成立期間一直是 L。
   - L 期間 AS 用 AS2，並套用 EX-AS 效果（`potfx.parseExEffect`）：進 L 時一次賦予減傷／回復／加攻／阻隔／起死回生／反擊／能力數值（持續回合用 EX-AS 的；「若為EX-AS精靈則…」自己拿較大的數值、其他隊友用前面的數值；EX-AS 自己給的效果不受「L 狀態上不了隊友給的狀態」限制）；答題時全體化、連續化（發動 N 次 AS）、貫穿、加重傷害（含消耗連鎖／HP 條件的再加重）。解析不了的部分在警告裡列出。
   - 手順編輯器的我方卡片顯示「EX-AS」、條件進度（例：答題 3/5）與 L 剩餘回合；點它不會放 SS。
+- **SS 模式的 L**：SS2 充滿就進 L，不需要 EX-AS 條件（`rules.lMode`，預設 `"ss2"`；`"ss2AndEx"`＝舊版，另要 EX-AS 條件）。進 L 的神雷等效果只在「進入」那一下發動，待在 L 裡不會再放；離開 L 後再進 L 才會再放一次。
+- **同類狀態取大**：隊員身上同一類的 SS 狀態不疊加——加攻（不同屬性對象的也算同一類，套到該精靈時取大）、強化附帶的爆擊率、減傷，都取數值最大的一個；AS 當題的加攻（`asTeamBuff`）與盤面加攻另外相加。
+- **累積型計數**：SS 的「依照累積回復量／承受傷害量…再提升效果值」從「這位精靈上次放這個 SS 之後」重算（放完歸零）；AS 的累積型維持任務累計。「SS 強化領域」（`ssField`）是領域效果（全體隊友的攻擊 SS 對指定屬性傷害效果值 +N，同屬性取大），不是隊員狀態；若施放時處於 AS 倍率強化狀態，持續回合延長。
+- **貫穿只無視寫到的那一類**：EX-AS「貫穿防禦」只無視敵方防禦（減輕）、「貫穿阻隔傷害」只無視阻隔；「貫穿屬性吸收」目前沒模擬。鐵壁、結界照擋（`mods.pierce = {def, block, absorb}`）。EX-AS「增加連鎖數 N 次」＝一般加連鎖數（L 期間每題每位 EX-AS 精靈各加 N）。
 - 下方的「隊伍數值」表會即時算出：卡面 → 加上隊伍潛能與結晶 → 融強後 → 傳奇型態中的 ATK。換下場的精靈（蛋糕）潛能也算進去。
 - 只有維基資料的卡，**技能還沒建模**（顯示「未建模」）：模擬時放 SS 只算充能，結果會列出「未模擬」。要模擬技能，照下面「新增一張卡」把 fx 補進 `data/cards.json`。
 
@@ -78,7 +82,7 @@
 
 ## 手順記法（notation.js）
 - 吃蛋糕換人：`1P換人`（或 `1P換幫手`、`1P吃蛋糕`）：場上那位要帶蛋糕結晶，和候補互換；幫手也帶蛋糕就可以再換回來。候補中的精靈不吃答題充能、不會被打、不受敵人效果影響，HP 與充能保留；換下場的潛能仍有效；中途狀態 JSON 用 `"swap": 1` 表示第 1 位已經換成幫手。
-- 答錯：`答錯`（連鎖歸零、AS 不發動、不加充能）；天然複色：`答2色題`、`答3色題`；回答時間：`2秒內`、`慢答`（沒寫＝<4 秒）。
+- 答錯：`答錯`（一般關卡：連鎖減半〔無條件捨去〕、AS 不發動、不加充能；知識驅動關卡〔關卡 JSON `knowledgeDrive: true`，關卡編輯器有勾選〕：AS 照常發動、連鎖數不變、只是 SS 不充能；兩種都照常消耗轉換格，回合效果的持續回合照扣）；天然複色：`答2色題`、`答3色題`；回答時間：`2秒內`、`慢答`（沒寫＝<4 秒）。
 - 實戰紀錄：`※實戰 中=2200萬 純粹夢魔=755`（敵人寫位置、我方寫名字）。
 - 巴哈式：`1.3PSS、4PSS→答SP+7題`
   - `nPSS` 預設放好了的那一招（SS2 優先）；`nPSS1`／`nPSS2` 指定哪一招。
@@ -119,13 +123,15 @@
   - 初稿要人工對照：灰字是維基原文；行動順序是照原文的「A→B↺」「憤怒後，…」排的，維基沒寫的普通攻擊傷害、引擎沒有的招式（殘滅大魔術、蓄力、盾…）會是「備註」，模擬時列成「未模擬」；5 隻敵人的站位是猜的。
   - 編輯畫面先選「任務」，每一戰是一張表：欄是敵人，列是 屬性／HP／先制行動／憤怒（條件、先制、之後循環）／行動／死亡行動。
   - 行動一行一回合，一回合多個行動用「＋」串，例：`全體攻擊 1500＋中毒 1000`、`攻擊 2000 連擊3 對象2`、`（待機）`。
+  - 單體類行動（攻擊、封印、盜取、奪取結晶）預設從前排往後選目標（遊戲裡隨機）；可加指定目標：`攻擊 2000 針對複屬性光`、`封印 回合3 針對HP最多`（也可 `針對屬性光`、`針對HP最少`；JSON 的 `aim`：`{sub:"光"}`、`{attr:"光"}`、`"maxhp"`、`"minhp"`；維基 `aim=maxhp|minhp`）。符合的先，不夠再從前排補。
+  - `逃走`、`準備逃走 回合N`：敵人離開戰場（不算被打倒：不觸發死亡行動、不算擊殺，戰鬥照樣可以結束）；被它盜取的 SS、奪取的潛在結晶逃走後整個任務都拿不回來。
   - 「儲存」存在這台瀏覽器（關卡選單裡「★」開頭），也可以下載 JSON；要放進內建關卡就把 JSON 放到 `data/stages/` 並加進 `index.json`。
 - 手寫 JSON：
 - GameWith 的「ボス戦攻略」表格最完整：先制、行動週期、怒條件、死亡時行動都有。
 - 中文維基的「活動任務/<活動>/關卡資訊」、巴哈玩家的整理文是台版限定關卡的來源。
 - 對照 `stages/rethread-hard5.json` 寫：每隻敵人 `pos` `attr` `hp` `preemptive` `cycle`（每回合一組行動）`repeatFrom` `anger{cond, clear, preemptive, cycle}` `onDeath`。
   - 怒條件：`hpBelowPct` `deadCount` `oneDied` `ssUsed` `chainAtLeast`。
-  - 行動：`attackAll` `pierceAttackAll` `steal` `ratioAttack` `healAll` `healSelf` `reviveAll` `barrier`(layers/amount, attrs＝只對指定屬性) `ironwall`(gold＝黃金鐵壁；每次傷害降為 1) `damageBlock`(value, all, turns) `reflect`(action＝被反彈時的行動) `asCounter`／`asCounterMulti`(dmg, turns；物理反擊，被 AS 打到才反擊) `statReset`(能力數值重置) `ssResist`／`asResist`(rate, weak, turns, all) `asDomain`／`ssDomain`(attr, value, turns, all；同時給虛無之瞳) `defense`(rate, attrs|phys, turns, all) `resurrect`(pct, max, wait) `hpUp` `ssTaken` `chargeAllies` `skillDischarge` `curse`(statDown, mode: stat＝只降能力值／dispel＝只解除效果) `allyPoison`(value, turns) `attack`(dmg, hits, targets|all) `seal`(turns, targets, what: ss＝特殊技能封印／as＝答題技能封印，沒寫＝全封) `fear`(attrs, seal: as|ss, hpBelow, hpAbove) `forceAdvance`(turns) `timeJump`(turns, targets: enemy|ally|exas|field|answer) `deathClock`(turns, targets) `healReverse` `swapAttr`(turns) `restart` `panicShout`(turns) `lawReverse`(what: stat|chain, turns) `panelChange`(attr|colors, turns, partial) `note`。e3 批：`pierceAttack`(dmg, hits, targets|all；`pierceAttackAll` 也無視我方減傷／阻隔) `split`(hp?) `charge`(mult，下次攻擊倍率) `ssSteal`(dmg, targets|all；打倒該敵人前不能放 SS) `crystalSteal`(dmg, count, targets|all；打倒才還結晶) `asSpecial`(turns, tiers[{sec, effDown, chainDown, hpPct}]，依回答秒數) `reverseField`(attrs, turns, right, wrong) `riot`(enemyDmg, allyDmg, atkUp, turns；無視防禦) `adGauge`(value)／`adRate`(pct, turns)／`typeChange`(turns, text)（後三者只記錄）。
+  - 行動：`attackAll` `pierceAttackAll` `steal` `ratioAttack` `healAll` `healSelf` `reviveAll` `barrier`(layers/amount, attrs＝只對指定屬性) `ironwall`(gold＝黃金鐵壁；每次傷害降為 1) `damageBlock`(value, all, turns) `reflect`(action＝被反彈時的行動) `asCounter`／`asCounterMulti`(dmg, turns；物理反擊，被 AS 打到才反擊) `statReset`(能力數值重置) `ssResist`／`asResist`(rate, weak, turns, all) `asDomain`／`ssDomain`(attr, value, turns, all；同時給虛無之瞳) `defense`(rate, attrs|phys, turns, all) `resurrect`(pct, max, wait) `hpUp` `ssTaken` `chargeAllies` `skillDischarge` `curse`(statDown, mode: stat＝只降能力值／dispel＝只解除效果) `allyPoison`(value, turns) `attack`(dmg, hits, targets|all) `escape`(turns＝準備逃走，N 回合後離場) `seal`(turns, targets, what: ss＝特殊技能封印／as＝答題技能封印，沒寫＝全封) `fear`(attrs, seal: as|ss, hpBelow, hpAbove) `forceAdvance`(turns) `timeJump`(turns, targets: enemy|ally|exas|field|answer) `deathClock`(turns, targets) `healReverse` `swapAttr`(turns) `restart` `panicShout`(turns) `lawReverse`(what: stat|chain, turns) `panelChange`(attr|colors, turns, partial) `note`。e3 批：`pierceAttack`(dmg, hits, targets|all；`pierceAttackAll` 也無視我方減傷／阻隔) `split`(hp?) `charge`(mult，下次攻擊倍率) `ssSteal`(dmg, targets|all；打倒該敵人前不能放 SS) `crystalSteal`(dmg, count, targets|all；打倒才還結晶) `asSpecial`(turns, tiers[{sec, effDown, chainDown, hpPct}]，依回答秒數) `reverseField`(attrs, turns, right, wrong) `riot`(enemyDmg, allyDmg, atkUp, turns；無視防禦) `adGauge`(value)／`adRate`(pct, turns)／`typeChange`(turns, text)（後三者只記錄）。
 - 屬性沒寫的標 `"?"`，打到時點一下敵人確認後再補。
 
 ## 還沒驗證的機制（網頁上可以切換）

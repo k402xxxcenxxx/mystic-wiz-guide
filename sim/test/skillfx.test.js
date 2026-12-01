@@ -1940,7 +1940,7 @@ test("x1 效果解析：若為EX-AS精靈則較大數值、起死回生、持續
   assert.deepEqual(a.exItems, [{ k: "reduce", v: 15 }, { k: "regen", v: 15 }, { k: "atk", v: 350 }]);
   same(a.fx, [{ type: "statUp", value: 1031, cap: 12372 }]);
   const b = parseExEffect("達成條件時，AS範圍轉為全體化且貫穿防禦、阻隔傷害、屬性吸收，並加重傷害（效果值：1000）");
-  assert.equal(b.turns, null); assert.deepEqual(b.mods, { all: true, pierce: true, eff: 1000 }); assert.deepEqual(b.rest, []);
+  assert.equal(b.turns, null); assert.deepEqual(b.mods, { all: true, pierce: { def: true, block: true, absorb: true }, eff: 1000 }); assert.deepEqual(b.rest, []);
   const c = parseExEffect("連續2回合發動3次AS，並加重傷害（效果值：100）");
   assert.equal(c.turns, 2); assert.deepEqual(c.mods, { times: 3, eff: 100 });
   const d = parseExEffect("AS範圍轉為全體化2回合，並加重傷害（效果值：500），消耗3連鎖時則又再加重（效果值：2000）");
@@ -2001,7 +2001,7 @@ test("x1 引擎：全體化＋加重傷害、連續化（發動 N 次 AS）、�
   const triple = hit("【持續回合數：2回合】發動3次AS");
   assert.ok(Math.abs(triple[0] / plain[0] - 3) < 1e-9, "發動 3 次 AS＝3 倍");
   const wall = (ex) => { const st = exTeam([exCard({ type: "answers", n: 1 }, ex)]); st.enemies[0].ironwall = true; runTurn(st, ans); return 1e9 - st.enemies[0].hp; };
-  assert.ok(wall("達成條件時，貫穿防禦、阻隔傷害，並加重傷害（效果值：100）") > wall("") * 1000, "貫穿無視鐵壁（鐵壁每下只剩 1）");
+  assert.ok(wall("達成條件時，貫穿防禦、阻隔傷害，並加重傷害（效果值：100）") < wall("") * 1000, "貫穿防禦／阻隔傷害不無視鐵壁（鐵壁每下只剩 1）");
 });
 test("x1 引擎：「若為EX-AS精靈則」自己拿較大的數值，其他隊友用前面的數值", () => {
   const st = exTeam([exCard({ type: "answers", n: 1 }, "【持續回合數：3回合】賦予全體隊友回復、減輕全屬性傷害以及提升攻擊力的效果（效果值：5、6、30），若為EX-AS的精靈則賦予回復、減輕全屬性傷害以及提升攻擊力的效果（效果值：15、16、100）"), exCard(null, "", { as2: undefined }), exCard({ type: "answers", n: 99 }, "")], [true, false, true]);
@@ -2029,4 +2029,121 @@ test("x1 持續回合：沒標記時取效果文字第一個「N回合」；次�
   const st = exTeam([exCard({ type: "answers", n: 1 }, "達成條件時，AS範圍轉為全體化，並加重傷害（效果值：100）")]);
   runTurn(st, ans);
   assert.equal(st.counters.lCount, 1); assert.equal(st.party[0].inL, false, "進 L 的那一回合結束就到期（1 回合）");
+});
+
+// ---------- f1：玩家確認的規則修正（2026-12-01） ----------
+import { questOf } from "../engine.js";
+import { parseAction, fmtAction, skillToAction as wikiSkill, templates as wikiTpl } from "../stagewiki.js";
+const f1Thunder = { lPotentials: [{ fx: [{ type: "onLEnter", fx: [{ type: "fixedDamage", value: 1000, attr: "無" }] }] }], ss2: { name: "y", cd: 1, fx: [] } };
+const f1Count = (st, k) => st.log.filter((l) => l.msg.includes(k)).length;
+test("f1-1/2 SS 模式的 L：SS2 充滿就進（不看 EX-AS 條件）；神雷只在進入那一下", () => {
+  const st = exTeam([exCard({ type: "answers", n: 99 }, "", f1Thunder)], [false]);
+  const u = st.party[0]; u.charge = 1;
+  runTurn(st, ans);
+  assert.equal(u.inL, true, "EX-AS 條件（答 99 題）沒達成也進 L"); assert.equal(f1Count(st, "神雷"), 1);
+  runTurn(st, ans); runTurn(st, ans);
+  assert.equal(u.inL, true); assert.equal(f1Count(st, "神雷"), 1, "待在 L 裡不再放神雷");
+  const old = exTeam([exCard({ type: "answers", n: 99 }, "", f1Thunder)], [false]);
+  old.rules.lMode = "ss2AndEx"; old.party[0].charge = 1; runTurn(old, ans);
+  assert.equal(old.party[0].inL, false, "舊版規則：還要 EX-AS 條件");
+});
+test("f1-2 EX-AS 模式：離開 L 再進 L 才會再放神雷", () => {
+  const st = exTeam([exCard({ type: "answers", n: 1 }, "達成條件時，AS範圍轉為全體化，並加重傷害（效果值：100）", f1Thunder)], [true]);
+  runTurn(st, ans); runTurn(st, ans); runTurn(st, ans);
+  assert.equal(st.counters.lCount, 3); assert.equal(f1Count(st, "神雷"), 3, "每次進入各放一次");
+});
+test("f1-3 敵方單體行動的 aim：複屬性／HP 最多／最少；文字格式與維基 aim", () => {
+  const foes = (a) => [{ pos: "中", attr: "雷", hp: 1e9, cycle: [[a]] }];
+  const team = (a, mod) => {
+    const st = exTeam([exCard(null, "", { attr: ["火"] }), exCard(null, "", { attr: ["火", "光"] }), exCard(null, "", { attr: ["水", "光"], base: { hp: 20000, atk: 10000 } })], [false, false, false], foes(a));
+    mod?.(st); return st;
+  };
+  const lost = (st) => st.party.map((u) => maxHp(st, u) - u.hp > 0);
+  let st = team({ type: "attack", dmg: 100, aim: { sub: "光" } }); runTurn(st, { ss: [], answer: null });
+  assert.deepEqual(lost(st), [false, true, false], "複屬性光：前排的符合者");
+  st = team({ type: "attack", dmg: 100, aim: "maxhp" }); runTurn(st, { ss: [], answer: null });
+  assert.deepEqual(lost(st), [false, false, true], "HP 最多");
+  st = team({ type: "seal", turns: 2, targets: 1, aim: "minhp" }, (s) => { s.party[1].hp -= 500; }); runTurn(st, { ss: [], answer: null });
+  assert.deepEqual(st.party.map((u) => u.sealed > 0), [false, true, false], "封印也吃 aim：HP 最少");
+  st = team({ type: "attack", dmg: 100 }); runTurn(st, { ss: [], answer: null });
+  assert.deepEqual(lost(st), [true, false, false], "沒寫 aim＝從前排往後");
+  assert.deepEqual(parseAction("攻擊 2000 針對複屬性光"), { type: "attack", dmg: 2000, aim: { sub: "光" } });
+  assert.deepEqual(parseAction("封印 回合3 針對HP最多"), { type: "seal", turns: 3, aim: "maxhp" });
+  for (const s of ["攻擊 2000 針對複屬性光", "封印 回合3 針對HP最少", "盜取 800 針對屬性闇", "奪取結晶 300 針對HP最多"]) assert.equal(fmtAction(parseAction(s)), s);
+  assert.deepEqual(wikiSkill(wikiTpl("{{Monster/Skill|盜取|attack=800|target=1|aim=maxhp}}").list[0]), { type: "ssSteal", dmg: 800, targets: 1, aim: "maxhp" });
+});
+test("f1-4 答錯：一般關卡連鎖減半、AS 不發動、不充能；知識驅動 AS 照放、連鎖不變、不充能", () => {
+  const wrong = { ss: [], answer: { color: "火", wrong: true } };
+  const go = (kd, chain) => { const st = exTeam([exCard(null, "")], [false]); st.knowledgeDrive = kd; st.chain = chain; const c0 = st.party[0].charge; runTurn(st, wrong); return [st.chain, 1e9 - st.enemies[0].hp > 0, st.party[0].charge - c0]; };
+  assert.deepEqual(go(false, 7), [3, false, 0]);
+  assert.deepEqual(go(true, 7), [7, true, 0]);
+  const stage = { id: "s", name: "S", quests: { a: ["b"] }, battles: { b: { name: "b", enemies: [] } } };
+  assert.equal(questOf(stage, "a").knowledgeDrive, false); assert.equal(questOf({ ...stage, knowledgeDrive: true }, "a").knowledgeDrive, true);
+});
+test("f1-5 EX-AS「增加連鎖數 N 次」＝一般加連鎖數", () => {
+  assert.equal(parseExEffect("【持續回合數：2回合】增加連鎖數3次").mods.chainTemp, 3);
+  const st = exTeam([exCard({ type: "answers", n: 1 }, "【持續回合數：2回合】增加連鎖數3次")]);
+  runTurn(st, ans);
+  assert.equal(st.chain, 4, "答對 +1，EX-AS +3，直接進連鎖");
+});
+test("f1-6 貫穿只無視寫到的那一類（防禦／阻隔傷害）；鐵壁照擋", () => {
+  assert.deepEqual(parseExEffect("達成條件時，貫穿防禦，並加重傷害（效果值：100）").mods.pierce, { def: true, block: false, absorb: false });
+  assert.deepEqual(parseExEffect("達成條件時，貫穿阻隔傷害、屬性吸收，並加重傷害（效果值：100）").mods.pierce, { def: false, block: true, absorb: true });
+  const hit = (ex, mod) => { const st = exTeam([exCard({ type: "answers", n: 1 }, ex)]); mod?.(st.enemies[0]); runTurn(st, ans); return 1e9 - st.enemies[0].hp; };
+  const defs = (e) => { e.defs = [{ rate: 50, left: 9 }]; }, block = (e) => { e.block = 1e12; };
+  const D = "達成條件時，貫穿防禦，並加重傷害（效果值：100）", B = "達成條件時，貫穿阻隔傷害，並加重傷害（效果值：100）";
+  assert.ok(Math.abs(hit(D, defs) - hit(D)) < 1e-6 * hit(D), "貫穿防禦：不吃敵方防禦減輕");
+  assert.ok(hit(B, defs) < hit(B) * 0.6, "貫穿阻隔傷害：防禦照吃");
+  assert.equal(hit(D, block), 0, "貫穿防禦：阻隔照擋"); assert.ok(hit(B, block) > 0, "貫穿阻隔傷害：無視阻隔");
+});
+test("f1-7 同類狀態取大：加攻、強化爆擊率、減傷", () => {
+  const dmg = (buffs) => { const st = exTeam([exCard(null, "")], [false]); st.team.buffs = buffs.map((b) => ({ turns: 5, value: 0, ...b })); runTurn(st, ans); return 1e9 - st.enemies[0].hp; };
+  assert.ok(Math.abs(dmg([{ value: 100 }, { value: 300 }]) - dmg([{ value: 300 }])) < 1e-6, "加攻取大，不相加");
+  assert.ok(dmg([{ value: 300 }]) > dmg([{ value: 100 }]));
+  assert.ok(Math.abs(dmg([{ crit: 20 }, { crit: 50 }]) - dmg([{ crit: 50 }])) < 1e-6, "強化爆擊率取大");
+  const taken = (reduces) => { const st = exTeam([exCard(null, "")], [false], [{ pos: "中", attr: "雷", hp: 1e9, cycle: [[{ type: "attackAll", dmg: 1000 }]] }]); st.team.reduces = reduces.map((value) => ({ value, turns: 5 })); runTurn(st, { ss: [], answer: null }); return maxHp(st, st.party[0]) - st.party[0].hp; };
+  assert.ok(Math.abs(taken([10, 30]) - taken([30])) < 1e-6, "減傷取大，不相乘"); assert.ok(taken([30]) < taken([10]));
+});
+test("f1-8 SS 累積計數放完歸零重算；SS 強化領域解析與引擎", () => {
+  const T = "給予敵方全體火屬性傷害（效果值：100），並依照任務中的累積回復量再加重傷害（上限值：25萬回復3000）";
+  const r = parseSS(T); assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].byCounter, [{ counter: "healed", cap: 250000, max: 3000 }]);
+  const st = exTeam([exCard(null, "", { ss1: { name: "x", cd: 1, fx: r.fx } })], [false], [{ pos: "中", attr: "火", hp: 1e12 }]);
+  const u = st.party[0], cast = () => { u.charge = 1; const h = st.enemies[0].hp; runTurn(st, { ss: [{ pos: 1 }], answer: null }); return h - st.enemies[0].hp; };
+  st.counters = { healed: 125000 };
+  const d1 = cast(), d2 = cast();
+  assert.ok(Math.abs(d1 / d2 - 16) < 0.01, "第一次吃全部累積（100+1500），放完歸零：第二次只剩基礎 100");
+  st.counters.healed += 250000; assert.ok(Math.abs(cast() / d2 - 31) < 0.01, "之後新增的累積才算（滿 → 100+3000）");
+  const D = "賦予領域提升全體隊友使用攻擊特殊技能時給予的火、雷屬性傷害效果值的效果5回合（效果值：510），並依照累積回復量再提升效果值（上限值：25萬回復3000）（攻擊特殊技能以技能名單裡的攻擊（單體）、攻擊（全體）為對象，「比例削減」、「虛無之瞳」則不列為對象），並再賦予左方相鄰隊友技能充填的效果（效果值：1）；若處於AS倍率強化狀態時，延長回合數到20回合";
+  const p = parseSS(D);
+  assert.equal(p.status, "full");
+  assert.deepEqual(p.fx, [{ type: "ssField", attrs: ["火", "雷"], turns: 5, value: 510, byCounter: [{ counter: "healed", cap: 250000, max: 2490 }], turnsIfAsMult: 20 }, { type: "chargeLeft", value: 1 }]);
+  const setup = (asMult) => { const s = exTeam([exCard(null, ""), exCard(null, "", { ss1: { name: "d", cd: 1, fx: p.fx } })], [false, false]); s.counters = { healed: 250000 }; if (asMult) s.team.asMults = [{ mult: 2, turns: 3 }]; s.party[1].charge = 1; s.party[0].charge = 0; runTurn(s, { ss: [{ pos: 2 }], answer: null }); return s; };
+  let s = setup(false);
+  assert.deepEqual([s.team.ssField[0].value, s.team.ssField[0].left, s.party[0].charge], [3000, 4, 1], "領域值＝510＋累積線性到 3000；本回合已扣 1；左方隊友充能 +1");
+  assert.equal(setup(true).team.ssField[0].left, 19, "AS 倍率強化中：持續 20 回合");
+  const dmg = (field) => { const t = exTeam([exCard(null, "", { ss1: { name: "x", cd: 1, fx: parseSS("給予敵方全體火屬性傷害（效果值：100）").fx } })], [false], [{ pos: "中", attr: "火", hp: 1e12 }]); t.team.ssField = field; t.party[0].charge = 1; runTurn(t, { ss: [{ pos: 1 }], answer: null }); return 1e12 - t.enemies[0].hp; };
+  const base = dmg([]);
+  assert.ok(Math.abs(dmg([{ attrs: ["火", "雷"], value: 3000, left: 5 }]) / base - 31) < 0.01, "全體隊友的攻擊 SS 效果值 +3000");
+  assert.ok(Math.abs(dmg([{ attrs: ["火"], value: 3000, left: 5 }, { attrs: ["火"], value: 1000, left: 5 }]) / base - 31) < 0.01, "同屬性的領域取大");
+  assert.ok(Math.abs(dmg([{ attrs: ["水"], value: 3000, left: 5 }]) / base - 1) < 1e-9, "屬性不符不吃");
+});
+test("f1-9 敵人逃走：不算打倒（無死亡行動／擊殺）、戰鬥可結束；被盜取的 SS 拿不回來", () => {
+  assert.deepEqual(parseAction("準備逃走 回合2"), { type: "escape", turns: 2 }); assert.deepEqual(parseAction("逃走"), { type: "escape" });
+  assert.equal(fmtAction({ type: "escape", turns: 2 }), "準備逃走 回合2"); assert.equal(fmtAction({ type: "escape" }), "逃走");
+  assert.deepEqual(wikiSkill(wikiTpl("{{Monster/Skill|準備逃走|buff_round=3}}").list[0]), { type: "escape", turns: 3 });
+  const st = exTeam([exCard(null, ""), exCard(null, "")], [false, false], [
+    { pos: "左", attr: "雷", hp: 1e9, cycle: [[{ type: "ssSteal", dmg: 0, targets: 1 }], [{ type: "escape" }]], onDeath: [{ type: "attackAll", dmg: 5000 }] },
+    { pos: "右", attr: "雷", hp: 1e9, cycle: [[]] }]);
+  const [e1, e2] = st.enemies;
+  runTurn(st, { ss: [], answer: null });
+  assert.equal(st.party[0].ssLock, e1);
+  runTurn(st, { ss: [], answer: null });
+  assert.ok(e1.escaped && e1.dead, "逃走離場"); assert.equal(st.kills, 0, "不算擊殺"); assert.ok(st.party.every((u) => u.hp === maxHp(st, u)), "沒有觸發死亡行動");
+  st.party[0].charge = 9; runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.ok(st.warnings.some((w) => w.includes("盜取")), "逃走後 SS 仍被鎖住（整個任務）");
+  e2.hp = 1; runTurn(st, ans);
+  assert.ok(st.enemies.every((e) => e.dead), "剩下的打倒就結束戰鬥");
+  const pre = exTeam([exCard(null, "")], [false], [{ pos: "中", attr: "雷", hp: 1e9, cycle: [[{ type: "escape", turns: 1 }], []] }]);
+  runTurn(pre, { ss: [], answer: null }); assert.ok(!pre.enemies[0].escaped, "準備逃走：當回合還在");
+  runTurn(pre, { ss: [], answer: null }); assert.ok(pre.enemies[0].escaped, "N 回合後離場");
 });

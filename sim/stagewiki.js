@@ -33,7 +33,14 @@ const num = (x) => { const m = String(x ?? "").replace(/,/g, "").match(/-?\d+(\.
 const ATTRS = ["火", "水", "雷", "光", "闇"];
 const targetsOf = (t) => (num(t) >= 5 || t === "all" ? null : num(t) || 1); // null＝全體
 // 維基招式（Monster/Skill）→ 引擎行動；沒對應的寫成 note，模擬時會列「未模擬」
+// 維基 aim：maxhp／minhp，或單一屬性字（shortcut: 維基 aim 的屬性寫法沒範例，當主屬性；複屬性用 "sub光"）
+const AIMED = new Set(["attack", "pierceAttack", "seal", "ssSteal", "crystalSteal"]);
 export function skillToAction(t, ctx = {}) {
+  const a = skillToAction0(t, ctx), m = String(t.named.aim ?? "").trim(), sub = m.match(/^sub[:=]?(.)$/i);
+  const aim = /^(max|min)hp$/i.test(m) ? m.toLowerCase() : sub ? { sub: sub[1] } : ATTRS.includes(m) ? { attr: m } : null;
+  return aim && AIMED.has(a.type) ? { ...a, aim } : a;
+}
+function skillToAction0(t, ctx = {}) {
   const [a1, a2] = t.pos, n = t.named, name = t.pos.length ? a1 : "";
   const turns = num(n.buff_round);
   const note = (text) => ({ type: "note", text: text || wikiSkillText(t) });
@@ -81,6 +88,8 @@ export function skillToAction(t, ctx = {}) {
     case "分裂": return { type: "split", ...(num(n.hp) ? { hp: num(n.hp) } : {}) };
     case "蓄力": return { type: "charge", mult: num(a2) ?? 200 };
     case "亡者的怨念": return { type: "attackAll", dmg: num(n.attack) ?? ctx.attack ?? 0, ...(num(n.dead_up ?? a2) ? { perDead: num(n.dead_up ?? a2) } : {}) }; // shortcut: 每倒一隻 +N 的參數位置是猜的；單體版沒有
+    case "逃走": return { type: "escape" };
+    case "準備逃走": return { type: "escape", turns: turns ?? num(a2) ?? 1 };
     case "盜取": return { type: "ssSteal", dmg: num(n.attack) ?? ctx.attack ?? 0, ...tgtOf(n) };
     case "貫穿防禦攻擊": return targetsOf(n.target) || !n.target ? { type: "pierceAttack", dmg: num(n.attack) ?? ctx.attack ?? 0, ...(num(n.atks) > 1 ? { hits: num(n.atks) } : {}), ...(targetsOf(n.target) > 1 ? { targets: targetsOf(n.target) } : {}) } : { type: "pierceAttackAll", dmg: num(n.attack) ?? ctx.attack ?? 0 };
     case "強制奪取潛在結晶": return { type: "crystalSteal", dmg: num(n.attack) ?? ctx.attack ?? 0, count: num(a2) || 1, ...tgtOf(n) };
@@ -220,12 +229,16 @@ export function cardDataInfo(src) {
 
 // ---------- 編輯器用的行動文字格式 ----------
 // 一行＝一組行動，用「＋」串；例：「全體攻擊 1500＋中毒 1000」「攻擊 2000 連擊3 對象2」「（待機）」
-const LABEL = { attackAll: "全體攻擊", pierceAttackAll: "貫穿全體攻擊", attack: "攻擊", allyPoison: "中毒", ironwall: "鐵壁", ratioAttack: "比例攻擊", skillDischarge: "技能釋放", seal: "封印", reflect: "技能反擊", reviveAll: "全體復活", healAll: "全體回復", healSelf: "自身回復", barrier: "結界", damageBlock: "阻隔", panelChange: "變換盤面", curse: "詛咒", forceAdvance: "強制前進", deathClock: "死亡秒針", timeJump: "時間跳躍", healReverse: "回復反轉", fear: "恐怖", swapAttr: "反轉屬性", restart: "重新開始", panicShout: "恐慌吶喊", lawReverse: "法則反轉", steal: "偷取", hpUp: "HP提升", chargeAllies: "我方充能", pierceAttack: "貫穿攻擊", split: "分裂", charge: "蓄力", ssSteal: "盜取", crystalSteal: "奪取結晶", adGauge: "AD計量表", adRate: "AD上升率", asSpecial: "AS特殊變化", typeChange: "類型變化", reverseField: "反轉力場", riot: "暴亂", asCounter: "物理反擊", asCounterMulti: "多重式物理反擊", statReset: "能力重置", ssResist: "SS耐性", asResist: "AS耐性", asDomain: "AS弱化領域", ssDomain: "SS弱化領域", defense: "防禦", resurrect: "復甦", note: "備註" };
-const TYPE = { ...Object.fromEntries(Object.entries(LABEL).map(([k, v]) => [v, k])), 特殊技能封印: "seal", 答題技能封印: "seal" };
-export const ACTION_HELP = "全體攻擊 N｜貫穿全體攻擊 N｜攻擊 N 連擊K 對象K｜中毒 N｜鐵壁（黃金／全體）｜比例攻擊 N%｜技能釋放 [N]｜封印 回合N [對象K]｜技能反擊｜全體復活 N%｜全體回復 N%｜自身回復 N%｜結界 數值N／層數N [屬性火雷] [自身]｜阻隔 N [全體] [回合N]｜物理反擊 N [回合N]｜多重式物理反擊 N [回合N]｜技能反擊 [反彈:行動]｜能力重置 [全體]｜SS耐性／AS耐性 輕減N% 弱體N% [回合N] [全體]｜AS弱化領域／SS弱化領域 火 N [回合N] [全體]｜防禦 [火水…] 減輕N% [物理] [回合N] [全體]｜復甦 N% [每回合K次] [等待K]｜變換盤面 火水 [回合N]｜特殊技能封印／答題技能封印 回合N [對象K]｜強制前進 N｜死亡秒針 回合N [對象K]｜時間跳躍 N [敵人 隊友 EX-AS 領域 解答時間]｜回復反轉｜恐怖 火水 答題／特殊 [HP以下N／HP以上N]｜反轉屬性 [回合N]｜重新開始｜恐慌吶喊 [回合N]｜法則反轉 能力數值／連鎖 [回合N]｜詛咒 N｜偷取 N｜HP提升 N｜我方充能 N｜備註 文字｜貫穿攻擊 N 連擊K 對象K｜AS特殊變化 回合K 4秒:傷害-100,連鎖-2,HP-10%｜反轉力場 火水 回合K 答對-1 答錯-2｜AD上升率 N%（負數＝下降） 回合K｜奪取結晶 N 數量K [對象K]｜蓄力 200%｜類型變化 [回合K] [說明]｜AD計量表 N（負數＝下降）｜暴亂 敵N 我N [攻擊上升K%] [回合K]｜盜取 N [對象K|全體]｜分裂 [HP]";
+const LABEL = { attackAll: "全體攻擊", pierceAttackAll: "貫穿全體攻擊", attack: "攻擊", allyPoison: "中毒", ironwall: "鐵壁", ratioAttack: "比例攻擊", skillDischarge: "技能釋放", seal: "封印", reflect: "技能反擊", reviveAll: "全體復活", healAll: "全體回復", healSelf: "自身回復", barrier: "結界", damageBlock: "阻隔", panelChange: "變換盤面", curse: "詛咒", forceAdvance: "強制前進", deathClock: "死亡秒針", timeJump: "時間跳躍", healReverse: "回復反轉", fear: "恐怖", swapAttr: "反轉屬性", restart: "重新開始", panicShout: "恐慌吶喊", lawReverse: "法則反轉", steal: "偷取", hpUp: "HP提升", chargeAllies: "我方充能", pierceAttack: "貫穿攻擊", split: "分裂", charge: "蓄力", ssSteal: "盜取", crystalSteal: "奪取結晶", adGauge: "AD計量表", adRate: "AD上升率", asSpecial: "AS特殊變化", typeChange: "類型變化", reverseField: "反轉力場", riot: "暴亂", asCounter: "物理反擊", asCounterMulti: "多重式物理反擊", statReset: "能力重置", ssResist: "SS耐性", asResist: "AS耐性", asDomain: "AS弱化領域", ssDomain: "SS弱化領域", defense: "防禦", resurrect: "復甦", escape: "逃走", note: "備註" };
+const TYPE = { ...Object.fromEntries(Object.entries(LABEL).map(([k, v]) => [v, k])), 特殊技能封印: "seal", 答題技能封印: "seal", 準備逃走: "escape" };
+export const ACTION_HELP = "全體攻擊 N｜貫穿全體攻擊 N｜攻擊 N 連擊K 對象K｜中毒 N｜鐵壁（黃金／全體）｜比例攻擊 N%｜技能釋放 [N]｜封印 回合N [對象K]｜技能反擊｜全體復活 N%｜全體回復 N%｜自身回復 N%｜結界 數值N／層數N [屬性火雷] [自身]｜阻隔 N [全體] [回合N]｜物理反擊 N [回合N]｜多重式物理反擊 N [回合N]｜技能反擊 [反彈:行動]｜能力重置 [全體]｜SS耐性／AS耐性 輕減N% 弱體N% [回合N] [全體]｜AS弱化領域／SS弱化領域 火 N [回合N] [全體]｜防禦 [火水…] 減輕N% [物理] [回合N] [全體]｜復甦 N% [每回合K次] [等待K]｜變換盤面 火水 [回合N]｜特殊技能封印／答題技能封印 回合N [對象K]｜強制前進 N｜死亡秒針 回合N [對象K]｜時間跳躍 N [敵人 隊友 EX-AS 領域 解答時間]｜回復反轉｜恐怖 火水 答題／特殊 [HP以下N／HP以上N]｜反轉屬性 [回合N]｜重新開始｜恐慌吶喊 [回合N]｜法則反轉 能力數值／連鎖 [回合N]｜詛咒 N｜偷取 N｜HP提升 N｜我方充能 N｜備註 文字｜貫穿攻擊 N 連擊K 對象K｜AS特殊變化 回合K 4秒:傷害-100,連鎖-2,HP-10%｜反轉力場 火水 回合K 答對-1 答錯-2｜AD上升率 N%（負數＝下降） 回合K｜奪取結晶 N 數量K [對象K]｜蓄力 200%｜類型變化 [回合K] [說明]｜AD計量表 N（負數＝下降）｜暴亂 敵N 我N [攻擊上升K%] [回合K]｜逃走｜準備逃走 回合N｜單體類行動（攻擊／封印／盜取／奪取結晶）可加「針對複屬性光｜針對屬性光｜針對HP最多｜針對HP最少」｜盜取 N [對象K|全體]｜分裂 [HP]";
 
 const JUMP_KEY = { enemy: "敵人", ally: "隊友", exas: "EX-AS", field: "領域", answer: "解答時間" };
+const fmtAim = (m) => (!m ? "" : m === "maxhp" ? " 針對HP最多" : m === "minhp" ? " 針對HP最少" : m.sub ? ` 針對複屬性${m.sub}` : ` 針對屬性${m.attr}`);
 export function fmtAction(a) {
+  return fmtAction0(a) + (a.aim ? fmtAim(a.aim) : "");
+}
+function fmtAction0(a) {
   const L = LABEL[a.type] || a.type;
   switch (a.type) {
     case "attackAll": case "pierceAttackAll": return `${L} ${a.dmg}${a.perDead ? ` 每倒一隻加${a.perDead}` : ""}`;
@@ -264,11 +277,18 @@ export function fmtAction(a) {
     case "typeChange": return L + (a.turns ? ` 回合${a.turns}` : "") + (a.text ? ` ${a.text}` : "");
     case "reverseField": return `${L} ${(a.attrs || []).join("")} 回合${a.turns} 答對-${a.right ?? 1} 答錯-${a.wrong ?? 2}`;
     case "riot": return `${L} 敵${a.enemyDmg ?? 0} 我${a.allyDmg ?? 0}${a.atkUp ? ` 攻擊上升${a.atkUp}%` : ""}${a.turns ? ` 回合${a.turns}` : ""}`;
+    case "escape": return a.turns ? `準備逃走 回合${a.turns}` : L;
     case "note": return `${L} ${a.text}`;
     default: return Object.keys(a).length === 1 ? L : `${L} ${JSON.stringify(a)}`;
   }
 }
 export function parseAction(s) {
+  const m = s.match(/\s針對(HP最多|HP最少|複屬性[火水雷光闇無]|屬性[火水雷光闇無])\s*$/);
+  if (!m || /^技能反擊/.test(s.trim())) return parseAction0(s); // 技能反擊 反彈:… 的 aim 屬於內層行動
+  const g = m[1], aim = g === "HP最多" ? "maxhp" : g === "HP最少" ? "minhp" : g[0] === "複" ? { sub: g[3] } : { attr: g[2] };
+  return { ...parseAction0(s.slice(0, m.index)), aim };
+}
+function parseAction0(s) {
   s = s.trim();
   const [head, ...rest] = s.split(/\s+/), arg = rest.join(" "), type = TYPE[head];
   const N = num(arg), kv = (k) => num((arg.match(new RegExp(k + "\\s*(\\d+)")) || [])[1]);
@@ -310,6 +330,7 @@ export function parseAction(s) {
     case "typeChange": { const text = arg.replace(/回合\s*\d+\s*/, "").trim(); return { type, ...(kv("回合") ? { turns: kv("回合") } : {}), ...(text ? { text } : {}) }; }
     case "reverseField": return { type, attrs: [...arg.split(/\s/)[0]].filter((c) => ATTRS.includes(c)), right: kv("答對-") ?? 1, wrong: kv("答錯-") ?? 2, turns: kv("回合") || 1 };
     case "riot": return { type, enemyDmg: kv("敵") ?? 0, allyDmg: kv("我") ?? 0, ...(kv("攻擊上升") ? { atkUp: kv("攻擊上升") } : {}), ...(kv("回合") ? { turns: kv("回合") } : {}) };
+    case "escape": return { type, ...(kv("回合") ? { turns: kv("回合") } : {}) };
     case "note": return { type, text: arg };
     default: return { type };
   }

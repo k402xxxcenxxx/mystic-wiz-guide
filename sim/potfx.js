@@ -280,12 +280,12 @@ export function parseExEffect(text) {
   take(/(?:連續)?(\d+)回合發動(\d+)次AS/, (a) => { turn(a[1]); out.mods.times = Number(a[2]); });
   take(/發動(\d+)次AS/, (a) => { out.mods.times = Number(a[1]); });
   take(/(?:AS)?範圍轉為全體化(?:(\d+)回合)?/, (a) => { turn(a[1]); out.mods.all = true; });
-  take(/貫穿(?:防禦|阻隔傷害|屬性吸收)(?:[、及](?:防禦|阻隔傷害|屬性吸收))*(?:(\d+)回合)?/, (a) => { turn(a[1]); out.mods.pierce = true; }); // shortcut: 貫穿防禦／阻隔／屬性吸收一律當無視敵方防禦牆、結界、阻隔
+  take(/貫穿((?:防禦|阻隔傷害|屬性吸收)(?:[、及](?:防禦|阻隔傷害|屬性吸收))*)(?:(\d+)回合)?/, (a) => { turn(a[2]); out.mods.pierce = { def: /防禦/.test(a[1]), block: /阻隔/.test(a[1]), absorb: /吸收/.test(a[1]) }; }); // 只無視寫到的那一類（玩家確認）：防禦＝敵方防禦（defs）、阻隔傷害＝阻隔（block）、屬性吸收＝目前沒模擬
   take(/加重傷害（效果值：(\d+)）/, (a) => { out.mods.eff = Number(a[1]); });
   take(/消耗(\d+)連鎖時則?又再加重（效果值：(\d+)）/, (a) => { out.mods.effChain = { n: Number(a[1]), eff: Number(a[2]) }; });
   take(/剩餘HP在(\d+)%(以上|以下)時則?又再加重（效果值：(\d+)）/, (a) => { out.mods.effHp = { pct: Number(a[1]), eff: Number(a[3]), below: a[2] === "以下" }; });
   take(/(\d+)連鎖時傷害又再提升（效果值：(\d+)）/, (a) => { out.mods.effChainAt = { n: Number(a[1]), eff: Number(a[2]) }; });
-  take(/增加連鎖數(\d+)次(?:(\d+)回合)?/, (a) => { turn(a[2]); out.mods.chainTemp = Number(a[1]); }); // shortcut: 沿用 5-1 實測的 EX-AS 增加連鎖數＝只加在當回合答題傷害（chainTemp），L 期間每題各加一次
+  take(/增加連鎖數(\d+)次(?:(\d+)回合)?/, (a) => { turn(a[2]); out.mods.chainTemp = Number(a[1]); }); // 欄位沿用舊名 chainTemp，但引擎是一般加連鎖數（st.chain += N，L 期間每題每位各加一次；玩家確認）
   take(/賦予增加連鎖數的效果（效果值：(\d+)）/, (a) => { out.mods.chainTemp = Number(a[1]); });
   take(/(僅自己|全體隊友)對敵方的行動進行反擊(?:(\d+)回合)?（效果值：(\d+)）/, (a) => { turn(a[2]); out.items.push({ k: "counter", self: a[1] === "僅自己", eff: Number(a[3]) }); });
   take(/使遭受致命傷害的隊友精靈以(\d+)%HP狀態復活（僅限一次）/, (a) => { out.items.push({ k: "guts", pct: Number(a[1]) }); });

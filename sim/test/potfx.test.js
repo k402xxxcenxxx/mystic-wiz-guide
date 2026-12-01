@@ -316,7 +316,7 @@ test("引擎：九死一生（保守／luckyProc）、答錯保留連鎖、答�
   runTurn(c, { ss: [], answer: { color: "火", wrong: true } });
   assert.equal(c.chain, 30);
   runTurn(c, { ss: [], answer: { color: "火", wrong: true } });
-  assert.equal(c.chain, 0, "只保護一次");
+  assert.equal(c.chain, 15, "只保護一次：第二次答錯＝一般答錯，連鎖減半 30→15");
   const u = p2team([{ ...p2As, fx: p2P("x：1次任務中僅1次，可以在問答不正確時將解題狀態回復為選擇問題類型之前").fx }]);
   runTurn(u, { ss: [], answer: { color: "火", wrong: true } });
   assert.ok(1e9 - u.enemies[0].hp > 0 && u.chain === 1, "當作答對");

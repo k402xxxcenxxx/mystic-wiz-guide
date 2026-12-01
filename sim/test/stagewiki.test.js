@@ -65,13 +65,13 @@ test("維基關卡資訊：「共通小怪」＋各自的 boss 小段 → 多個
   assert.deepEqual(hp("第3章 丁"), [50, 60]);
 });
 
-test("引擎：答錯＝連鎖歸零、AS 不發動、不加充能", () => {
+test("引擎：答錯＝連鎖減半、AS 不發動、不加充能", () => {
   const db = { cards: { 1: { id: 1, name: "甲", short: "甲", attr: ["火"], race: "戰士", base: { hp: 10000, atk: 1000 }, potentials: [], as1: { fx: [{ type: "asDamage", target: "single", eff: 100 }] }, ss1: { name: "s", cd: 9, fx: [] } } }, crystals: {} };
   const st = buildParty({ team: [{ card: 1, pots: 0 }] }, db);
   startBattle(st, { name: "t", enemies: [{ pos: "中", attr: "水", hp: 1e9, cycle: [[]] }] }, 1);
   st.chain = 10; const c0 = st.party[0].charge;
   runTurn(st, { ss: [], answer: { color: "火", wrong: true } });
-  assert.equal(st.chain, 0); assert.equal(st.enemies[0].hp, 1e9); assert.equal(st.party[0].charge, c0);
+  assert.equal(st.chain, 5); assert.equal(st.enemies[0].hp, 1e9); assert.equal(st.party[0].charge, c0);
 });
 
 test("方案比較：每戰回合數、合計、最低 HP、倒下", async () => {
