@@ -2601,9 +2601,9 @@ test("k2 解析：強化反轉‧邪的攻擊力上升、有中等機率爆擊�
 });
 test("k2 解析＋引擎：決鬥（減傷只算自己）、物理反擊（充填）、強化特定AS", () => {
   let r = parseSS("無視技能反射，使敵方單體的行動（部分除外）之對象集中於自己，再減輕傷害50%。並使自己的行動（部分除外）之對象集中於對方（持續至自己或對方其中一方被打倒為止）");
-  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "teamReduce", value: 50, turns: 99, selfOnly: true }]);
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "teamReduce", value: 50, turns: 99, selfOnly: true }, { type: "duelLock" }]);
   r = parseSS("回復自己的HP（效果值：50），使敵方單體的行動（部分除外）之對象集中於自己，並使自己的行動（部分除外）之對象集中於對方（持續至自己或對方其中一方被打倒為止）");
-  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "heal", pct: 50, self: true }]);
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "duelLock" }, { type: "heal", pct: 50, self: true }]);
   r = parseSS("增加連鎖數5次，並在蓄力2回合後無視技能反彈，使敵方單體的行動（部分除外）之對象集中於自己，再減輕全屬性傷害50％。並使自己的行動（部分除外）之對象集中於對方（持續至自己或對方其中一方被打倒為止）");
   assert.equal(r.status, "full"); assert.deepEqual(r.fx.find((f) => f.type === "chainAdd"), { type: "chainAdd", value: 5 });
   // 物理反擊（充填）：每被打一次自己 +1，詛咒時再 +3；不反擊
@@ -2642,7 +2642,7 @@ test("k2 解析＋引擎：AS 賦予自己起死回生、累計承受次數門�
   assert.equal(r.status, "full"); assert.deepEqual(r.fx.find((f) => f.type === "asGuts"), { type: "asGuts", pct: 50, cond: { hitsTakenAtLeast: 60 } });
   const st = team([{ as1: { fx: [{ type: "asGuts", pct: 50, cond: { hitsTakenAtLeast: 60 } }] } }], [{ pos: "中", attr: "無", hp: 1e9, cycle: [[{ type: "attackAll", dmg: 1e6 }]] }]);
   st.hitsTaken = 60; runTurn(st, { ss: [], answer: { color: "火" } });
-  assert.equal(st.party[0].dead, false, "起死回生擋下致命傷害"); assert.ok(Math.abs(st.party[0].hp - maxHp(st, st.party[0]) / 2) < 1); assert.equal(st.party[0].asGuts, 0, "用掉就沒了");
+  assert.equal(st.party[0].dead, false, "起死回生擋下致命傷害"); assert.ok(Math.abs(st.party[0].hp - maxHp(st, st.party[0]) / 2) < 1); assert.equal(st.party[0].asGuts, 50, "效果留著（一回合最多觸發一次）");
   r = parseAS("依照累計承受傷害次數提升給予敵方單體的傷害（上限值：40次1200），累計承受傷害次數為40次以上時減輕全體隊友的全屬性傷害（效果值：10）");
   assert.equal(r.status, "full"); assert.deepEqual(r.fx.find((f) => f.type === "asPartyReduce").cond, { hitsTakenAtLeast: 40 });
   r = parseAS("依照回答的問題類型的顏色總數量提升給予敵方單體的傷害（上限值：30種顏色5300），顏色數量6以上時，賦予全體隊友減輕全屬性傷害的效果（效果值：10），顏色數量13以上時，額外賦予自身全體化");
@@ -2702,4 +2702,32 @@ test("k2 引擎：EX-AS 異常狀態再加重、指定屬性／複屬性的攻�
   assert.equal(fl.team.allyBlock, 1500); assert.equal(fl.team.allyBlockMode, "flat", "同值並存只留固定扣");
   const [th] = hit("【持續回合數：3回合】使全體隊友1500以下的全屬性傷害失效");
   assert.equal(th.team.allyBlockMode, "threshold");
+});
+test("k3 引擎：計量表的擊中——被屬性吸收不算、鐵壁壓成 1 照算", () => {
+  const mk = () => exTeam([{ attr: ["火"], ss1: { name: "g", cd: 1, fx: parseSS(GAUGE).fx } }, { attr: ["水"], ss1: { name: "w", cd: 1, fx: parseSS("給予敵方單體水屬性傷害（效果值：10）").fx } }], [false, false], [{ pos: "中", attr: "無", hp: 1e12 }]);
+  const run = (set) => { const t = mk(); set(t.enemies[0]); t.party[0].gauges = { g: 50 }; t.party[1].charge = 9; runTurn(t, { ss: [{ pos: 2 }], answer: null }); return t.party[0].gauges.g; };
+  assert.equal(run(() => {}), 40, "對照：被打到 −10");
+  assert.equal(run((e) => { e.absorbs = [{ pct: 100 }]; }), 50, "被吸收的那擊不算");
+  assert.equal(run((e) => { e.ironwall = true; }), 40, "鐵壁只扣 1 也算");
+});
+test("k3 解析＋引擎：決鬥鎖定——敵人單體打自己、全體攻擊集中成 5 倍單人份，其他敵人照舊", () => {
+  const D = "使敵方單體的行動（部分除外）之對象集中於自己，並使自己的行動（部分除外）之對象集中於對方（持續至自己或對方其中一方被打倒為止）";
+  const r = parseSS(D);
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "duelLock" }]);
+  const st = team([{ ss1: { name: "決鬥", cd: 1, fx: r.fx } }, { attr: ["水"] }], [{ pos: "左", attr: "無", hp: 1e9, cycle: [[{ type: "attackAll", dmg: 1000 }]] }, { pos: "右", attr: "無", hp: 2e9, cycle: [[{ type: "attackAll", dmg: 1000 }]] }]);
+  const [a, b] = st.party; const h = [a.hp, b.hp];
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(a.duelE, st.enemies[0], "預設目標：HP 最少的敵人");
+  const lossB = h[1] - b.hp; assert.ok(lossB > 0);
+  assert.ok(Math.abs((h[0] - a.hp) / lossB - 6) < 1e-6, "自己吃 左 5 倍＋右 1 倍；隊友只吃右");
+});
+test("k3 引擎：AS 起死回生一回合最多一次、效果留著、隊伍只留最後施放的一個", () => {
+  const g = (pct) => ({ as1: { fx: [{ type: "asGuts", pct }] } });
+  const st = team([g(50), g(30)], [{ pos: "中", attr: "無", hp: 1e9, cycle: [[{ type: "attackAll", dmg: 1e6 }]] }]);
+  runTurn(st, { ss: [], answer: { color: "火" } });
+  assert.equal(st.party[0].asGuts, 0, "前一個施放者的失效"); assert.equal(st.party[1].asGuts, 30);
+  assert.equal(st.party[1].dead, false, "起死回生擋下致命傷害"); assert.equal(st.party[0].dead, true);
+  const t2 = team([g(30)], [{ pos: "中", attr: "無", hp: 1e9, cycle: [[{ type: "attackAll", dmg: 1e6 }, { type: "attackAll", dmg: 1e6 }]] }]);
+  runTurn(t2, { ss: [], answer: { color: "火" } });
+  assert.equal(t2.party[0].dead, true, "同一回合第二次致命傷害不再觸發"); assert.equal(t2.party[0].asGuts, 30, "效果仍留著");
 });

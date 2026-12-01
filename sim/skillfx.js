@@ -769,8 +769,8 @@ export function parseSS(info, { type = "" } = {}) {
     fx.push({ type: "regen", pct: n(m[2]), turns: t }, { type: "teamReduce", value: n(m[3]), turns: t }, { type: "atkBuff", value: n(m[4]), turns: t }, { type: "selfSeal", turns: t });
   });
   // 決鬥：敵方單體與自己互相鎖定到一方倒下為止；減傷只算自己（selfOnly），回合數以 99 代表「直到決鬥結束」
-  // shortcut: 對象集中（敵人只打自己、自己只打它）沒模擬，要精準再做鎖定目標；「無視技能反射」「回復自身全部HP」等由其他規則處理
-  take(c, /使敵方單體的行動（部分除外）之對象集中於自己(?:，?[再並]減輕(?:全屬性)?傷害(\d+)%)?[。，]?並使自己的行動（部分除外）之對象集中於對方（持續至自己或對方其中一方被打倒為止[）)]?/, (m) => { if (m[1]) fx.push({ type: "teamReduce", value: n(m[1]), turns: 99, selfOnly: true }); c.note.push("決鬥：雙方行動對象互相鎖定（未模擬）"); });
+  // 引擎 duelLock：鎖定單體 SS 預設目標；「無視技能反射」「回復自身全部HP」等由其他規則處理
+  take(c, /使敵方單體的行動（部分除外）之對象集中於自己(?:，?[再並]減輕(?:全屬性)?傷害(\d+)%)?[。，]?並使自己的行動（部分除外）之對象集中於對方（持續至自己或對方其中一方被打倒為止[）)]?/, (m) => { if (m[1]) fx.push({ type: "teamReduce", value: n(m[1]), turns: 99, selfOnly: true }); fx.push({ type: "duelLock" }); });
   take(c, /使敵方集中攻擊自己，並減輕(\d+)%傷害(\d+)回合/, (m) => { fx.push({ type: "teamReduce", value: n(m[1]), turns: n(m[2]), selfOnly: true }); c.note.push("挑釁：敵人集中攻擊自己（未模擬）"); });
   take(c, /(?:使用|消耗)隊友MAXHP的(\d+)%，?/, (m) => { fx.push({ type: "teamDamagePct", pct: n(m[1]) }); });
   take(c, /使鄰近精靈縮短發動特殊技能回合數(\d+)回合/, (m) => { fx.push({ type: "chargeNeighbors", value: n(m[1]) }); }); // 先於一般縮短規則，免得被當全隊

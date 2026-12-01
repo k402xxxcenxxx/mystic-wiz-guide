@@ -277,8 +277,8 @@ function parseAchieve(desc, cardId) {
   let fx, full, label, drop = false;
   eff = eff.replace(/，並在[一二三四五六七八九\d]+回合之間，給予我方全體特殊效果（回復：[\d.]+倍）/, () => ((drop = true), "")) // shortcut: 回復倍率效果沒模擬（先沒算），要精準再加回復倍率狀態
     .replace(/賦予我方全體提升能力數值效果（攻擊力＆HP：(\d+)、上限值：(\d+)）/, "賦予全體隊友提升能力數值的效果（攻擊力＆HP：$1，上限值：$2）");
-  if ((m = eff.match(/與敵方單體進入決鬥狀態，並賦予自己減輕全屬性傷害與持續回復的效果（效果值：(\d+)、(\d+)）/))) { // shortcut: 決鬥只模擬自己的減傷＋持續回復（到任務結束），敵人只打自己、只打對手沒模擬
-    fx = [{ type: "duel", reduce: Number(m[1]), regen: Number(m[2]) }]; full = false; label = `決鬥：自己減傷 ${m[1]}%、回復 ${m[2]}%`;
+  if ((m = eff.match(/與敵方單體進入決鬥狀態，並賦予自己減輕全屬性傷害與持續回復的效果（效果值：(\d+)、(\d+)）/))) { // 決鬥鎖定由引擎 duel 處理
+    fx = [{ type: "duel", reduce: Number(m[1]), regen: Number(m[2]) }]; full = true; label = `決鬥：自己減傷 ${m[1]}%、回復 ${m[2]}%`;
   } else {
     const r = parseSS(eff, { type: name });
     fx = r.fx; full = r.status === "full" && !drop; label = `${name || "效果"}（${eff.slice(0, 40)}）`;

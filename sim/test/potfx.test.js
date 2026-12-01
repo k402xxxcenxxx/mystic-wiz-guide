@@ -379,7 +379,7 @@ test("達成型潛能解析：條件（傳奇次數／答題／SS 名單／HP �
   assert.deepEqual(r.fx[0].cond, { key: "ss", names: ["L次數大魔術", "災裂大魔術", "純屬性強化"], n: 2 });
   r = parsePotential("寂寞糰子：【條件】達成「HP從未滿100％變為100％」5次/【效果】無視技能反彈，與敵方單體進入決鬥狀態，並賦予自己減輕全屬性傷害與持續回復的效果（效果值：50、50）（持續至自己或對方其中一方被打倒為止）");
   assert.deepEqual(r.fx, [{ type: "onAchieve", cond: { key: "hpFull", n: 5 }, name: "", fx: [{ type: "duel", reduce: 50, regen: 50 }] }]);
-  assert.equal(r.applied, "partial");
+  assert.equal(r.applied, true); // k3：決鬥鎖定已模擬
   r = parsePotential("x：【條件】達成「隊友精靈受到火、水、雷其中一種屬性傷害60次」/【效果】提升全體隊友100攻擊力和HP（上限值：500）");
   assert.equal(r.applied, false);
   r = parsePotential("Glorious：【條件】達成「全體隊友發動5次傳奇型態」/【效果】賦予我方全體提昇能力數值效果（攻撃力＆HP：1000、上限値：6000），並在三回合之間，給予我方全體特殊效果（回復：1.5倍）");

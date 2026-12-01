@@ -258,7 +258,6 @@ function unsupported(st, what) {
 // kind: "ss" | "as" | "fixed"
 function hitEnemy(st, e, raw, attr, kind, opts = {}) {
   if (e.dead) return 0;
-  if (kind !== "fixed") gaugeHit(st, attr);
   let d = raw;
   if (kind !== "fixed") d *= aff(attr, e.attr);
   else d *= aff(attr, e.attr); // 神雷打水 150 萬（實測）
@@ -268,6 +267,7 @@ function hitEnemy(st, e, raw, attr, kind, opts = {}) {
   if (!opts.pierce?.def) for (const f of e.defs || []) if (opts.phys ? f.phys : f.attrs ? f.attrs.includes(attr) : !f.phys) d *= 1 - f.rate / 100; // 防禦：屬性別／物理（反擊類）減輕；shortcut: 毒與比例攻擊對無屬性的減輕沒算
   const ab = !opts.pierce?.absorb && (e.absorbs || []).find((f) => !f.attrs || f.attrs.includes(attr)); // 屬性吸收：該屬性傷害無效，改成回復敵人 N% 的傷害量（貫穿屬性吸收無視）
   if (ab) { const h = Math.min(e.maxHp - e.hp, d * ab.pct / 100); e.hp += h; log(st, `　　${e.pos} 吸收${attr}屬性傷害，回復 ${fmt(h)}`); return 0; }
+  if (kind !== "fixed") gaugeHit(st, attr); // 計量表的「擊中」：被屬性吸收的那擊不算；鐵壁壓成 1、阻隔／結界擋下的都照算（玩家確認）
   if (e.ironwall && !opts.pierceIronwall && !opts.ignoreDef) d = Math.min(d, 1); // 鐵壁：每次傷害降為 1（不是 0）
   const b = e.barrier[attr];
   if (b && b.value > 0 && !opts.ignoreDef && !opts.pierceBarrier &&!(kind === "fixed" && !st.rules.fixedDmgHitsBarrier)) {
@@ -295,7 +295,7 @@ function hitEnemy(st, e, raw, attr, kind, opts = {}) {
   return dealt;
 }
 // 計量表（SS 的 damage.gauge）：每位精靈每個 SS 一條，隊伍每打敵人一下（AS／SS，不含固定傷害）：同屬性 +up，其他屬性 +down（可為負，條件成立時改 downAlt），夾在 0～cap；放完該 SS 歸零
-// shortcut: 一個敵人一下算一次（全體攻擊算每隻）、被吸收／擋掉也算；放完歸零是比照「最後一擊」計量表的推測，不確定遊戲是否保留
+// shortcut: 一個敵人一下算一次（全體攻擊算每隻）、被吸收不算、其他擋掉照算；放完歸零是比照「最後一擊」計量表的推測，不確定遊戲是否保留
 function gaugeHit(st, attr) {
   for (const u of st.party) {
     if (u.dead) continue;
@@ -577,7 +577,7 @@ function hurtAlly(st, u, raw, phase, why, src, pierce) {
     u.gutsUsed = true; u.hp = maxHp(st, u) * st.team.guts.pct / 100;
     log(st, `　${u.name} 起死回生（${st.team.guts.pct}%）`);
   }
-  if (u.hp <= 0 && u.asGuts && !u.inL) { u.hp = maxHp(st, u) * u.asGuts / 100; log(st, `　${u.name} 起死回生（AS 賦予自己 ${u.asGuts}%）`); u.asGuts = 0; } // AS「賦予自己起死回生」：用掉就沒了；shortcut: 沒寫持續回合，視為到被打倒前一直有效、每次發動 AS 重新賦予
+  if (u.hp <= 0 && u.asGuts && !u.inL && u.asGutsTurn !== st.turn) { u.hp = maxHp(st, u) * u.asGuts / 100; u.asGutsTurn = st.turn; log(st, `　${u.name} 起死回生（AS 賦予自己 ${u.asGuts}%）`); } // AS「賦予自己起死回生」（玩家確認）：一回合最多觸發一次、效果一直留著；隊伍只有一個（asGuts 施放時清掉別人的）
   if (u.hp <= 0 && unitFx(u).some((f) => f.type === "survive" && hp0 >= maxHp(st, u) * f.minPct / 100 && procOK(st, f))) { u.hp = 1; log(st, `　${u.name} 九死一生，以 1 HP 存活`); }
   if (u.hp <= 0) { u.hp = 0; u.dead = true; u.inL = false; u.fearSS = u.fearAS = null; log(st, `　★ ${u.name} 倒下（${why} ${fmt(d)}）`); }
   return d;
@@ -612,8 +612,12 @@ function counterBack(st, e, u) {
 // 挑釁中的敵人：我方單體攻擊（答題攻擊、單體 SS）只能打它；first1＝單體預設目標
 const tauntOf = (st) => st.enemies.find((o) => !o.dead && o.taunt > 0);
 // 預設目標（玩家說明）：挑釁 > 手順「集火X」 > 被施放者主屬性剋制的敵人中 HP 最少 > HP 最少；同 HP 照結算順序。shortcut: HP 看目前值
+// 決鬥（玩家確認）：u 與敵人 e 互相鎖定到一方倒下。敵人的單體攻擊打 u、打我方全體的攻擊集中成 u 一人吃 5 倍單人份；u 的 AS／單體 SS 只打 e（見 enemyAction／asEffect／first1）
+const duelOf = (u) => (u?.duelE && !u.duelE.dead && !u.dead ? u.duelE : null);
+const duelFoe = (st, e) => st.party.find((u) => u.duelE === e && !u.dead);
 const first1 = (st, alive, u) => {
-  const t = tauntOf(st) || (st.ssTarget && !st.ssTarget.dead ? st.ssTarget : null);
+  const d = duelOf(u); if (d) return d;
+  const t =tauntOf(st) || (st.ssTarget && !st.ssTarget.dead ? st.ssTarget : null);
   if (t || !u) return t || alive[0];
   const strong = alive.filter((e) => aff(u.attrs[0], e.attr) > 1), pool = strong.length ? strong : alive;
   return pool.reduce((m, e) => (e.hp < m.hp ? e : m), pool[0]);
@@ -646,7 +650,8 @@ function enemyAction(st, e, a, phase) {
     case "attackAll": case "pierceAttackAll": {
       const extra = a.perDead ? a.perDead * st.enemies.filter((o) => o.dead && !o.escaped).length : 0;
       const raw = (a.dmg + extra) * curseMult(e) * chargeMult(e);
-      const ds = alive.map((u) => hurtAlly(st, u, raw, "enemy", `${e.pos}攻擊`, e, a.type === "pierceAttackAll"));
+      const du = duelFoe(st, e); // 決鬥中：全體攻擊集中成決鬥者一人吃 5 倍單人份
+      const ds = (du ? [du] : alive).map((u) => hurtAlly(st, u, du ? raw * 5 : raw, "enemy", `${e.pos}攻擊`, e, a.type === "pierceAttackAll"));
       log(st, `　${e.pos}：全體 ${fmt(raw)} → 每人約 ${fmt(Math.max(...ds, 0))}`);
       // 物理反擊：待機中的隊友被打到就反擊攻擊者（倍率 100%＋效果值；推測）
       for (const u of alive) if (!u.dead && u.counter?.turns > 0 && !u.counter.charge && !e.dead) { // charge＝只充填不反擊的「物理反擊（充填）」
@@ -656,8 +661,8 @@ function enemyAction(st, e, a, phase) {
       break;
     }
     case "attack": case "pierceAttack": { // 單體／多目標攻擊（連擊＝同一目標打 hits 下）。shortcut: 目標由前排往後取（遊戲裡是隨機），要精準再加目標規則
-      const tg = a.all ? alive : aimPick(alive, a, a.targets || 1);
-      const raw = a.dmg * curseMult(e) * chargeMult(e);
+      const du = duelFoe(st, e), tg = du ? [du] : a.all ? alive : aimPick(alive, a, a.targets || 1);
+      const raw = a.dmg * curseMult(e) * chargeMult(e) * (du && a.all ? 5 : 1);
       for (const u of tg) for (let k = 0; k < (a.hits || 1) && !u.dead; k++) hurtAlly(st, u, raw, "enemy", `${e.pos}攻擊`, e, a.type === "pierceAttack");
       log(st, `　${e.pos}：攻擊 ${fmt(raw)}${a.hits > 1 ? `×${a.hits}` : ""} → ${tg.map((u) => u.name).join("、")}`);
       break;
@@ -836,7 +841,7 @@ function restartAllies(st) {
   for (const u of st.helper ? [...st.party, st.helper] : st.party) {
     if (u.swap) { u.attrs = u.swap.orig; u.swap = null; }
     if (u.exas && u.ex.in) exLeave(st, u, "重新開始");
-    Object.assign(u, { statUp: { hp: 0, atk: 0 }, curse: 0, poison: u.poison0 ?? 0, poisonTurns: null, asGuts: 0, sealed: 0, sealSS: 0, sealAS: 0, fearSS: null, fearAS: null, doom: null, counter: null, ssReuse: null, inL: false, dead: false, charge: u.charge0 ?? 0, assetReady: null });
+    Object.assign(u, { statUp: { hp: 0, atk: 0 }, curse: 0, poison: u.poison0 ?? 0, poisonTurns: null, asGuts: 0, asGutsTurn: null, duelE: null, sealed: 0, sealSS: 0, sealAS: 0, fearSS: null, fearAS: null, doom: null, counter: null, ssReuse: null, inL: false, dead: false, charge: u.charge0 ?? 0, assetReady: null });
     u.hp = maxHp(st, u);
   }
 }
@@ -1354,7 +1359,8 @@ function ssEffect(st, u, f, ctx, meta) {
       break;
     }
     case "dodge": for (const x of f.self ? [u] : st.party.filter((y) => !y.dead)) x.invul = Math.max(x.invul || 0, f.turns); log(st, `　　${f.self ? u.name : "全隊"}迴避敵人攻擊 ${f.turns} 回合`); break; // shortcut: 機率（p）已由 procOK 決定算不算，算的話整段時間全部迴避
-    case "duel": (st.team.reduces ||= []).push({ value: f.reduce, turns: 99, owner: u, exas: true }); (st.team.regenPlus ||= []).push({ pct: f.regen, turns: 99, units: [u], exas: true }); log(st, `　　${u.name} 決鬥：減傷 ${f.reduce}%、回復 ${f.regen}%`); break; // shortcut: 只模擬自己的減傷＋持續回復（99 回合），敵人只打自己／自己只打對手沒模擬
+    case "duelLock": { const e = first1(st, alive, u); if (e) { u.duelE = e; log(st, `　　${u.name} 與 ${e.pos} 決鬥（敵人行動集中打自己、自己行動只打對方）`); } break; } // 鎖定對象＝單體 SS 預設目標
+    case "duel": { const e = first1(st, alive, u); if (e) u.duelE = e; } (st.team.reduces ||= []).push({ value: f.reduce, turns: 99, owner: u, exas: true }); (st.team.regenPlus ||= []).push({ pct: f.regen, turns: 99, units: [u], exas: true }); log(st, `　　${u.name} 決鬥：減傷 ${f.reduce}%、回復 ${f.regen}%`); break; // 決鬥鎖定見 duelOf；減傷／回復以 99 回合代表到決鬥結束
     case "teamReduce": (st.team.reduces ||= []).push({ value: f.value, turns: f.turns, attrs: f.attrs, owner: f.selfOnly ? u : null, ...(f.filter ? { units: st.party.filter((x) => matches(st, f.filter, x)) } : {}) }); log(st, `　　減傷 ${f.value}%（${f.turns} 回合）`); break;
     case "allyBlock": st.team.allyBlock = f.value + perCountSum(st, f.perCount, u); st.team.allyBlockOnly = null; st.team.allyBlockTurns = f.turns; st.team.allyBlockMode = f.mode || "threshold"; st.team.allyBlockSS = true; break;
     case "guts": st.team.guts = { pct: f.pct, turns: f.turns }; st.party.forEach((x) => { x.gutsUsed = false; }); break;
@@ -1520,7 +1526,7 @@ function answer(st, ans) {
     ctx.extraEff = extras.reduce((a, x) => a + x.eff, 0);
     // 「發動左方相鄰精靈的答題技能」：把左邊隊友的 AS 效果當成自己的來算（shortcut: 以自己的攻擊力／條件結算；左邊的強化攻擊 asTeamBuff 不重複發動；左邊也是 copy 或已倒下則無效）
     const fxs = as.fx.flatMap((f) => (f.type === "asCopyLeft" ? (left && !left.dead ? (asOf(left)?.fx || []).filter((g) => g.type !== "asCopyLeft") : []) : [f]));
-    for (let k = 0; k < times; k++) for (const f of fxs) if (f.type !== "asTeamBuff") asEffect(st, u, f, ctx, target, mult);
+    for (let k = 0; k < times; k++) for (const f of fxs) if (f.type !== "asTeamBuff") asEffect(st, u, f, ctx, duelOf(u) || target, mult);
     // 連鎖強擊：符合對象的隊友這次答題攻擊有打到傷害 → 連鎖 +N（shortcut: 每位隊友每題算一次，不論連擊數）；1 回合內累計達標則持續回合 +extendBy（每回合一次）
     if ((st.counters?.asHits || 0) > hitsBefore) for (const b of st.team.chainHits || []) if (whoMatch(u, b.who)) {
       st.chain += b.value; b.gained += b.value;
@@ -1622,6 +1628,7 @@ function asEffect(st, u, f, ctx, target, mult) {
       const hits = f.hitsIf && condOK(st, u, f.hitsIf.cond) ? f.hitsIf.hits : pick(f.hits ?? 1, ctx) + perCountHits(st, f.perCount, u) + asBoostOf(u, ctx, st).hits; // hitsIf：條件成立時連擊數改成 N
       const selfMult = f.selfMult ? pick(f.selfMult, ctx) : 1;
       let targets = f.target === "all" || f.target === "spread" || ctx.ex?.all || (f.allAt && condOK(st, u, f.allAt)) ? targetsOf(st) : [target].filter((e) => e && !e.dead);
+      if (duelOf(u)) targets = [duelOf(u)]; // 決鬥中：全體化的 AS 也只打決鬥對象
       // 屬性特效 AS 只打符合屬性的敵人
       if (f.onlyAttr) { const oa = f.onlyAttr.party ? st.party.flatMap((x) => x.attrs) : f.onlyAttr.attrs; targets = targets.filter((e) => (f.onlyAttr.except ? !oa.includes(e.attr) : oa.includes(e.attr))); } // party：X＝隊伍擁有的屬性
       if (f.onlyRace) targets = targets.filter((e) => f.onlyRace.includes(e.race)); // 種族特效 AS 只打符合種族的敵人
@@ -1652,7 +1659,8 @@ function asEffect(st, u, f, ctx, target, mult) {
     }
     case "asSelfCost": u.hp = Math.max(1, u.hp - maxHp(st, u) * f.pct / 100); break; // shortcut: 至少剩 1 HP（同 asTeamCost），要算 AS 自殺時再改
     case "asSelfCharge": addCharge(st, u, pick(f.value, ctx)); break;
-    case "asGuts": u.asGuts = f.pct; log(st, `　　${u.name} 賦予自己起死回生 ${f.pct}%`); break;
+    case "asGuts": st.party.forEach((x) => { x.asGuts = 0; }); u.asGuts = f.pct; // 隊伍只留最後施放的一個（玩家確認）
+ log(st, `　　${u.name} 賦予自己起死回生 ${f.pct}%`); break;
     case "asPartyReduce": st.team.asReduce = asBoostOf(u, ctx, st).reduce + Math.min(f.cap, pick(f.value, ctx) * Math.min(ctx.attrCount, f.stages)) + extraSum(st, u, f.extra, "eff", ctx.colors) + perCountSum(st, f.perCount, u); break; // 隊長加成不受 cap 限制
     case "asChargeRight": { const r = st.party[u.slot + 1]; if (r) addCharge(st, r, pick(f.value, ctx)); break; } // 右方相鄰隊友技能充填（沒有則無效）
     case "asAllyBlock": st.team.allyBlock = (f.upgrade && condOK(st, u, f.upgrade.cond) ? f.upgrade.value : pick(f.value, ctx)) + perCountSum(st, f.perCount, u); st.team.allyBlockTurns = f.turns; st.team.allyBlockMode = "subtract"; st.team.allyBlockSS = false; st.team.allyBlockOnly = f.self && !(f.teamAt && condOK(st, u, f.teamAt)) ? u : null; break; // AS 給的阻隔：L 狀態也吃得到（5-2 純粹夢魔實測）
