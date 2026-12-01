@@ -1,9 +1,9 @@
 // 潛能文字解析：用維基原文，結果要跟人工建好的 cards.json 一致
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parsePotential, parseLCondition } from "../potfx.js";
+import { parsePotential, parseLCondition, parseExEffect } from "../potfx.js";
 import { loadDb } from "../load-node.js";
-import { buildParty, startBattle, runTurn, maxHp } from "../engine.js";
+import { buildParty, startBattle, runTurn, maxHp, atkOf, condOK, questOf } from "../engine.js";
 import { parseAS, parseSS } from "../skillfx.js";
 
 const db = loadDb();
@@ -429,7 +429,7 @@ test("G3 解析：多重魔術連擊數、答題技能「防禦」、迴避、�
   assert.equal(r.applied, true);
   r = parsePotential("x：傳奇型態時，全隊有30%機率迴避敵人的攻擊3回合。");
   assert.deepEqual(r.fx, [{ type: "onLEnter", fx: [{ type: "dodge", turns: 3, p: 30 }] }]);
-  assert.equal(r.applied, "partial");
+  assert.equal(r.applied, true); // 機率類依 rules.luckyProc（procOK）決定算不算，所以算已建模
   r = parsePotential("x：傳奇型態時僅自己可迴避敵人的攻擊1回合");
   assert.deepEqual(r.fx, [{ type: "onLEnter", fx: [{ type: "dodge", turns: 1, self: true }] }]);
   r = parsePotential("真名想刻：反擊：反擊：【效果】賦予自己對敵方的行動進行反擊（效果值：2000）的刻印3回合/【條件】「強敵出現」或是「經過5回合」時可發動（於復活、分裂、增援下出現的強敵則非條件對象）");
@@ -464,4 +464,134 @@ test("G3 引擎：多重魔術連擊數、AS 防禦效果值、迴避、刻印",
   startBattle(k, { name: "b", enemies: [{ pos: "中", attr: "無", hp: 1e9, boss: true, cycle: [[{ type: "attackAll", dmg: 3000 }]] }] }, 2);
   runTurn(k, { ss: [], answer: null });
   assert.deepEqual(k.party.map((u) => u.hp), [10000, 7000], "龍族那位被金剛擋住");
+});
+
+// ---------- K4：EX-AS 與潛能／結晶長尾 ----------
+const k4Ex = (cards, flags = [], enemies = [{ pos: "中", attr: "雷", hp: 1e9 }]) => {
+  const db = { cards: {}, crystals: {} };
+  cards.forEach((c, i) => { db.cards[i + 1] = { id: i + 1, name: "卡" + (i + 1), short: "卡" + (i + 1), attr: ["火"], race: "戰士", base: { hp: 10000, atk: 10000 }, potentials: [], ...c }; });
+  const st = buildParty({ team: cards.map((_, i) => ({ card: i + 1, pots: 0, exas: flags[i] ?? true })) }, db);
+  startBattle(st, { name: "t", enemies }, 1);
+  return st;
+};
+const k4Card = (exText, extra = {}) => ({ as1: { fx: parseAS("提升給予敵方單體的傷害（效果值：100）").fx }, as2: { fx: parseAS("提升給予敵方單體的傷害（效果值：100）").fx, exText }, ss1: { name: "x", cd: 1, fx: [] }, lCondition: { type: "answers", n: 1 }, ...extra });
+const k4Ans = { ss: [], answer: { color: "火" } };
+test("k4 EX-AS 復活句型：N回合內／僅使自己／效果值＝HP%／讓", () => {
+  let r = parseExEffect("1回合內，使遭受致命傷害的隊友精靈以20%HP狀態復活（僅限一次）");
+  assert.deepEqual(r.items, [{ k: "guts", pct: 20 }]); assert.equal(r.turns, 1); assert.deepEqual(r.rest, []);
+  r = parseExEffect("【持續回合數：3回合】使敵方全體的行動（部份除外）集中於自己，減輕全屬性傷害（效果值：30）。僅使遭受致命傷害的自己復活一次（效果值：30）");
+  assert.deepEqual(r.items.find((x) => x.k === "guts"), { k: "guts", pct: 30, self: true });
+  r = parseExEffect("2回合內，使全體隊友2000以下的全屬性傷害失效，並讓遭受致命傷害的隊友精靈以50%HP狀態復活（僅限一次）");
+  assert.deepEqual(r.items.map((x) => x.k).sort(), ["block", "guts"]); assert.equal(r.turns, 2);
+});
+test("k4 引擎：自己限定的復活只救 EX-AS 持有者", () => {
+  const T = "【持續回合數：3回合】僅使遭受致命傷害的自己復活一次（效果值：50）";
+  const st = k4Ex([k4Card(T), k4Card("")], [true, false], [{ pos: "中", attr: "雷", hp: 1e9, cycle: [[{ type: "attackAll", dmg: 99999 }]] }]);
+  runTurn(st, k4Ans);
+  assert.ok(st.party[0].hp > 0 && !st.party[0].dead, "持有者以 50% 復活"); assert.ok(st.party[1].dead, "隊友沒被救");
+});
+test("k4 EX-AS「賦予EX-AS的全體隊友」只給 EX-AS 模式的隊友；不為 EX-AS 的反之", () => {
+  let r = parseExEffect("【持續回合數：2回合】賦予EX-AS的全體隊友回復、減輕全屬性傷害以及提升攻擊力的效果（效果值：20、15、250）");
+  assert.deepEqual(r.items, [{ k: "regen", v: 20, only: "ex" }, { k: "reduce", v: 15, only: "ex" }, { k: "atk", v: 250, only: "ex" }]); assert.deepEqual(r.rest, []);
+  r = parseExEffect("【持續回合數：2回合】賦予全體隊友不為EX-AS的精靈時減輕全屬性傷害的效果（效果值：20）");
+  assert.deepEqual(r.items, [{ k: "reduce", v: 20, only: "nonEx" }]);
+  const st = k4Ex([k4Card("【持續回合數：2回合】賦予EX-AS的全體隊友減輕全屬性傷害的效果（效果值：15）"), k4Card("")], [true, false]);
+  runTurn(st, k4Ans);
+  assert.deepEqual((st.team.reduces || []).map((b) => b.units.map((x) => x.name)), [["卡1"]]);
+});
+test("k4 EX-AS 條件式（when）／線性累計／結晶數分段／N回合內", () => {
+  let r = parseExEffect("【持續回合數：達成條件時】消耗全體隊友MAXHP的10%，貫穿阻隔傷害，並依照累計承受傷害次數提升傷害（上限值：80次3000），40次以上時貫穿防禦，80次以上時AS範圍轉為全體化");
+  assert.deepEqual(r.mods.effCounter, [{ counter: "hitsTaken", cap: 80, max: 3000 }]);
+  assert.deepEqual(r.mods.when, [{ cond: { hitsTakenAtLeast: 40 }, pierce: { def: true, block: false, absorb: false } }, { cond: { hitsTakenAtLeast: 80 }, all: true }]);
+  r = parseExEffect("【持續回合數：達成條件時】依照回答的問題類型的顏色總數量加重傷害（上限值：30種顏色3000），15種顏色以上時再貫穿防禦");
+  assert.deepEqual(r.mods.effCounter, [{ counter: "colorsTotal", cap: 30, max: 3000 }]); assert.equal(r.mods.when[0].cond.colorsTotalAtLeast, 15); assert.deepEqual(r.rest, []);
+  r = parseExEffect("【持續回合數：1回合】貫穿防禦、阻隔傷害，依照裝備中的潛在結晶數提升傷害（0個：2100、1個：1400、2個：700）");
+  assert.deepEqual(r.mods.effV, { byCrystals: [2100, 1400, 700] }); assert.deepEqual(r.rest, []);
+  r = parseExEffect("加重傷害（效果值：500，HP50%以上時：1000）");
+  assert.equal(r.mods.eff, 500); assert.deepEqual(r.mods.effHp, { pct: 50, eff: 500, below: false });
+  r = parseExEffect("加重傷害（效果值：700，陷入特殊技能封印狀態時：3700）"); assert.deepEqual(r.mods.when, [{ cond: { sealed: true }, eff: 3000 }]);
+  r = parseExEffect("賦予增加連鎖數的效果（效果值：2），種族為戰士、魔法生物的精靈越多，則又再提升（效果值：1）（上限：5階段）");
+  assert.deepEqual(r.mods.chainPerCount, { races: ["戰士", "魔法生物"], eff: 1, max: 5 }); assert.deepEqual(r.rest, []);
+  r = parseExEffect("【持續回合數：2回合】AS範圍轉為全體化，並加重傷害（效果值：500）。類型為演藝、動漫和遊戲、生活常識時，提升全體隊友的能力數值（攻擊力：2000、HP：2000）（上限值：12000）");
+  assert.deepEqual(r.rest, []); assert.equal(r.fx.length, 0);
+  r = parseExEffect("達成條件時，發動2次AS，貫穿防禦、防護牆、阻隔傷害、屬性吸收，並加重傷害（效果值：1500）"); assert.deepEqual(r.mods.pierce, { def: true, block: true, absorb: true }); assert.deepEqual(r.rest, []);
+  r = parseExEffect("達成條件時，貫穿鐵壁防禦、多層防護，並加重傷害（效果值：100）"); assert.deepEqual(r.mods.pierce, { def: false, block: false, absorb: false, iron: true, barrier: true });
+});
+test("k4 引擎：EX-AS 累計承受傷害次數線性加重、達門檻才貫穿防禦", () => {
+  const T = "【持續回合數：達成條件時】依照累計承受傷害次數提升傷害（上限值：80次3000），40次以上時貫穿防禦";
+  const hit = (n, mod) => { const st = k4Ex([k4Card(T)]); st.hitsTaken = n; st.counters = { hitsTaken: n }; mod?.(st.enemies[0]); runTurn(st, k4Ans); return 1e9 - st.enemies[0].hp; };
+  const defs = (e) => { e.defs = [{ rate: 50, left: 9 }]; };
+  assert.ok(hit(0) < hit(40) && hit(40) < hit(80), "次數越多越痛");
+  assert.ok(hit(39, defs) < hit(39) * 0.6, "未達 40 次吃防禦"); assert.ok(Math.abs(hit(40, defs) - hit(40)) < 1e-6 * hit(40), "40 次以上貫穿防禦");
+});
+test("k4 引擎：EX-AS 依結晶數分段加重、同族精靈數加連鎖", () => {
+  const T = "【持續回合數：達成條件時】依照裝備中的潛在結晶數提升傷害（0個：2100、1個：1400、2個：700）";
+  const st = k4Ex([k4Card(T)]); runTurn(st, k4Ans);
+  const st2 = k4Ex([k4Card("")]); runTurn(st2, k4Ans);
+  assert.ok(1e9 - st.enemies[0].hp > 1e9 - st2.enemies[0].hp, "0 個結晶 +2100");
+  const c = k4Ex([k4Card("賦予增加連鎖數的效果（效果值：2），種族為戰士的精靈越多，則又再提升（效果值：1）（上限：5階段）"), k4Card("")], [true, false]); runTurn(c, k4Ans);
+  assert.equal(c.chain, 1 + 2 + 2, "答對 +1，增加連鎖數 2，戰士 2 名再 +2");
+});
+test("k4 星光嘉年協奏曲：敵方異常狀態圖示 5 個以上才額外貫穿鐵壁防禦", () => {
+  const r = parseSS("無視技能反彈給予敵方全體闇屬性傷害（效果值：100），並依照給予敵方的屬性傷害次數增減計量表（每一次闇屬性：2；闇屬性以外：-10），再依照計量表的計數加重傷害（上限值：計量表100時20000），計量表若達上限則再貫穿特定狀態，若賦予敵方異常狀態圖示達到5個以上時，則額外貫穿鐵壁防禦。【貫穿對象】防禦、防護牆、阻隔傷害、屬性吸收、多層防護");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].gauge.pierce[1], { what: ["鐵壁防禦"], cond: { enemyIconsAtLeast: 5 } });
+  const st = p2team([{}], [{ pos: "中", attr: "雷", hp: 1e9 }]);
+  const e = st.enemies[0];
+  assert.equal(condOK(st, st.party[0], { enemyIconsAtLeast: 1 }), false);
+  e.poison = 100; e.weaken = { 火: 10, 水: 10 }; e.delay = 1; e.curse = { turns: 2 };
+  assert.equal(condOK(st, st.party[0], { enemyIconsAtLeast: 5 }), true, "中毒＋2 條屬性弱化＋延遲＋咒印＝5");
+  assert.equal(condOK(st, st.party[0], { enemyIconsAtLeast: 6 }), false);
+});
+test("k4 AD 計量表：減傷／失效依關卡 adRank 套用，沒設不套用", () => {
+  let r = p2P("異寶大結晶【減輕：火】：依照AD計量表減輕火屬性傷害（B段位：5，A段位：7，S段位：10）");
+  assert.equal(r.applied, true); assert.deepEqual(r.fx, [{ type: "dmgTakenMult", value: 1, ad: { B: 5, A: 7, S: 10 }, attrs: ["火"] }]);
+  r = p2P("異寶結晶【減輕：魔法生物】：依照AD計量表減輕魔法生物敵人造成的傷害（A段位：8，S段位：12）");
+  assert.deepEqual(r.fx[0].ad, { B: 0, A: 8, S: 12 }); assert.deepEqual(r.fx[0].races, ["魔法生物"]);
+  assert.deepEqual(p2P("異寶結晶【減輕：水】：依照AD計量表減輕水屬性傷害（B段位：5，A段位以上：7）").fx[0].ad, { B: 5, A: 7, S: 7 });
+  assert.deepEqual(p2P("異寶碎片【減輕：火】：依照AD計量表減輕火屬性傷害（B段位以上：5）").fx[0].ad, { B: 5, A: 5, S: 5 });
+  r = p2P("異寶大結晶【無效化】：依照AD計量表有機率使敵方技能的毒攻擊、屬性弱化失效（B段位：50，A段位：75，S段位：100）");
+  assert.deepEqual(r.fx, [{ type: "immune", what: ["poison", "attrWeaken"], ad: { B: 50, A: 75, S: 100 } }]);
+  assert.equal(p2P("重構結晶【AS攻擊倍率上升無效】：使在AD計量表B～S段位發動的AS攻擊倍率上升效果失效").applied, true);
+  const hurt = (rank) => { const st = p2team([{ fx: p2P("x：依照AD計量表減輕火屬性傷害（B段位：5，A段位：7，S段位：10）").fx }], [{ pos: "中", attr: "火", hp: 1e9, cycle: [[{ type: "attackAll", dmg: 1000 }]] }]); st.adRank = rank; runTurn(st, { ss: [], answer: null }); return maxHp(st, st.party[0]) - st.party[0].hp; };
+  assert.equal(hurt(null), 1000); assert.equal(hurt("B"), 950); assert.equal(hurt("A"), 930); assert.equal(hurt("S"), 900);
+  assert.equal(questOf({ id: "s", name: "s", quests: { a: [] }, battles: {}, adRank: "A" }, "a").adRank, "A");
+  assert.equal(questOf({ id: "s", name: "s", quests: { a: [] }, battles: {} }, "a").adRank, null);
+});
+test("k4 潛能：名稱含【…：…】的冒號不當分隔；機率型存活／L 機率效果算已建模（luckyProc 決定）", () => {
+  assert.equal(p2P("異寶結晶【減輕：火】：依照AD計量表減輕火屬性傷害（B段位：5，A段位以上：7）").fx[0].type, "dmgTakenMult");
+  assert.equal(p2P("x結晶：剩餘HP在6%以上時，即使遭受致命傷害，也有66%的機率存活").applied, true);
+  assert.equal(p2P("x：進入頭目戰時，有70%機率賦予隊伍全體精靈特殊技能使用次數+1的效果3回合").applied, true);
+});
+test("k4 結晶：X族攻擊力及HP上升、同族越多（少）又再上升", () => {
+  const r = p2P("流痕結晶【哲學之砂】：提升神族的攻擊力及HP，隊伍中神族精靈越多又再上升（上限值：1000）");
+  assert.equal(r.applied, true); assert.deepEqual(r.fx.map((f) => [f.stat, f.value, f.filter, f.byRaceCount]), [["atk", 0, { race: ["神族"] }, { races: ["神族"], cap: 1000 }], ["hp", 0, { race: ["神族"] }, { races: ["神族"], cap: 1000 }]]);
+  assert.deepEqual(p2P("隊伍架構能力結晶：戰士、術士的攻擊力及HP上升，隊伍中戰士、術士精靈越少又再上升（上限值：500）").fx[0].byRaceCount, { races: ["戰士", "術士"], cap: 500, less: true });
+  const atk = (races) => { const st = p2team(races.map((race, i) => ({ race, ...(i === 0 ? { fx: p2P("x：提升神族的攻擊力及HP，隊伍中神族精靈越多又再上升（上限值：1000）").fx } : {}) }))); return atkOf(st, st.party[0]); };
+  assert.equal(atk(["神族"]) - 10000, 200); assert.equal(atk(["神族", "神族", "戰士"]) - 10000, 400);
+  const less = (races) => { const st = p2team(races.map((race, i) => ({ race, ...(i === 0 ? { fx: p2P("x：戰士、術士的攻擊力及HP上升，隊伍中戰士、術士精靈越少又再上升（上限值：500）").fx } : {}) }))); return atkOf(st, st.party[0]); };
+  assert.equal(less(["戰士"]) - 10000, 400); assert.equal(less(["戰士", "戰士", "戰士", "戰士", "戰士"]) - 10000, 0);
+});
+test("k4 結晶：傳奇型態時 ATK 提升、受傷增加、任何回復失效；使強制前進失效", () => {
+  const r = p2P("蓓琳子結晶【邪惡的遺留物】：傳奇型態時ATK提升3000、受到的傷害增加5%、任何回復失效");
+  assert.deepEqual(r.fx, [{ type: "lSelfStat", stat: "atk", value: 3000 }, { type: "lTakenMult", value: 1.05 }, { type: "lNoHeal" }]);
+  const heal = { as1: { fx: parseAS("回復全體隊友的HP（效果值：10）").fx } };
+  const st = p2team([{ ...heal, fx: r.fx }, {}], [{ pos: "中", attr: "雷", hp: 1e9, cycle: [[{ type: "attackAll", dmg: 100 }]] }]);
+  const u = st.party[0], a0 = atkOf(st, u);
+  u.hp = 5000; runTurn(st, { ss: [], answer: { color: "火" } }); assert.ok(u.hp > 5000, "沒進 L：AS 回復有效");
+  u.inL = true; assert.equal(atkOf(st, u) - a0, 3000); u.hp = 5000; runTurn(st, { ss: [], answer: { color: "火" } }); assert.ok(u.hp < 5000, "L 中回復失效（只剩敵方攻擊的傷害）");
+  const f = p2P("孔方結晶【招財進寶】：使強制前進失效"); assert.deepEqual(f.fx, [{ type: "immune", what: ["forceAdvance"] }]); assert.equal(f.applied, true);
+  const run = (fx) => { const g = p2team([{ fx }, {}], [{ pos: "中", attr: "雷", hp: 1e9, cycle: [[{ type: "forceAdvance", turns: 2 }]] }]); g.party[0].charge = 0; runTurn(g, { ss: [], answer: null }); return g.log.some((l) => /被結晶「使強制前進失效」擋下/.test(l.msg)); };
+  assert.ok(run(f.fx) && !run([]), "強制前進被結晶擋下");
+});
+test("k4 結晶：AS倍率強化強化倍率／答題技能效果值（隊長、主屬性條件）", () => {
+  let r = p2P("祭典結晶：特殊技能「AS倍率強化」的強化倍率增加0.5倍，持續回合數增加2。裝備此結晶之精靈的主屬性若為光屬性，則強化倍率再增加0.25倍");
+  assert.equal(r.applied, true); assert.deepEqual(r.fx, [{ type: "ssBoost", skills: ["AS倍率強化"], mult: 0.5, turns: 2 }, { type: "ssBoost", skills: ["AS倍率強化"], mainAttr: ["光"], mult: 0.25 }]);
+  r = p2P("烏鴉項鍊結晶：特殊技能「AS倍率強化」的強化倍率增加0.5倍，裝備此結晶之精靈的主屬性若為闇屬性，則強化倍率增加1倍");
+  assert.deepEqual(r.fx[1], { type: "ssBoost", skills: ["AS倍率強化"], mainAttr: ["闇"], mult: 0.5 }, "沒寫「再」＝總共 1 倍，差額 0.5");
+  const mult = (attr) => { const st = p2team([{ attr: [attr], ss1: { name: "強", type: "AS倍率強化", cd: 1, fx: [{ type: "asMult", who: null, max: 3, turns: 3 }] }, fx: r.fx }]); st.party[0].charge = 9; runTurn(st, { ss: [{ pos: 1 }], answer: null }); return st.team.asMults?.[0]?.mult; };
+  assert.ok(mult("闇") > mult("火"), "闇屬性強化倍率較高");
+  r = p2P("馬克杯結晶：答題技能「瀕死攻擊」的效果值上升500點，裝備此結晶之精靈若為隊長或援助者，則效果值上升1000點");
+  assert.equal(r.applied, true); assert.deepEqual(r.fx, [{ type: "asBoost", skills: ["瀕死攻擊"], value: 500 }, { type: "asBoost", skills: ["瀕死攻擊"], value: 500, leader: true }]);
+  assert.deepEqual(p2P("飛鼠結晶：答題技能「精神抖擻攻擊」的效果值上升600點，裝備此結晶之精靈的主屬性若為火屬性，則效果值上升1000點").fx[1], { type: "asBoost", skills: ["精神抖擻攻擊"], value: 400, mainAttr: ["火"] });
+  assert.deepEqual(p2P("酷海鷗結晶：特殊技能「比例削減」的效果值上升15").fx, [{ type: "ssBoost", skills: ["比例削減"], value: 15 }]);
 });

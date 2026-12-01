@@ -54,7 +54,8 @@ export function createStageEditor({ root, onSaved }) {
     const qs = Object.keys(cur.quests);
     if (!qs.includes(qsel)) qsel = qs[0] ?? null;
     let html = `<div class="row">關卡名稱 <input data-f="stageName" value="${esc(cur.name)}" style="flex:1">
-        <label class="muted" title="答錯時 AS 照常發動、連鎖數不變，只是 SS 不充能；一般關卡答錯連鎖減半、AS 不發動"><input data-f="knowledgeDrive" type="checkbox" ${cur.knowledgeDrive ? "checked" : ""}>知識驅動關卡</label></div>
+        <label class="muted" title="答錯時 AS 照常發動、連鎖數不變，只是 SS 不充能；一般關卡答錯連鎖減半、AS 不發動"><input data-f="knowledgeDrive" type="checkbox" ${cur.knowledgeDrive ? "checked" : ""}>知識驅動關卡</label>
+        <label class="muted" title="活動關的 AD 計量表段位；「依照AD計量表減輕…」類潛能／結晶依此套用，不選＝不套用"><select data-f="adRank"><option value="">AD 段位：無</option>${["B", "A", "S"].map((r) => `<option ${cur.adRank === r ? "selected" : ""}>${r}</option>`).join("")}</select></label></div>
       <div class="row">任務 <select id="seQuest" style="flex:1;min-width:0">${qs.map((q) => `<option ${q === qsel ? "selected" : ""}>${esc(q)}</option>`).join("")}</select><button data-act="addQuest">＋任務</button></div>`;
     if (qsel != null) {
       html += `<div class="row">任務名稱 <input data-f="questName" value="${esc(qsel)}" style="flex:1"><button data-act="addBattle">＋戰鬥</button><button data-act="delQuest">刪除任務</button></div>`;
@@ -68,6 +69,7 @@ export function createStageEditor({ root, onSaved }) {
   function onField(el) {
     const f = el.dataset.f;
     if (f === "stageName") { cur.name = el.value; return; }
+    if (f === "adRank") { if (el.value) cur.adRank = el.value; else delete cur.adRank; return; }
     if (f === "knowledgeDrive") { if (el.checked) cur.knowledgeDrive = true; else delete cur.knowledgeDrive; return; }
     if (f === "battleName") { cur.battles[el.dataset.b].name = el.value; return; }
     if (f === "questName") { const v = el.value.trim(); if (v && v !== qsel && !cur.quests[v]) { cur.quests = Object.fromEntries(Object.entries(cur.quests).map(([k, x]) => [k === qsel ? v : k, x])); qsel = v; render(); } return; }

@@ -718,8 +718,8 @@ export function parseSS(info, { type = "" } = {}) {
     const d = last(fx, "damage"); if (!d) return false;
     d.gauge = { attr: m[3], up: n(m[2]), down: n(m[4]), cap: n(m[7]), max: n(m[8]), ...(m[5] != null ? { downAlt: { cond: { cursed: true }, down: n(m[5]) || 0 } } : m[6] ? { downAlt: { cond: { hpOver: n(m[6]) }, down: 0 } } : {}) }; // shortcut: 「複屬性封印」沒建模，下降改 0 的條件只看詛咒
   });
-  // 計量表滿時貫穿：「若處於詛咒（或複屬性封印）狀態」才貫穿的只認詛咒；只有複屬性封印的不貫穿（沒建模）。「特定狀態／對象狀態」的清單在句尾【貫穿對象】。額外貫穿鐵壁防禦：累積回復量達 7 萬 2 千（counter healed）、HP>N；「敵方異常狀態圖示 N 個以上」沒建模，留在 rest
-  take(c, /[，。]?計量表(?:若)?達上限(?:時，若處於(詛咒或)?複屬性封印狀態則|時則|則)再貫穿(特定狀態|對象狀態|[^，。/；]+)(?:，若(累積回復量達7萬2千以上|HP>(\d+))時?，則額外貫穿鐵壁防禦)?/, (m) => {
+  // 計量表滿時貫穿：「若處於詛咒（或複屬性封印）狀態」才貫穿的只認詛咒；只有複屬性封印的不貫穿（沒建模）。「特定狀態／對象狀態」的清單在句尾【貫穿對象】。額外貫穿鐵壁防禦：累積回復量達 7 萬 2 千（counter healed）、HP>N、敵方異常狀態圖示 N 個以上（引擎 enemyIcons）
+  take(c, /[，。]?計量表(?:若)?達上限(?:時，若處於(詛咒或)?複屬性封印狀態則|時則|則)再貫穿(特定狀態|對象狀態|[^，。/；]+)(?:，若(累積回復量達7萬2千以上|HP>(\d+)|賦予敵方異常狀態圖示達到(\d+)個以上)時?，則額外貫穿鐵壁防禦)?/, (m) => {
     const d = last(fx, "damage"); if (!d?.gauge) return false;
     const sealOnly = /複屬性封印/.test(m[0]) && !m[1], cond = /複屬性封印/.test(m[0]) ? { cursed: true } : undefined;
     const names = (/狀態$/.test(m[2]) ? (text.match(/【貫穿對象】([^。]+)/)?.[1] || "") : m[2]).split(/[、・]/).map((s) => s.replace("多層防禦", "多層防護"));
@@ -727,7 +727,7 @@ export function parseSS(info, { type = "" } = {}) {
     if (names.some((s) => ["屬性免疫", "防護牆"].includes(s))) c.note.push("貫穿屬性免疫／防護牆（模擬器沒有）");
     if (sealOnly) c.note.push("計量表滿且複屬性封印時才貫穿（模擬器沒有複屬性封印）");
     else (d.gauge.pierce ||= []).push({ what, ...(cond ? { cond } : {}) });
-    if (m[3]) (d.gauge.pierce ||= []).push({ what: ["鐵壁防禦"], cond: m[3].startsWith("HP") ? { hpOver: n(m[4]) } : { counterAtLeast: { k: "healed", n: 72000 } } });
+    if (m[3]) (d.gauge.pierce ||= []).push({ what: ["鐵壁防禦"], cond: m[5] ? { enemyIconsAtLeast: n(m[5]) } : m[3].startsWith("HP") ? { hpOver: n(m[4]) } : { counterAtLeast: { k: "healed", n: 72000 } } });
   });
   take(c, /。?(?:\/\/)?【貫穿對象】[^。]*。?/, () => { if (!last(fx, "damage")?.gauge) return false; }); // 清單已在上面讀過
   take(c, /，?若賦予敵方異常狀態圖示達到\d+個以上時，則不用蓄力即可發動/, () => { if (!last(fx, "damage")?.gauge) return false; c.note.push("異常狀態圖示夠多時免蓄力（蓄力未模擬）"); });
