@@ -437,3 +437,23 @@ test("敵技：e1 行動的編輯器文字互逆，維基招式名對得上", as
   assert.deepEqual(["回復翻轉", "反轉屬性", "重新開始", "恐慌吶喊"].map((n) => sk(`{{Monster/Skill|${n}}}`).type), ["healReverse", "swapAttr", "restart", "panicShout"]);
   assert.deepEqual(sk("{{Monster/Skill|恐怖|火|答題技能封印}}"), { type: "fear", seal: "as", attrs: ["火"] });
 });
+
+test("狀態圖示：強化精靈＋結晶＝每人 4 條；覆蓋不算；被詛咒解除後回合結束補回再算", async () => {
+  const { parseSS } = await import("../skillfx.js");
+  const { parsePotential } = await import("../potfx.js");
+  const ss = { name: "神器", type: "強化精靈", cd: 1, fx: parseSS("賦予全體隊友持續回復和減輕全屬性傷害的效果4回合（效果值：15、10），並賦予提升攻擊力和HP各400的效果（上限值：4000）").fx };
+  const cr = { 謀反: { name: "謀反", active: true, ...parsePotential("謀反的愛莉葉塔星人：特殊技能<強化精靈>的效果之外，再賦予全體隊友持續回復以及攻擊力提升的效果2回合（效果值：5、50）") } };
+  const mk = (id, extra = {}) => ({ id, name: "卡" + id, short: "卡" + id, attr: ["水"], race: "神族", base: { hp: 10000, atk: 1000 }, potentials: [], ...extra });
+  const db = { cards: { 1: mk(1, { ss1: ss }), 2: mk(2) }, crystals: cr };
+  const st = buildParty({ team: [{ card: 1, pots: 0, crystals: ["謀反"] }, { card: 2, pots: 0 }] }, db);
+  startBattle(st, { name: "t", enemies: [{ pos: "中", attr: "火", hp: 1e9, cycle: [[], [{ type: "curse", mode: "dispel" }], []] }] }, 1);
+  const icons = () => st.counters?.statusIcons || 0;
+  st.party[0].charge = 9;
+  runTurn(st, { ss: [{ pos: 1 }], answer: { color: "水" } }); // T1：放 SS → 每人 4 條（持續回復 15＋5 合一、減傷、能力提升、加攻）
+  assert.equal(icons(), 8);
+  assert.equal(st.team.regen.pct, 20);
+  st.party[0].charge = 9;
+  runTurn(st, { ss: [{ pos: 1 }], answer: { color: "水" } }); // T2：再放（覆蓋，不算）；敵人詛咒解除 → 回合結束強化精靈補回 → 每人再 4 條
+  assert.equal(icons(), 16);
+  assert.ok(st.team.reduces.length > 0 && st.party[1].statUp.atk > 0);
+});

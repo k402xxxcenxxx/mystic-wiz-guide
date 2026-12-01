@@ -365,7 +365,46 @@ function extraSum(st, u, list, key, colors) {
 // 任務中的累計數字（依任務累計加重的技能用）
 function count(st, k, v) { (st.counters ||= {})[k] = (st.counters[k] || 0) + v; }
 // 隊友獲得狀態圖示：每位隊友每獲得一個圖示算 1 次（n＝獲得的隊友數）。shortcut: 哪些效果算「圖示」是推測（強化／減傷／回復持續／能力提升／起死回生／反轉屬性／防護；敵方的封印、詛咒、中毒、死亡秒針、屬性反轉…），要精準再逐項對照遊戲
-function gainIcons(st, n) { if (n > 0) { count(st, "statusIcons", n); st.party.forEach((x) => { x.cdIcons = st.counters.statusIcons; }); } }
+// 狀態圖示（玩家說明）：隊員身上的每一條 buff／debuff 各算一個圖示（領域上的不算）；同一條覆蓋不算，消失後再補上才算
+// → 每位隊員記下目前有哪些圖示，同步時「新出現的」才計數。shortcut: 同類型的不同來源（兩個不同 SS 的加攻）合成一個圖示，要精準再依來源分開
+function iconKeys(st, u) {
+  const t = st.team, on = (b) => (!b.owner || b.owner === u) && (!b.units || b.units.includes(u)) && attrMatch(b.filter, u) && whoMatch(u, b.who);
+  const k = [];
+  if ((t.buffs || []).some(on)) k.push("atkBuff");
+  if ((t.reduces || []).some(on)) k.push("teamReduce");
+  if (t.regen?.turns > 0 || (t.regenPlus || []).some((r) => r.turns > 0)) k.push("regen");
+  if (u.statUp && (u.statUp.atk > 0 || u.statUp.hp > 0)) k.push("statUp");
+  if (t.guts?.turns > 0) k.push("guts");
+  if (t.allyBlockTurns > 0) k.push("allyBlock");
+  if (u.counter) k.push("counter");
+  if ((t.asMults || []).some((m) => whoMatch(u, m.who))) k.push("asMult");
+  if ((t.asExtras || []).some((x) => whoMatch(u, x.who))) k.push("asExtra");
+  if (u.swap && !u.swap.enemy) k.push("attrSwap");
+  if (u.guard) k.push("curseGuard");
+  if (t.asReduce > 0) k.push("asReduce");
+  // 負面狀態
+  if (u.poison > 0) k.push("-poison");
+  if (u.sealed > 0) k.push("-seal");
+  if (u.sealSS > 0) k.push("-sealSS");
+  if (u.sealAS > 0) k.push("-sealAS");
+  if (u.curse > 0) k.push("-curse");
+  if (u.doom > 0) k.push("-doom");
+  if (u.swap?.enemy) k.push("-swap");
+  if (u.fearSS || u.fearAS) k.push("-fear");
+  if (t.panic > 0) k.push("-panic");
+  if (t.lawRev?.stat > 0 || t.lawRev?.chain > 0) k.push("-lawRev");
+  return k;
+}
+function syncIcons(st) {
+  for (const u of st.party) {
+    if (u.dead) { u.icons = new Set(); continue; }
+    const now = new Set(iconKeys(st, u)), had = u.icons || new Set();
+    let n = 0; for (const k of now) if (!had.has(k)) n++;
+    u.icons = now;
+    if (n) count(st, "statusIcons", n);
+  }
+  st.party.forEach((x) => { x.cdIcons = st.counters?.statusIcons || 0; });
+}
 // byCounter 的目前計數（計量表型：各來源 × 每次點數相加）
 const counterVal = (st, b) => b.parts ? b.parts.reduce((a, p) => a + p.per * (st.counters?.[p.counter] || 0), 0) : (st.counters?.[b.counter] || 0);
 // 回復反轉（敵方技能）：回復變成傷害，直到發動的敵人倒下或我方有人倒下；複屬性為光／闇的精靈不受影響
@@ -464,7 +503,6 @@ function tickEnemy(e) {
 }
 function enemyAction(st, e, a, phase) {
   const alive = st.party.filter((u) => !u.dead);
-  if (ICON_ENEMY.has(a.type)) gainIcons(st, alive.length);
   switch (a.type) {
     case "attackAll": case "pierceAttackAll": {
       const extra = a.perDead ? a.perDead * st.enemies.filter((o) => o.dead).length : 0;
@@ -548,7 +586,8 @@ function enemyAction(st, e, a, phase) {
       log(st, `　★ ${e.pos}：詛咒！我方全效果解除、攻擊／HP −${fmt(a.statDown)}`); break;
     case "curse": { // mode：stat＝詛咒【能力數值】只降能力值、dispel＝詛咒【解除效果】只解除效果、沒寫＝兩者都有
       const dispel = a.mode !== "stat", down = a.mode !== "dispel" ? a.statDown || 0 : 0;
-      if (dispel) { st.team.limitBreak = 0; st.team.adversity = 0; st.team.panelSpecial = null; }
+      // 詛咒解除隊員身上的輔助效果（玩家說明：強化精靈的會在回合結束補回）；領域上的（盤面特殊效果以外）不受影響
+      if (dispel) { const t = st.team; t.limitBreak = 0; t.adversity = 0; t.panelSpecial = null; t.buffs = []; t.reduces = []; t.regen = null; t.regenPlus = []; t.guts = null; t.allyBlockTurns = 0; t.asMults = []; t.asExtras = []; alive.forEach((u) => { if (!u.guard) u.counter = null; }); }
       alive.filter((u) => { if (!u.guard) return true; u.guard = null; return false; }).forEach((u) => { const keep = (k) => unitFx(u).some((f) => f.type === "curseProof" && f.stats.includes(k) && (!f.attr || u.attrs.includes(f.attr))); if (dispel) u.statUp = { hp: keep("hp") ? u.statUp.hp : 0, atk: keep("atk") ? u.statUp.atk : 0 }; if (a.mode !== "dispel") u.curse = down; u.hp = Math.min(u.hp, maxHp(st, u)); });
       log(st, `　★ ${e.pos}：詛咒！${dispel ? "我方全效果解除" : ""}${dispel && down ? "、" : ""}${down ? `攻擊／HP −${fmt(down)}` : ""}`); break;
     }
@@ -656,7 +695,7 @@ function enemyTurn(st) {
     if (!cyc || !cyc.length) continue;
     const from = (e.angry ? e.anger.repeatFrom : e.repeatFrom) ?? 0;
     const i = e.actIdx < cyc.length ? e.actIdx : from + ((e.actIdx - from) % (cyc.length - from));
-    for (const a of cyc[i]) enemyAction(st, e, a, "enemy");
+    for (const a of cyc[i]) { enemyAction(st, e, a, "enemy"); syncIcons(st); }
     e.actIdx++;
     afterDamage(st, "enemy");
   }
@@ -735,7 +774,12 @@ function useSS(st, u, want) {
   const bs = [...openPots(u.card, u.spec), ...u.crystals.filter((c) => c.active)].flatMap((c) => c.fx).filter((g) => g.type === "ssBoost" && g.skills.some((k) => base(k) === base(ss.type)) && (!g.mainAttr || g.mainAttr.includes(u.attrs[0])));
   if (bs.length) log(st, `　　潛能／結晶強化 SS：${bs.map((g) => ["value", "turns", "cap", "perAlive", "selfDmg", "asAtk"].filter((k) => g[k]).map((k) => `${k} ${g[k]}`).join("、")).join("；")}`);
   const dead0 = st.enemies.filter((e) => e.dead).length;
+  const spirit = /強化精靈/.test(ss.type || "") && { buffs: [...(st.team.buffs || [])], reduces: [...(st.team.reduces || [])], stat: st.party.map((x) => ({ ...x.statUp })) };
   for (const f of bs.length ? ss.fx.flatMap((f) => boostSS(f, bs)) : ss.fx) ssEffect(st, u, f, ctx, { wasLB, totalBefore, ss });
+  // 結晶「SS「X」的效果之外，再賦予…」：同一次 SS 多加的效果
+  for (const f of [...openPots(u.card, u.spec), ...u.crystals.filter((c) => c.active)].flatMap((c) => c.fx).filter((g) => g.type === "ssAddFx" && g.skills.some((k) => base(k) === base(ss.type))).flatMap((g) => g.fx)) ssEffect(st, u, f, ctx, { wasLB, totalBefore, ss });
+  // 強化精靈：持續回合內，被詛咒等解除的效果會在回合結束時補回（玩家說明）
+  if (spirit) st.team.spirit = { turns: Math.max(1, ...ss.fx.map((g) => g.turns || 0)), buffs: (st.team.buffs || []).filter((b) => !spirit.buffs.includes(b)), reduces: (st.team.reduces || []).filter((r) => !spirit.reduces.includes(r)), regen: st.team.regen, stat: st.party.map((x, i) => ({ u: x, hp: (x.statUp?.hp || 0) - (spirit.stat[i]?.hp || 0), atk: (x.statUp?.atk || 0) - (spirit.stat[i]?.atk || 0) })) };
   for (const f of ss.fx) if (f.type === "chainPerKill") { const k = Math.min(f.max ?? 99, st.enemies.filter((e) => e.dead).length - dead0); if (k > 0) { st.chain += f.value * k; log(st, `　　擊殺 ${k} 隻 → 連鎖 +${f.value * k}`); } } // 擊殺才加連鎖
   for (const f of ss.fx) if (f.type === "chargePerKill") { // 逆襲大魔術：依這次的擊殺數給全體隊友充填
     const kills = Math.min(f.max, st.enemies.filter((e) => e.dead).length - dead0);
@@ -746,6 +790,7 @@ function useSS(st, u, want) {
   if (ss.cdGrows) u.k = Math.min(ss.cdMax, (u.k ?? ss.cd) + 1);
   if (!ss.fx.some((g) => g.type === "copySkill")) st.lastSS = { u, ss }; // 給「技能複製」用
   afterDamage(st, "ss");
+  syncIcons(st);
   for (const e of st.enemies) checkAnger(st, e); // 「本戰第 N 次 SS」
   if (st.rules.lCheckInSS) checkL(st, "SS 階段");
 }
@@ -768,8 +813,6 @@ function boostSS(f, bs) {
   return [f, ...out];
 }
 
-const ICON_SS = new Set(["atkBuff", "teamReduce", "regen", "statUp", "guts", "allyBlock", "counter", "asMult", "asExtra", "attrSwap", "curseGuard"]); // 會在隊友身上放狀態圖示的 SS 效果
-const ICON_ENEMY = new Set(["seal", "fear", "curse", "allyPoison", "deathClock", "swapAttr", "lawReverse", "panicShout"]); // 敵方放在隊友身上的異常狀態
 function ssEffect(st, u, f, ctx, meta) {
   // 回合數加成（「消耗N連鎖時又再減輕M回合」等）：統一在這裡加總，縮短回合的充填用 value
   if (f.upgrade && condOK(st, u, f.upgrade.cond)) { // 消耗連鎖換成更強版本
@@ -782,7 +825,6 @@ function ssEffect(st, u, f, ctx, meta) {
   const alive = targetsOf(st);
   const R = st.rules.rand;
   if (f.turnsPer) f = { ...f, turns: f.turns + f.turnsPer.value * Math.min(f.turnsPer.stages, countWho(st, f.turnsPer.who)) }; // 持續回合隨隊伍中符合的精靈數增加（上限 N 階段）
-  if (ICON_SS.has(f.type)) gainIcons(st, st.party.filter((x) => !x.dead).length);
   switch (f.type) {
     case "limitBreak":
       st.team.limitBreak = f.turns;
@@ -981,7 +1023,9 @@ function ssEffect(st, u, f, ctx, meta) {
     case "regen": { // stack：「20連鎖時又逐漸回復…」另一層（條件不成立就沒有）
       if (!condOK(st, u, f.cond)) break;
       const r = { pct: f.pct + extraSum(st, u, f.extra, "value"), turns: f.turns };
-      if (f.stack) (st.team.regenPlus ||= []).push(r); else st.team.regen = r;
+      if (f.stack) (st.team.regenPlus ||= []).push(r);
+      else if (f.add && st.team.regen?.turns > 0) { st.team.regen.pct += r.pct; st.team.regen.turns = Math.max(st.team.regen.turns, r.turns); } // 結晶追加的持續回復：跟 SS 的合成一個（玩家截圖：15＋5＝20）。shortcut: 追加部分的回合數沒分開算
+      else st.team.regen = r;
       break;
     }
     case "ssReuse": { // shortcut: 次數+1 近似成「下一次放 SS 不扣充能」且只算一次；真實是回合內可再放一次，要精確時改成記使用次數
@@ -1126,7 +1170,7 @@ function answer(st, ans) {
   const asOf = (u) => (u.inL && u.card.as2 ? u.card.as2 : u.card.as1);
   // 強化攻擊（含隊友）的 AS 先算，這一題全員的 AS 都吃得到
   st.team.asTeamBuff = [];
-  for (const u of actors) for (const f of asOf(u)?.fx || []) if (f.type === "asTeamBuff" && condOK(st, u, f.cond, colors)) gainIcons(st, st.party.filter((x) => !x.dead).length), st.team.asTeamBuff.push({ ...f, value: f.value + extraSum(st, u, f.extra, "eff", colors) });
+  for (const u of actors) for (const f of asOf(u)?.fx || []) if (f.type === "asTeamBuff" && condOK(st, u, f.cond, colors)) st.team.asTeamBuff.push({ ...f, value: f.value + extraSum(st, u, f.extra, "eff", colors) });
   for (const u of actors) {
     const as = asOf(u);
     if (!as) continue;
@@ -1158,6 +1202,7 @@ function answer(st, ans) {
   if (!st.rules.selfDmgPanelBeforeAS) selfDmg();
   if (st.rules.lAfterAS) { checkL(st, "答題後", true); flushL(st, "答題後"); }
   afterDamage(st, "answer");
+  syncIcons(st);
 }
 
 // SS 給的攻擊提升（強化傷害）＋這一題的 AS 強化攻擊＋盤面攻擊提升 → 加到 AS 效果值上（維基：AS 倍率＝100%＋各種效果值）
@@ -1223,7 +1268,6 @@ function asBoostOf(u, ctx) {
 }
 function asEffect(st, u, f, ctx, target, mult) {
   if (!condOK(st, u, f.cond, ctx.colors)) return;
-  if (f.type === "asPartyReduce" || f.type === "asAllyBlock") gainIcons(st, st.party.filter((x) => !x.dead).length);
   switch (f.type) {
     case "asHeal": {
       const pct = (pick(f.pct, ctx) + asBoostOf(u, ctx).heal + extraSum(st, u, f.extra, "eff", ctx.colors) + perCountSum(st, f.perCount, u)) * advFor(st, u).heal;
@@ -1373,6 +1417,16 @@ export function runTurn(st, t) {
   if (st.team.asSpecial && --st.team.asSpecial.turns <= 0) st.team.asSpecial = null;
   if (st.ad?.turns > 0 && --st.ad.turns <= 0) st.ad.rate = 0;
   for (const e of st.enemies) if (!e.dead && e.riot) { e.riotAtk = (e.riotAtk || 0) + e.riot.atkUp; if (--e.riot.turns <= 0) e.riot = null; }
+  // 強化精靈：回合結束時把被解除的效果補回來（補回也算新的狀態圖示）
+  const sp = st.team.spirit;
+  if (sp && sp.turns-- > 0) {
+    for (const b of sp.buffs) if (b.turns > 0 && !(st.team.buffs ||= []).includes(b)) st.team.buffs.push(b);
+    for (const r of sp.reduces) if (r.turns > 0 && !(st.team.reduces ||= []).includes(r)) st.team.reduces.push(r);
+    if (sp.regen?.turns > 0 && !st.team.regen) st.team.regen = sp.regen;
+    for (const s of sp.stat) if (!s.u.dead) s.u.statUp = { hp: Math.max(s.u.statUp?.hp || 0, s.hp), atk: Math.max(s.u.statUp?.atk || 0, s.atk) };
+  }
+  if (sp && sp.turns <= 0) st.team.spirit = null;
+  syncIcons(st);
   const snap = snapshot(st);
   if (!st.enemies.every((e) => e.dead)) { log(st, `T${st.turn + 1} 開始`); checkL(st, `T${st.turn + 1} 開始`); }
   return snap;

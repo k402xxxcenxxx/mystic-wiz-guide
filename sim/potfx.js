@@ -68,6 +68,12 @@ export function parsePotential(raw, { isL = false } = {}) {
     }
     sbPartial = bad;
   }
+  // 「賦予特殊技能「強化精靈」的效果之外，再賦予全體隊友持續回復HP以及攻擊力提升的效果2回合（效果值：5、50）」→ 放那種 SS 時多加這些效果（持續回復與 SS 的合成一個）
+  if ((m = text.match(/特殊技能[「<]([^」>]+)[」>]的效果之外，再賦予全體隊友((?:持續回復(?:HP)?|攻擊力提升|防禦減輕|減輕(?:全屬性)?傷害)(?:以及|和|、)?)+的效果(\d+)回合[（(]效果值：([\d、]+)[）)]/))) {
+    const kinds = [...m[0].replace(/的效果\d+回合.*$/, "").matchAll(/持續回復|攻擊力提升|防禦減輕|減輕(?:全屬性)?傷害/g)].map((x) => x[0]), vals = m[4].split("、").map(Number), turns = Number(m[3]);
+    const add = kinds.map((k, i) => (/持續回復/.test(k) ? { type: "regen", pct: vals[i], turns, add: true } : /攻擊力/.test(k) ? { type: "atkBuff", value: vals[i], turns } : { type: "teamReduce", value: vals[i], turns }));
+    if (add.length === vals.length) { fx.push({ type: "ssAddFx", skills: [m[1]], fx: add }); label.push(`SS「${m[1]}」另加 ${kinds.join("、")} ${m[4]}（${turns} 回合）`); }
+  }
   // 「賦予雙重AS」再賦予提升攻擊力的效果（效果值：N），可再加持續回合數、主屬性條件
   if ((m = text.match(/在特殊技能「賦予雙重AS」的效果中，再賦予提升攻擊力的效果（效果值：(\d+)）(?:，持續回合數增加(\d+)(?:回合)?)?(?:，裝備此結晶之精靈的主屬性若為((?:[火水雷光闇][、‧・．]?)+)屬性，再增加提升攻擊力的效果（效果值：(\d+)）)?$/))) {
     fx.push({ type: "ssBoost", skills: ["賦予雙重AS"], asAtk: Number(m[1]), ...(m[2] ? { turns: Number(m[2]) } : {}) });
