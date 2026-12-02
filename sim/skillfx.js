@@ -218,6 +218,20 @@ export function parseSS(info, { type = "" } = {}) {
     fx.push({ type: "attrWeaken", attr: m[5], value: { byCrystals: [n(m[7]), n(m[8]), n(m[9])] }, turns: n(m[6]) });
   });
 
+  // 隨機效果用的小工具（下面「隨機賦予…其中之一」那條規則也用）
+  const ROPT = "(?:減輕(?:全屬性)?傷害|(?:特殊)?技能充填|增加連鎖數?|連鎖(?:提升)?|提升攻擊力?|回復(?:HP)?)", RVS = "[\\d.]+(?:[～~][\\d.]+)?(?:、[\\d.]+(?:[～~][\\d.]+)?)*";
+  const RNAME = (t) => (/減輕/.test(t) ? ["減傷", "reduce"] : /充填/.test(t) ? ["充填", "charge"] : /連鎖/.test(t) ? ["連鎖", "chain"] : /攻擊/.test(t) ? ["攻擊", "atk"] : ["回復", "heal"]);
+  const rvals = (t) => t.split("、").map((x) => { const p = x.split(/[～~]/).map(Number); return p.length > 1 ? p : p[0]; });
+  // 固定效果＋隨機效果、並有狀態時改成另一組（殺心狂亂：複屬性封印；做為船長的資質：我方施加的能力數值提升狀態）。固定效果 fixed 與抽到的效果合併（panelSpecial.base）
+  // shortcut: 「我方施加的提升、降低能力數值或是基礎能力數值提升狀態」只看自己有沒有提升的能力數值（statBoosted）；複屬性封印＝u.subSeal
+  const FNAME = (t) => ({ 增加連鎖數: "chain", 技能充填: "charge", 提升攻擊力: "atk", 提升答題攻擊倍率: "asMult", 答題攻擊倍率: "asMult" })[t];
+  const FSET = (t, v) => { const ks = t.split(/[、]/).map(FNAME), vs = v.split("、").map(Number); return ks.length === vs.length && ks.every(Boolean) ? Object.fromEntries(ks.map((k, i) => [k, vs[i]])) : null; };
+  const RANDSET = (t, v) => { const nm = t.split(/[、及]+/).map(RNAME), vs = v.split("、").map(Number); return nm.length === vs.length ? nm.map((x, i) => ({ name: x[0], key: x[1], v: vs[i] })) : null; };
+  take(c, R("(\\d+)回合以內，將所有問題類型化為(全|AT)屬性，並賦予([^，（]+)的效果（效果值：([\\d.、]+)），同時隨機賦予(" + ROPT + "(?:[、及]+" + ROPT + ")*)其中之一的效果（效果值：([\\d.、]+)）；(處於複屬性封印狀態時|若處於我方施加的提升、降低能力數值或是基礎能力數值提升狀態時)，則改為賦予(?:更高的)?([^，（]+?)(?:的效果)?（效果值：([\\d.、]+)），同時隨機賦予(" + ROPT + "(?:[、及]+" + ROPT + ")*)其中之一的效果（效果值：([\\d.、]+)）"), (m) => {
+    const b1 = FSET(m[3], m[4]), r1 = RANDSET(m[5], m[6]), b2 = FSET(m[8], m[9]), r2 = RANDSET(m[10], m[11]); if (!b1 || !r1 || !b2 || !r2) return false;
+    const seal = /複屬性封印/.test(m[7]), turns = n(m[1]);
+    fx.push({ type: "panelSpecial", base: b1, rand: r1, turns, cond: seal ? { noSubSeal: true } : { noStatBoosted: true } }, { type: "panelSpecial", base: b2, rand: r2, turns, cond: seal ? { subSeal: true } : { statBoosted: true } }, { type: "panelSet", colors: m[2] === "全" ? "ALL" : attrList(m[2]), turns });
+  });
   // --- 盤面特殊效果（要比一般的「增加連鎖數」先比對）---
   take(c, /賦予(?:問題類型)?(增加連鎖數|提升攻擊力|技能充填)的效果（效果值：(\d+)(?:，處於詛咒或異常狀態時：\d+)?）(?:，問題類型擁有2種顏色以上時又再提升（效果值：(\d+)）)?(?:，(?:問題類型擁有)?3種顏色以上時又再提升（效果值：(\d+)）)?/, (m) => {
     if (!/問題類型/.test(text)) return false;
@@ -247,14 +261,21 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /賦予(?:問題類型)?減輕全屬性傷害和技能充填的效果，?（效果值：(\d+)、(\d+)）(?:（效果在使用特殊技能前不會重複）)?/, (m) => panel({ reduce: n(m[1]), charge: n(m[2]) }));
   take(c, /賦予連鎖數加(\d+)和問題類型技能充填加(\d+)的效果（效果在使用特殊技能前不會重複）/, (m) => panel({ chain: n(m[1]), charge: n(m[2]) }));
   take(c, /賦予問題類型連鎖數加(\d+)的效果/, (m) => panel({ chain: n(m[1]) }));
-  // 隨機賦予「減輕傷害／技能充填／連鎖／提升攻擊力」其中之一：每種 1/4 機率 → 期望值＝各效果值 ÷4（效果值可寫成 25～35 區間，取中間值）
-  // shortcut: 用期望值取代亂數（連鎖、充填會出現小數），要精確再用 st.rules.rand 每題抽一種；「極低機率中獎」忽略
-  const RV = "(\\d+(?:[～~]\\d+)?)", avgR = (s) => { const p = s.split(/[～~]/).map(n); return p.reduce((a, b) => a + b) / p.length; };
-  take(c, new RegExp("隨機賦予(?:問題類型)?減輕傷害、技能充填、連鎖及提升攻擊力其中之一的效果（效果值：" + [RV, RV, RV, RV].join("、") + "）(?:，?並有極低機率中獎（效果值：[\\d、]+）)?"), (m) => {
-    const o = { reduce: avgR(m[1]) / 4, charge: avgR(m[2]) / 4, chain: avgR(m[3]) / 4, atk: avgR(m[4]) / 4 };
-    fx.push({ type: "panelSpecial", c1: o, c2: o, c3: o });
-    if (/中獎/.test(m[0])) c.note.push("極低機率中獎（未模擬）");
+  // 隨機賦予「減輕傷害／技能充填／連鎖／提升攻擊力／回復」其中之一（效果值各自一個，可寫成 25～35 區間；「中獎／沒中獎／命中」另有一組效果值）。
+  // 抽到哪個由手順指定（1PSS(連鎖)、1PSS(中獎連鎖)、1PSS(連鎖5)；引擎 randPick）；沒指定＝第一個效果、範圍取下限並警告（玩家確認）。fx.rand＝[{name,key,v,jack?,miss?}]
+  // shortcut: 「N回合」的保留問題類型也只抽一次、整段期間套同一個效果；「無屬性變化狀態時中獎機率提升」是機率，沒有數值，只記備註
+  take(c, new RegExp("(?:發送糖果（|抽籤（)?(?<!同時)隨機賦予(?:問題類型)?(" + ROPT + "(?:[、及]+" + ROPT + ")*)(?:其中之一)?的?效果(?:(\\d+)回合)?(?:（效果值：(" + RVS + ")）|）?\\[([+\\d.%,]+)\\])(?:，?並?有(極低|\\d+%)?機率(中獎|沒中獎|命中)（效果值：(" + RVS + ")）)?(?:，無屬性變化狀態時中獎機率提升\\d+[%％])?"), (m) => {
+    const names = m[1].split(/[、及]+/).map(RNAME), vs = rvals(m[3] || m[4].split(",").map((x) => x.replace(/[+%]/g, "")).join("、")), js = m[7] ? rvals(m[7]) : null;
+    if (new Set(names.map((x) => x[0])).size !== names.length || vs.length !== names.length || (js && js.length !== names.length)) return false;
+    const miss = m[6] === "沒中獎"; // 「沒中獎」：第一組是平常的效果值，第二組是沒中獎時的
+    const mk = (nm, i) => ({ name: nm[0], key: nm[1], v: vs[i], ...(js ? { [miss ? "miss" : "jack"]: js[i] } : {}) });
+    const o = { type: "panelSpecial", rand: names.map(mk) }; if (m[2]) o.turns = n(m[2]);
+    if (/問題類型/.test(text)) fx.push(o); else return false;
+    if (m[2]) { const ps = last(fx, "panelSet"); if (ps && ps.turns == null) ps.turns = n(m[2]); }
+    if (/中獎機率提升/.test(m[0])) c.note.push("無屬性變化狀態時中獎機率提升（機率，未模擬）");
   });
+  take(c, /隨機賦予問題類型技能充填加(\d+)、回復HP的效果（效果值：(\d+)）（技能充填的效果不會重複）/, (m) => { if (!/問題類型/.test(text)) return false; fx.push({ type: "panelSpecial", rand: [{ name: "充填", key: "charge", v: n(m[1]) }, { name: "回復", key: "heal", v: n(m[2]) }] }); });
+  take(c, /，?並?隨機賦予一種效果/, () => { c.note.push("隨機賦予一種效果（原文沒寫效果值，未模擬）"); });
   // 賦予 AS 倍率強化：該題的 AS 倍率與其他來源「相加再減 1」（引擎 panelAsMult）
   take(c, /賦予(?:問題類型)?AS倍率強化的效果（效果值：([\d.]+)倍?）/, (m) => panel({ asMult: Number(m[1]) }));
   take(c, /賦予提升攻擊力和AS倍率強化的效果（效果值：(\d+)、([\d.]+)倍?）/, (m) => panel({ atk: n(m[1]), asMult: Number(m[2]) }));
@@ -700,7 +721,7 @@ export function parseSS(info, { type = "" } = {}) {
   // 鐵壁‧極：敵方攻擊（含異常狀態攻擊）全部失效＝門檻無限大的阻隔傷害（異常狀態本身目前沒建模）
   take(c, /使攻擊或異常狀態攻擊等效果失效(\d+)回合/, (m) => { fx.push({ type: "allyBlock", value: 1e12, turns: n(m[1]) }); });
   take(c, /賦予全體隊友全屬性傷害失效(\d+)回合（效果值：(\d+)(?:，[^）]*)?）/,(m) => { fx.push({ type: "allyBlock", value: n(m[2]), turns: n(m[1]) }); });
-  take(c, /(\d+)回合內即使遭受致命傷害，也可以(\d+)%HP狀態復活(?:一位隊友)?（僅限一次(?:，可指定對象)?）/, (m) => { fx.push({ type: "guts", pct: n(m[2]), turns: n(m[1]) }); });
+  take(c, /(\d+)回合內即使遭受致命傷害，也可以(\d+)%HP狀態復活(一位隊友)?（僅限一次(?:，可指定對象)?）/, (m) => { fx.push({ type: "guts", pct: n(m[2]), turns: n(m[1]), ...(m[3] ? { one: true } : {}) }); }); // 一位隊友＝單體：手順指定對象，只有那位有、觸發一次就沒（玩家確認）
   take(c, /(\d+)回合內，使遭受致命傷害的隊友精靈以(\d+)%HP狀態復活（僅限一次）/, (m) => { fx.push({ type: "guts", pct: n(m[2]), turns: n(m[1]) }); });
   // 「回復全體隊友的HP，並使火、雷屬性隊友復活[25%,10%]」：[回復量,復活HP%]（同新寫法「回復（效果值：25），並使…復活（效果值：10）」）
   take(c, R("回復(?:(AT)屬性)?(?:全體)?隊友(?:的|少量|中量)?HP，並使(AT)屬性(?:全體)?隊友復活\\[(\\d+)%,\\s*(\\d+)%\\]"), (m) => { fx.push({ type: "heal", pct: n(m[3]), ...(m[1] ? { filter: { attrs: attrList(m[1]) } } : {}) }, { type: "revive", pct: n(m[4]), filter: { attrs: attrList(m[2]) } }); });
@@ -856,7 +877,8 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /，?再依照攻擊的敵方數增加或減少連鎖數（([^）]+)）/, (m) => { fx.push({ type: "chainByTargets", list: [...m[1].matchAll(/(\d+)張：(-?\d+)/g)].map((x) => n(x[2])) }); });
   // 盤面同時兩種效果：賦予問題類型增加連鎖數與技能充填的效果（效果值：1、1），問題類型的顏色增加時又再提升（上限值：3、2）
   // 化為X屬性：整盤（無格數）才決定答題顏色；N 格只記錄（玩家偏好自然單色題）
-  take(c, /將(?:(上面|下面)?(\d)格|所有)?問題類型化為([^，。；（]*?)屬性(?:(\d+)回合)?/, (m) => { fx.push({ type: "panelSet", colors: m[3] === "全" ? "ALL" : m[3].split(/[、‧]/), ...(m[4] ? { turns: n(m[4]) } : {}), ...(m[2] ? { partial: n(m[2]) } : {}) }); });
+  // 前面多了「在N回合內，」：m 重排成舊的順序 1 上下面 2 格數 3 屬性 4 回合
+  take(c, /(?:在(\d+)回合內，)?將?(?:(上面|下面)?(\d)格|所有)?問題類型化為([^，。；（]*?)屬性(?:(\d+)回合)?/, (m) => { m = [m[0], m[2], m[3], m[4], m[5] ?? m[1]]; { const pr = last(fx, "panelSpecial"); if (m[4] && pr?.rand && pr.turns == null) pr.turns = n(m[4]); } fx.push({ type: "panelSet", colors: m[3] === "全" ? "ALL" : m[3].split(/[、‧]/), ...(m[4] ? { turns: n(m[4]) } : {}), ...(m[2] ? { partial: n(m[2]) } : {}) }); });
   take(c, /賦予問題類型(增加連鎖數|技能充填|提升攻擊力|減輕傷害)[與及](增加連鎖數|技能充填|提升攻擊力|減輕傷害)的效果（效果值：(\d+)、(\d+)）(?:，問題類型的顏色(?:增加時|越多時則?)又再提升（上限值：(\d+)、(\d+)）)?/, (m) => {
     const key = { 增加連鎖數: "chain", 技能充填: "charge", 提升攻擊力: "atk", 減輕傷害: "reduce" };
     const k1 = key[m[1]], k2 = key[m[2]];

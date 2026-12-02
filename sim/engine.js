@@ -444,6 +444,8 @@ export function condOK(st, u, cond, colors = 1) {
   if (cond.hpAbove != null && hpPct < cond.hpAbove) return false;
   if (cond.hpOver != null && u.hp <= cond.hpOver) return false; // 「HP>40000」＝現在 HP 的絕對值
   if (cond.cursed && !(u.curse > 0)) return false;
+  if (cond.subSeal && !u.subSeal) return false; if (cond.noSubSeal && u.subSeal) return false; // 複屬性封印中（施放者）
+  if (cond.noStatBoosted && ((u.swap && !u.swap.enemy) || u.statUp.atk > 0 || u.statUp.hp > 0)) return false;
   if (cond.lawStat && !(st.team.lawRev?.stat > 0)) return false; // 法則反轉【能力數值】中
   if (cond.maxHpOver != null && maxHp(st, u) <= cond.maxHpOver) return false; // 「若HP>N」＝施放者的 HP 上限（玩家確認）
   if (cond.atkAtLeast != null && atkOf(st, u) < cond.atkAtLeast) return false; // 最終攻擊力（卡面＋潛能＋結晶＋瑪娜＋技能基礎提升）
@@ -570,7 +572,8 @@ export function whoMatch(u, who) {
 // 「單一隊友」的目標（玩家確認）：手順指定（1PSS→3，st.ssTo＝隊伍位置）且符合條件就用；沒指定＝符合條件中自己優先，否則位置最左的。沒有符合的回 null
 // shortcut: 指定的隊友不符合條件時不報錯，退回預設；要提醒時改成 warnings
 const pickOne = (st, u, ok = () => true) => { const c = st.party.filter((x) => !x.dead && ok(x)), t = st.ssTo && st.party[st.ssTo - 1]; return (t && c.includes(t) ? t : null) || (c.includes(u) ? u : c[0]) || null; };
-const needsPick = (ss) => !!ss?.fx?.some((f) => (f.one && ["chainOnHit", "chargeTeam", "heal"].includes(f.type)) || f.to === "one" || f.who === "one"); // 這個 SS 要選一位隊友（手順編輯器出現選擇）
+const randOf = (ss) => { const r = ss?.fx?.find((f) => f.rand)?.rand; return r ? { names: r.map((o) => o.name), alt: r.some((o) => o.jack != null) ? "中獎" : r.some((o) => o.miss != null) ? "沒中獎" : null } : null; }; // 這個 SS 有隨機效果要選（手順編輯器出現選擇）
+const needsPick = (ss) => !!ss?.fx?.some((f) => (f.one && ["chainOnHit", "chargeTeam", "heal", "guts"].includes(f.type)) || f.to === "one" || f.who === "one"); // 這個 SS 要選一位隊友（手順編輯器出現選擇）
 // 扣血／吃強化的對象：neighbors＝左右鄰；one＝單一隊友（pickOne）；selfNeighbors＝自己加左右鄰
 const drainUnits = (st, u, w) => { const nb = [st.party[u.slot - 1], st.party[u.slot + 1]].filter((x) => x && !x.dead); return w === "one" ? [pickOne(st, u)].filter(Boolean) : w === "selfNeighbors" ? [u, ...nb] : nb; };
 const countWho = (st, who) => st.party.filter((x) => !x.dead && whoMatch(x, who)).length;
@@ -617,9 +620,10 @@ function hurtAlly(st, u, raw, phase, why, src, pierce) {
   if (!pierce && st.team.allyBlockTurns > 0 && phase === "enemy" && !(u.inL && st.team.allyBlockSS) && (!st.team.allyBlockOnly || st.team.allyBlockOnly === u)) { const lo = st.team.allyBlockLow, bv = lo && u.hp <= maxHp(st, u) * lo.pct / 100 ? Math.max(st.team.allyBlock, lo.v) : st.team.allyBlock; d = st.team.allyBlockMode === "threshold" ? (d <= bv ? 0 : d) : Math.max(0, d - bv); } // allyBlockLow：剩餘 HP 低於 pct% 的隊友改用較大的阻隔值（EX-AS「剩餘HP在N%以下時則使…以下的傷害失效」，以受擊者自己的 HP 判斷）
   const hp0 = u.hp;
   u.hp -= d;
-  if (u.hp <= 0 && st.team.guts && st.team.guts.turns > 0 && !u.gutsUsed && (!u.inL || st.team.guts.exas) && (!st.team.guts.self || st.team.guts.exOwner === u)) {
+  if (u.hp <= 0 && st.team.guts && st.team.guts.turns > 0 && !u.gutsUsed && (!u.inL || st.team.guts.exas) && (!st.team.guts.self || st.team.guts.exOwner === u) && (!st.team.guts.unit || st.team.guts.unit === u)) {
     u.gutsUsed = true; u.hp = maxHp(st, u) * st.team.guts.pct / 100;
     log(st, `　${u.name} 起死回生（${st.team.guts.pct}%）`);
+    if (st.team.guts.unit) st.team.guts = null; // 起死回生（單體）：只有指定的那位有，觸發一次就沒
   }
   if (u.hp <= 0 && u.asGuts && !u.inL && u.asGutsTurn !== st.turn) { u.hp = maxHp(st, u) * u.asGuts / 100; u.asGutsTurn = st.turn; log(st, `　${u.name} 起死回生（AS 賦予自己 ${u.asGuts}%）`); } // AS「賦予自己起死回生」（玩家確認）：一回合最多觸發一次、效果一直留著；隊伍只有一個（asGuts 施放時清掉別人的）
   if (u.hp <= 0 && unitFx(u).some((f) => f.type === "survive" && hp0 >= maxHp(st, u) * f.minPct / 100 && procOK(st, f))) { u.hp = 1; log(st, `　${u.name} 九死一生，以 1 HP 存活`); }
@@ -1142,6 +1146,19 @@ function useSS(st, u, want) {
   if (st.rules.lCheckInSS) checkL(st, "SS 階段");
 }
 
+// 隨機效果（「隨機賦予…其中之一」）：手順 1PSS(連鎖)／1PSS(中獎連鎖)／1PSS(沒中獎連鎖)／1PSS(連鎖5)（st.ssRnd＝{name, jack?, miss?, value?}）指定抽到哪個；沒指定＝第一個效果、範圍取下限，並警告（玩家確認）
+const RND_ALIAS = { 減輕: "減傷", 減輕傷害: "減傷", 技能充填: "充填", 特殊技能充填: "充填", 增加連鎖: "連鎖", 增加連鎖數: "連鎖", 連鎖提升: "連鎖", 提升攻擊: "攻擊", 攻擊力: "攻擊", 提升攻擊力: "攻擊", 回復HP: "回復", 回血: "回復" };
+function randPick(st, u, opts) {
+  const w = st.ssRnd, want = w && (RND_ALIAS[w.name] || w.name), o = (want && opts.find((x) => x.name === want)) || opts[0], lo = (v) => (Array.isArray(v) ? v[0] : v), at = `第${st.battle}戰 T${st.turn}：${u.name}`;
+  if (!w) st.warnings.push(`${at} 的 SS 隨機效果未指定，取第一個「${o.name}」（範圍取下限）`);
+  else if (o.name !== want) st.warnings.push(`${at} 的 SS 隨機效果「${w.name}」不在選項（${opts.map((x) => x.name).join("、")}）裡，取第一個「${o.name}」`);
+  const alt = w?.jack && o.jack != null ? o.jack : w?.miss && o.miss != null ? o.miss : o.v;
+  if (w && (w.jack || w.miss) && alt === o.v) st.warnings.push(`${at} 的 SS 沒有中獎／沒中獎的另一組效果值，照一般效果值算`);
+  const v = w?.value ?? lo(alt);
+  log(st, `　　隨機效果：${o.name} ${v}${w ? "" : "（未指定）"}`);
+  return { [o.key]: v };
+}
+
 // 把 SS 效果的「效果值」乘上 k（雙重施放的第 2 次）。只動數值欄位：pct（數字／分段表／byCounter 上限）、value、eff、各種額外加成；回合數、連擊數、條件門檻不動
 // shortcut: 欄位名單是猜的（pct／value／eff／atk／hp／cap／max／extra／perCount／alt／special／byCounter），新的效果型別有別的欄位名要補
 function scaleFx(f, k) {
@@ -1224,7 +1241,9 @@ function ssEffect(st, u, f, ctx, meta) {
       break;
     }
     case "panelLink":st.team.panelLink = { count: f.count, turns: f.turns }; break; // 生成問題屬性連結：只記錄（連結盤面沒有數值效果）
-    case "panelSpecial": { // unify：「X 的精靈越多又再提升（上限值：N）」＝依 X 精靈數取上限的比例（沿用統一系列 1:10% 2:15% 3:20% 4:25% 5:100%，推測）
+    case "panelSpecial": { // 隨機效果：f.rand＝[{name,key,v,jack?,miss?}]，抽到哪個由手順指定（st.ssRnd），見 randPick
+      if (f.rand) { const o = randPick(st, u, f.rand); const bo = { ...f.base, ...o }; f = { ...f, c1: bo, c2: bo, c3: bo }; delete f.rand; delete f.base; }
+      // unify：「X 的精靈越多又再提升（上限值：N）」＝依 X 精靈數取上限的比例（沿用統一系列 1:10% 2:15% 3:20% 4:25% 5:100%，推測）
       const o = f.unify && { [f.unify.key]: Math.round(f.unify.cap * tier(UNIFY_SCALE, countWho(st, f.unify.who))) };
       st.team.panelSpecial = o ? { ...f, c1: o, c2: o, c3: o } : { ...f };
       break;
@@ -1464,7 +1483,13 @@ function ssEffect(st, u, f, ctx, meta) {
     case "duel": { const e = first1(st, alive, u); if (e) u.duelE = e; } (st.team.reduces ||= []).push({ value: f.reduce, turns: 99, owner: u, exas: true }); (st.team.regenPlus ||= []).push({ pct: f.regen, turns: 99, units: [u], exas: true }); log(st, `　　${u.name} 決鬥：減傷 ${f.reduce}%、回復 ${f.regen}%`); break; // 決鬥鎖定見 duelOf；減傷／回復以 99 回合代表到決鬥結束
     case "teamReduce": (st.team.reduces ||= []).push({ value: f.value, turns: f.turns, attrs: f.attrs, owner: f.selfOnly ? u : null, ...(f.filter ? { units: st.party.filter((x) => matches(st, f.filter, x)) } : {}) }); log(st, `　　減傷 ${f.value}%（${f.turns} 回合）`); break;
     case "allyBlock": st.team.allyBlock = f.value + perCountSum(st, f.perCount, u); st.team.allyBlockOnly = null; st.team.allyBlockTurns = f.turns; st.team.allyBlockMode = f.mode || "threshold"; st.team.allyBlockSS = true; st.team.allyBlockLow = null; break;
-    case "guts": st.team.guts = { pct: f.pct, turns: f.turns }; st.party.forEach((x) => { x.gutsUsed = false; }); break;
+    case "guts": {
+      if (f.one) { // 起死回生（單體）：手順 1PSS→3 指定，只有那位有；一定要選，沒寫就是施放者自己（警告）
+        if (!st.ssTo) st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的起死回生（單體）沒指定對象（1PSS→N），預設施放者自己`);
+        const t = pickOne(st, u); st.team.guts = { pct: f.pct, turns: f.turns, unit: t }; if (t) t.gutsUsed = false; log(st, `　　起死回生（單體）：${t?.name}`); break;
+      }
+      st.team.guts = { pct: f.pct, turns: f.turns }; st.party.forEach((x) => { x.gutsUsed = false; }); break;
+    }
     case "revive": st.party.filter((x) => x.dead && attrMatch(f.filter, x)).forEach((x) => { x.dead = false; x.hp = maxHp(st, x) * pick(f.pct, ctx) / 100; log(st, `　　${x.name} 復活`); }); break;
     case "delay": { const tn = pick(f.turns, ctx); for (const e of f.one ? [first1(st, alive, u)].filter(Boolean) : alive) e.delay = (e.delay || 0) + tn; log(st, `　　敵人攻擊延遲 ${tn} 回合`); break; }
     case "selfSeal": (f.team ? st.party : [u]).forEach((x) => { x.sealed = f.turns; }); break;
@@ -1790,7 +1815,7 @@ function nextActs(e) {
 function snapshot(st) {
   return {
     battle: st.battle, turn: st.turn,
-    allies: st.party.map((u) => ({ name: u.name, attrs: u.attrs, swapTo: swapPartner(st, st.party.indexOf(u) + 1)?.name ?? null, hp: Math.round(u.hp), max: maxHp(st, u), atk: atkOf(st, u), charge: u.charge, need1: ssCd(u, u.card.ss1), need2: u.card.ss2 ? ssCd(u, u.card.ss2) : null, inL: u.inL, ...(needsPick(u.card.ss1) || needsPick(u.card.ss2) ? { pick: [needsPick(u.card.ss1), needsPick(u.card.ss2)] } : {}), ...(u.achieve ? { asset: assetInfo(st, u) } : {}), ...(manualOf(u) ? { manual: { name: manualOf(u).name, ready: manualReady(u), used: !!u.manualUsed } } : {}),...(canTransform(u) ? { transformed: !!u.transformed, tf: transformState(st, u) } : {}), ...(u.exas ? { exas: true, exLeft: u.ex.in ? u.ex.left : null, exProg: exProg(st, u) } : {}), dead: u.dead, sealed: u.sealed > 0 || u.sealSS > 0 || u.sealAS > 0, poison: u.poison || 0 })),
+    allies: st.party.map((u) => ({ name: u.name, attrs: u.attrs, swapTo: swapPartner(st, st.party.indexOf(u) + 1)?.name ?? null, hp: Math.round(u.hp), max: maxHp(st, u), atk: atkOf(st, u), charge: u.charge, need1: ssCd(u, u.card.ss1), need2: u.card.ss2 ? ssCd(u, u.card.ss2) : null, inL: u.inL, ...(needsPick(u.card.ss1) || needsPick(u.card.ss2) ? { pick: [needsPick(u.card.ss1), needsPick(u.card.ss2)] } : {}), ...(randOf(u.card.ss1) || randOf(u.card.ss2) ? { rand: [randOf(u.card.ss1), randOf(u.card.ss2)] } : {}), ...(u.achieve ? { asset: assetInfo(st, u) } : {}), ...(manualOf(u) ? { manual: { name: manualOf(u).name, ready: manualReady(u), used: !!u.manualUsed } } : {}),...(canTransform(u) ? { transformed: !!u.transformed, tf: transformState(st, u) } : {}), ...(u.exas ? { exas: true, exLeft: u.ex.in ? u.ex.left : null, exProg: exProg(st, u) } : {}), dead: u.dead, sealed: u.sealed > 0 || u.sealSS > 0 || u.sealAS > 0, poison: u.poison || 0 })),
     enemies: st.enemies.map((e) => ({ pos: e.pos, name: e.name, attr: e.attr, hp: Math.round(e.hp), max: e.maxHp, dead: e.dead, angry: e.angry, ironwall: e.ironwall, barrier: Object.keys(e.barrier || {}).length > 0, next: nextActs(e) })),
     chain: st.chain,
     panel: st.panel ? { colors: st.panel.colors, turns: st.panel.turns, cells: st.panel.cells } : null,
@@ -1809,7 +1834,7 @@ export function runTurn(st, t) {
     if (s.transform) { toggleTransform(st, s.pos); continue; }
     const u = st.party[s.pos - 1];
     if (!u || u.dead) { st.warnings.push(`第${st.battle}戰 T${st.turn}：第 ${s.pos} 位不能放 SS`); continue; }
-    st.ssTo = s.to || null; useSS(st, u, s.which); st.ssTo = null;
+    st.ssTo = s.to || null; st.ssRnd = s.rnd || null; useSS(st, u, s.which); st.ssTo = null; st.ssRnd = null;
     if (st.enemies.every((e) => e.dead)) break;
   }
   const cleared = st.enemies.every((e) => e.dead);

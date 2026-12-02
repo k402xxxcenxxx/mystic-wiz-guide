@@ -86,6 +86,8 @@ export function createHandsEditor({ root, textarea, getCtx }) {
     }).join("")}</div>`;
     // 單體隊友技能：選目標隊友（手順 1PSS→3；沒選＝符合條件中自己優先，否則最左）
     for (const s of t.ss.filter(isSS)) if (before.allies[s.pos - 1]?.pick?.[s.which === 2 ? 1 : 0]) html += `<div class="chips"><span class="muted">${s.pos}P SS 對象</span>${[0, ...before.allies.map((_, k) => k + 1)].map((k) => `<button data-to="${s.pos}:${k}" class="${(s.to || 0) === k ? "on" : ""}">${k ? k + "P" : "自動"}</button>`).join("")}</div>`;
+    // 隨機效果的 SS：選抽到哪個（手順 1PSS(連鎖)；沒選＝第一個效果、範圍取下限並警告）；有中獎組的再多一顆「中獎」
+    for (const s of t.ss.filter(isSS)) { const rd = before.allies[s.pos - 1]?.rand?.[s.which === 2 ? 1 : 0]; if (rd) html += `<div class="chips"><span class="muted">${s.pos}P SS 隨機效果</span><button data-rnd="${s.pos}:" class="${s.rnd ? "" : "on"}">未指定</button>${rd.names.map((nm) => `<button data-rnd="${s.pos}:${nm}:${rd.alt || ""}" class="${s.rnd?.name === nm ? "on" : ""}">${nm}</button>`).join("")}${rd.alt ? `<button data-rnd="${s.pos}:!:${rd.alt}" class="${s.rnd?.jack || s.rnd?.miss ? "on" : ""}">${rd.alt}</button>` : ""}</div>`; }
     const swaps = before.allies.map((u, k) => (u.swapTo || t.ss.some((s) => s.swap && s.pos === k + 1) ? k + 1 : 0)).filter(Boolean);
     if (swaps.length) html += `<div class="chips">${swaps.map((k) => `<button data-swap="${k}" class="${t.ss.some((s) => s.swap && s.pos === k) ? "on" : ""}">${k}P 吃蛋糕 → ${esc(before.allies[k - 1].swapTo || "換人")}</button>`).join("")}</div>`;
     const acts = before.allies.flatMap((u, k) => {
@@ -133,6 +135,7 @@ export function createHandsEditor({ root, textarea, getCtx }) {
     if (d.t != null) { ti = Number(d.t); return render(); }
     if (d.foe != null) return edit((t) => { t.answer = { ...t.answer }; if (t.answer.target === d.foe) delete t.answer.target; else t.answer.target = d.foe; });
     if (d.to != null) return edit((t) => { const [p, k] = d.to.split(":").map(Number), s = t.ss.find((x) => x.pos === p && isSS(x)); if (s) { if (k) s.to = k; else delete s.to; } });
+    if (d.rnd != null) return edit((t) => { const [p, nm, alt] = d.rnd.split(":"), s = t.ss.find((x) => x.pos === Number(p) && isSS(x)); if (!s) return; if (!nm) delete s.rnd; else if (nm === "!") { if (s.rnd) { const on = s.rnd.jack || s.rnd.miss; delete s.rnd.jack; delete s.rnd.miss; if (!on) s.rnd[alt === "中獎" ? "jack" : "miss"] = true; } } else s.rnd = { name: nm, ...(s.rnd?.jack ? { jack: true } : {}), ...(s.rnd?.miss ? { miss: true } : {}) }; });
     if (d.swap != null) return edit((t) => { const k = Number(d.swap), i = t.ss.findIndex((s) => s.swap && s.pos === k); if (i >= 0) t.ss.splice(i, 1); else t.ss.unshift({ pos: k, swap: true }); }); // 換人放在這回合最前面
     if (d.asset != null || d.tf != null || d.cleanse != null) return edit((t) => { const k = Number(d.asset ?? d.tf ?? d.cleanse), key = d.asset != null ? "asset" : d.cleanse != null ? "cleanse" : "transform", i = t.ss.findIndex((s) => s[key] && s.pos === k); if (i >= 0) t.ss.splice(i, 1); else t.ss.unshift({ pos: k, [key]: true }); });
     if (d.ally != null) {
