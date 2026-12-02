@@ -652,3 +652,30 @@ test("k4r2 結晶：強化領域初始值／上限、任務一次解除恐怖、
   r = p2P("遵守時間結晶：賦予特殊技能「強化精靈」的效果，並提升全體隊友的攻擊力4回合(效果值：50)");
   assert.deepEqual(r.fx, [{ type: "ssAddFx", skills: ["強化精靈"], fx: [{ type: "atkBuff", value: 50, turns: 4 }] }]);
 });
+test("k5 EX-AS：依某主／複屬性（純屬性）精靈名數分段、HP 低時阻隔升級／貫穿、掩護、只有自己反擊", () => {
+  const T = "【持續回合數：達成條件時】依照隊伍中「主屬性：雷、複屬性：闇」的精靈數賦予全體隊友特殊效果（1名：減輕全屬性傷害「效果值：5」、2名：回復「效果值：10」、3名：增加連鎖數「效果值：2」、4名：提升能力數值「攻擊力＆HP：200、上限：4000」、5名：反擊「效果值：300」）";
+  let r = parseExEffect(T);
+  assert.deepEqual(r.rest, []); assert.deepEqual(r.mods.tierWho, { main: "雷", sub: "闇" });
+  assert.deepEqual(r.attrTier[1].items, [{ k: "reduce", v: 5 }]); assert.equal(r.attrTier[3].chain, 2); assert.deepEqual(r.attrTier[4].fx, [{ type: "statUp", atk: 200, hp: 200, cap: 4000 }]);
+  const st = k4Ex([k4Card(T.replace("達成條件時", "3回合"), { attr: ["雷", "闇"] }), k4Card("", { attr: ["雷", "闇"] }), k4Card("", { attr: ["火"] })], [true, false, false]);
+  runTurn(st, k4Ans);
+  assert.equal(st.team.regenPlus?.[0]?.pct, 10, "隊伍中 2 名雷／闇 → 第 2 段（回復 10）"); assert.ok(!st.team.reduces?.length);
+  r = parseExEffect("達成條件時，使全體隊友1500以下的全屬性傷害失效，剩餘HP在25%以下時則使全體隊友2500以下的全屬性傷害失效");
+  assert.deepEqual(r.rest, []); assert.deepEqual(r.items, [{ k: "block", v: 1500, low: { pct: 25, v: 2500 } }]);
+  r = parseExEffect("達成條件時，貫穿防禦、阻隔傷害，並加重傷害（效果值：2500），剩餘HP在20%以下時再貫穿防護牆");
+  assert.deepEqual(r.rest, []); assert.deepEqual(r.mods.when, [{ cond: { hpBelow: 20 }, pierce: { def: false, block: false, absorb: false } }]);
+  r = parseExEffect("【持續回合數：5回合】回復雷屬性全體隊友的HP（效果值：5），從隊友受到的傷害變化為固定100傷害（低於100傷害時無變化）。賦予EX-AS的全體隊友回復和減輕全屬性傷害的效果（效果值：15、10）");
+  assert.deepEqual(r.rest, []); assert.deepEqual(r.items.find((x) => x.k === "cover"), { k: "cover", v: 100 });
+  const c = k4Ex([k4Card("【持續回合數：5回合】從隊友受到的傷害變化為固定100傷害（低於100傷害時無變化）")]); runTurn(c, k4Ans);
+  assert.equal(c.team.covers[0].value, 100); assert.equal(c.team.covers[0].unit, c.party[0]);
+  r = parseExEffect("只有自己對敵方的行動進行反擊3回合（效果值：800）");
+  assert.deepEqual(r.rest, []); assert.deepEqual(r.items, [{ k: "counter", self: true, eff: 800 }]);
+});
+test("k5 佩刀結晶：自己受傷 +15%，敵方技能被免疫擋下時敵人全屬性弱化", () => {
+  const r = p2P("佩刀結晶【這把可是塗滿弱化的刀】：賦予裝備的精靈全屬性弱化效果（效果值：15，持續回合數：∞），因敵方技能或隊友技能而使技能效果失效時，賦予敵方單體全屬性弱化效果（效果值：100，持續回合數：∞）（不會因潛在能力、潛在結晶以及回復異常結晶的效果而失效）/【敵方技能】賦予發動技能的敵人/【隊友技能】賦予目標對象");
+  assert.equal(r.applied, "partial"); assert.deepEqual(r.fx, [{ type: "dmgTakenMult", value: 1.15 }, { type: "swordWeak", enemy: 100 }]);
+  const st = p2team([{ fx: r.fx }], [{ pos: "中", attr: "雷", hp: 1e9, cycle: [[{ type: "allyPoison", value: 100, turns: 2 }]] }]);
+  assert.equal(st.party[0].takenMult, 1.15);
+  st.party[0].immune.add("poison"); runTurn(st, { ss: [], answer: null });
+  assert.equal(st.enemies[0].weaken["火"], 100, "毒被免疫擋下 → 敵人全屬性弱化 100"); assert.ok(!st.party[0].poison);
+});

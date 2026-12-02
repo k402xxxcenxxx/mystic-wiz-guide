@@ -2,7 +2,7 @@
 // 認不出來的就回傳 applied:false，畫面上顯示「只顯示、未套用」，不會悄悄略過。
 // isL：傳奇型態頁的潛能（只在 L 中有效）→ 能力值改成 lSelfStat／lTeamStat。
 
-import { parseSS } from "./skillfx.js";
+import { parseSS, parseWho } from "./skillfx.js";
 
 const ATTRS = "火|水|雷|光|闇";
 // 不影響戰鬥數字（只影響獎勵／COST／介面資訊）
@@ -267,6 +267,8 @@ function parseTrigger(desc) {
     const g = { type: "engrave", kind: m[1], turns: Number(m[4]), ...(eff ? { eff: Number(eff[1]) } : {}), ...(m[5] ? { races: splitList(m[5]) } : {}) };
     return out([{ type: "onBossEnter", fx: [g] }], `刻印「${m[1]}」${m[2] === "賦予自己" ? "自己" : "目標種族隊友"} ${m[4]} 回合（進頭目戰時）`, "partial");
   }
+  // 佩刀結晶：自己全屬性弱化（受傷 +N%，永續）；敵方技能被這位的免疫擋下時，弱化發動技能的敵人（引擎 nullHook，只接部分敵技）
+  if ((m = desc.match(/^賦予裝備的精靈全屬性弱化效果（效果值：(\d+)，持續回合數：∞），因敵方技能或隊友技能而使技能效果失效時，賦予敵方單體全屬性弱化效果（效果值：(\d+)，持續回合數：∞）/))) return out([{ type: "dmgTakenMult", value: 1 + Number(m[1]) / 100 }, { type: "swordWeak", enemy: Number(m[2]) }], `自己受傷 +${m[1]}%；敵方技能被免疫擋下時敵人全屬性弱化 ${m[2]}%（shortcut: 只接強制前進／技能放電／中毒，隊友技能失效沒做）`, "partial");
   if (/^傳奇型態時可任意變身，並使能力變化/.test(desc)) return out([{ type: "transform" }], "傳奇型態時可變身（手順「NP變身」換成 form2）"); // 變身／化龍：換成維基「<id>-2」頁的卡片（card.form2）
   // 傳奇型態時（發動當下）：弱化／延遲／虛無／AS 次數／回復／減傷／連鎖／阻隔。每段都認得才收（否則交給舊規則）
   if ((m = desc.match(/^傳奇型態時[，、]?(.+?)。?$/))) {
@@ -421,11 +423,14 @@ export function parseExEffect(text) {
   });
   take(/，?種族為([^，。]+?)的精靈越多，則又再提升（效果值：(\d+)）（上限：(\d+)階段）/, (a) => { if (out.mods.chainTemp) out.mods.chainPerCount = { races: a[1].split("、"), eff: Number(a[2]), max: Number(a[3]) }; else return; });
   take(/，?類型為[^，。]*?(?:演藝|動漫和遊戲|生活常識)[^，。]*?時，[^。]*/, () => { out.note = [...(out.note || []), "題目類型條件（演藝等）不成立"]; }); // shortcut: 模擬器沒有題目類型，「類型為演藝…時」的加成當成不成立（偏低），要精準再加題目類型
+  // 剩餘HP在N%以下時再貫穿防護牆等（mods.when，cond hpBelow＝發動者 HP）
+  take(new RegExp(`，?(?:剩餘)?HP在(\\d+)%以下時，?再?貫穿((?:${PNAME})(?:[、・及，](?:${PNAME}))*)`), (a) => { (out.mods.when ||= []).push({ cond: { hpBelow: Number(a[1]) }, pierce: pierceOf(a[2]) }); });
   // 依隊伍持有屬性數賦予全體特殊效果（1種：…、2種：…）：隊伍屬性數剛好等於 N 種時用那一段（mods.attrTier，引擎 exTier 在進場時選段）。每段認得才收；shortcut: 剛好 N 種（不累加），段內「異常狀態物理反擊／傷害減免／貫穿…」沒建模的整句留 rest
-  base = base.replace(/依(?:照)?隊伍(?:中)?持有(?:的)?屬性(?:數)?，?賦予全體(?:隊友)?(?:特殊)?效果(?:(\d+)回合)?（([^（）]+)）/, (all, tn, inner) => {
+  // 依隊伍中某主／複屬性（純屬性）精靈「名」數分段（1名：…、2名：…）同一套，mods.tierWho＝對象，引擎以符合的精靈數選段
+  base = base.replace(/依(?:照)?隊伍(?:中)?(?:持有(?:的)?屬性(?:數)?|「([^」]+)」的精靈數)，?賦予全體(?:隊友)?(?:特殊)?效果(?:(\d+)回合)?（([^（）]+)）/, (all, who, tn, inner) => {
     const tiers = {};
-    for (const cl of inner.split(/、(?=\d+種)/)) {
-      const c = cl.match(/^(\d+)種(?:屬性)?：(.+)$/), v = (re) => Number(c?.[2].match(re)?.[1]); if (!c) return all;
+    for (const cl of inner.split(/[、，](?=\d+[種名])/)) {
+      const c = cl.match(/^(\d+)(?:種屬性|種|名)：(.+)$/), v = (re) => Number(c?.[2].match(re)?.[1]); if (!c) return all;
       const t = (tiers[c[1]] = { items: [], fx: [] }); let a;
       if (/^增加連鎖數「效果值：\d+」$/.test(c[2])) t.chain = v(/(\d+)/);
       else if (/^強化傷害「效果值：\d+」$/.test(c[2])) t.eff = v(/(\d+)/);
@@ -434,9 +439,11 @@ export function parseExEffect(text) {
       else if (/^回復「效果值：\d+」$/.test(c[2])) t.items.push({ k: "regen", v: v(/(\d+)/) });
       else if (/^反擊「效果值：\d+」$/.test(c[2])) t.items.push({ k: "counter", eff: v(/(\d+)/) });
       else if (/^起死回生「效果值：\d+」$/.test(c[2])) t.items.push({ k: "guts", pct: v(/(\d+)/) });
-      else if ((a = c[2].match(/^提升(\d+)攻擊力和HP(?:的能力數值)?「上限值：(\d+)(?:、\d+)?」$/) || c[2].match(/^提升()能力數值「攻擊力＆HP：(\d+)，上限值：(\d+)」$/))) t.fx.push({ type: "statUp", atk: Number(a[1] || a[2]), hp: Number(a[1] || a[2]), cap: Number(a[3] || a[2]) });
+      else if ((a = c[2].match(/^提升(\d+)攻擊力和HP(?:的能力數值)?「上限值：?(\d+)(?:、\d+)?」$/) || c[2].match(/^提升()能力數值「攻擊力＆HP：(\d+)[，、]上限值?：?(\d+)」$/))) t.fx.push({ type: "statUp", atk: Number(a[1] || a[2]), hp: Number(a[1] || a[2]), cap: Number(a[3] || a[2]) });
+      else if ((a = c[2].match(/^提升能力數值「攻擊力：(\d+)、HP：(\d+)、上限：(\d+)」$/))) t.fx.push({ type: "statUp", atk: Number(a[1]), hp: Number(a[2]), cap: Number(a[3]) });
       else return all;
     }
+    if (who) { const w = parseWho(`「${who}」`); if (!w) return all; out.mods.tierWho = w; }
     turn(tn); out.attrTier = tiers; return "，";
   });
   // 隊伍中純屬性的精靈越多：使全體隊友 N 以下的傷害失效／增加連鎖數 N 次（每隻，上限 5 階段）
@@ -487,11 +494,12 @@ export function parseExEffect(text) {
   take(/，?(\d+)連鎖時提升為(\d+)次/g, (a) => { if (!out.mods.chainTemp) return; (out.mods.chainTiers ||= []).push([Number(a[1]), Number(a[2])]); }); // 增加連鎖數 N 次，M 連鎖時提升為 K 次（引擎依當下連鎖取最高一段）
   take(/依照連鎖數加重傷害（效果值：(\d+)[，、](\d+)ch以上：(\d+)）/, (a) => { out.mods.eff = Number(a[1]); out.mods.effChainAt = { n: Number(a[2]), eff: Number(a[3]) - Number(a[1]) }; }); // 總值寫法：N ch 以上時總共 B，所以加成＝B−A
   take(/賦予增加連鎖數的效果（效果值：(\d+)）/, (a) => { out.mods.chainTemp = Number(a[1]); });
-  take(/(僅自己|全體隊友)對敵方的行動進行反擊(?:(\d+)回合)?（效果值：(\d+)）/, (a) => { turn(a[2]); out.items.push({ k: "counter", self: a[1] === "僅自己", eff: Number(a[3]) }); });
+  take(/(僅自己|只有自己|全體隊友再?)對敵方的行動進行反擊(?:(\d+)回合)?（效果值：(\d+)）/, (a) => { turn(a[2]); out.items.push({ k: "counter", self: /自己/.test(a[1]), eff: Number(a[3]) }); });
   // 復活（起死回生）：對象＝隊友精靈／全體隊友（全隊）或自己（僅限自己）；HP＝「以N%HP狀態」或「（效果值：N）」。shortcut: 「HP20%以下時：M」那段（較高的復活 HP）不分，只用 N；寫了「剩餘HP在…時」「HP100%時」前置條件的沒收（留 rest）
   take(/(?:，?並)?(僅)?(?:使|讓)遭受致命傷害的(隊友精靈|自己|全體隊友)(?:以(\d+)%HP狀態)?復活(?:一次)?(?:（僅限一次）)?(?:（效果值：(\d+)(?:，HP20%以下時：\d+)?）)?/, (a) => { out.items.push({ k: "guts", pct: Number(a[3] || a[4] || 100), ...(a[2] === "自己" ? { self: true } : {}) }); });
   take(/提升(?:([火水雷光闇])屬性)?全體隊友的攻擊力（效果值：(\d+)）(?:，(?:複屬性為([火水雷光闇])屬性時|(擁有複屬性的精靈))又再提升（效果值：(\d+)）)?/, (a) => { out.items.push({ k: "atk", v: Number(a[2]), ...(a[1] ? { attr: a[1] } : {}) }); if (a[5]) out.items.push({ k: "atk", v: Number(a[5]), ...(a[1] ? { attr: a[1] } : {}), ...(a[3] ? { sub: a[3] } : { hasSub: true }) }); });
-  take(/使?(?:全體隊友)?(\d+)以下的全屬性傷害失效(?:(\d+)回合)?/, (a) => { turn(a[2]); out.items.push({ k: "block", v: Number(a[1]) }); });
+  take(/，?(?:並且?)?從隊友(?:受到|承受)的傷害變化為固定(\d+)傷害(?:（低於\d+傷害時無變化）)?/, (a) => { out.items.push({ k: "cover", v: Number(a[1]) }); }); // 掩護（引擎 ownLoss）
+  take(/使?(?:全體隊友)?(\d+)以下的全屬性傷害失效(?:(\d+)回合)?(?:，剩餘HP在(\d+)%以下時則使全體隊友(\d+)以下的全屬性傷害失效)?/, (a) => { turn(a[2]); out.items.push({ k: "block", v: Number(a[1]), ...(a[3] ? { low: { pct: Number(a[3]), v: Number(a[4]) } } : {}) }); });
   // 「獲得阻隔傷害的效果」「減輕受到的N點傷害」＝每一下固定扣 N（引擎 allyBlockMode flat，同純粹夢魔 L 實測）；跟「N以下失效」同值並存時固定扣較強，引擎只留 flat
   take(/(?:在(\d+)回合內)?(?:減輕全體隊友受到的(\d+)點全屬性傷害|全體隊友獲得阻隔傷害的效果（效果值：(\d+)）)/, (a) => { turn(a[1]); out.items.push({ k: "block", v: Number(a[2] || a[3]), mode: "flat" }); });
   take(/減輕(?:全體隊友的)?(?:全屬性)?傷害（效果值：(\d+)）/, (a) => { out.items.push({ k: "reduce", v: Number(a[1]) }); });

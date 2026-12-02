@@ -2813,3 +2813,44 @@ test("k5 解析＋引擎：突破極限（自己／自己加相鄰純屬性隊�
   runTurn(st, { ss: [{ pos: 2 }], answer: null });
   assert.deepEqual(st.party.map((u) => u.statUp.atk), [6000, 6000, 6000, 3000, 3000], "自己＋左右相鄰的純光卡 6000；不相鄰的 3000");
 });
+test("k5 解析＋引擎：生成問題屬性連結（只記錄）、每題提升傷害＋異常狀態時更高", () => {
+  let r = parseSS("連結4個同屬性問題5回合（※部分任務中無效）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "panelLink", count: 4, turns: 5 }]);
+  r = parseSS("連結4個同屬性問題5回合，每1題回答正確時，提升造成的傷害（效果值：9）若處於詛咒或異常狀態，可造成的傷害更高（效果值：19）");
+  assert.equal(r.status, "full"); assert.equal(r.fx[0].alt.atk, 19);
+  const st = team([{ ss1: { name: "連", cd: 1, fx: r.fx } }]);
+  runTurn(st, { ss: [{ pos: 1 }], answer: { color: "火" } });
+  const a0 = st.team.panelAtk; assert.equal(a0, 9, "沒有異常：9");
+  st.party[0].curse = 3; runTurn(st, { ss: [], answer: { color: "火" } });
+  assert.equal(st.team.panelAtk, 19, "詛咒中：19");
+});
+test("k5 解析＋引擎：「【N次以上】…」分段列表（一階一段、高一階換成更強的）", () => {
+  const T = "無視技能反彈給予敵方全體雷屬性傷害（效果值：100），依照傳奇型態發動次數，傷害又再提升（上限值：30次9000），若達到一定次數以上再賦予全體隊友起死回生的效果（並不會因使用特殊技能而重置次數）//【0次以上】起死回生（效果值：20，持續回合數：1）//【10次以上】起死回生（效果值：40，持續回合數：3）//【20次以上】起死回生（效果值：80，持續回合數：5）";
+  const r = parseSS(T); assert.equal(r.status, "full");
+  const g = r.fx.filter((f) => f.type === "guts"); assert.deepEqual(g.map((f) => f.pct), [20, 40, 80]);
+  assert.deepEqual(g[1].cond, { counterAtLeast: { k: "lCount", n: 10 }, counterBelow: { k: "lCount", n: 20 } });
+  const st = team([{ ss1: { name: "階", cd: 1, fx: g } }]); (st.counters ||= {}).lCount = 12;
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(st.team.guts.pct, 40, "12 次：第二階");
+  const r2 = parseSS("無視技能反彈給予敵方全體雷屬性傷害（效果值：100），依照傳奇型態發動次數，傷害又再提升（上限值：30次9000），一定次數時再賦予全體隊友持續回復以及傷害提升的效果（並不會因使用特殊技能而重置次數）//【0次以上】持續回復（效果值：10，持續回合數：3）、傷害提升（效果值：350，持續回合數：3）//【10次以上】持續回復（效果值：20，持續回合數：5）、傷害提升（效果值：650，持續回合數：5）");
+  assert.equal(r2.status, "full"); assert.deepEqual(r2.fx.filter((f) => f.type === "atkBuff").map((f) => f.value), [350, 650]);
+});
+test("k5 解析＋引擎：HP 滿時消耗全體 MAXHP 並把加重上限提升至 M、詛咒時 AS 倍率上限改 4 倍", () => {
+  const r = parseSS("無視技能反彈給予敵方全體水屬性傷害，單水屬性的精靈越多則再加重傷害（上限值：3500）；HP100%時消耗全體隊友MAXHP的50%，將上限值提升至7000");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.map((f) => f.type), ["damage", "teamDamagePct"], "代價排在傷害之後");
+  const run = (hurt) => { const st = team([{ attr: ["水"], ss1: { name: "必中", cd: 1, fx: r.fx } }]); if (hurt) st.party[0].hp -= 1; runTurn(st, { ss: [{ pos: 1 }], answer: null }); return [dealt(st), st.party[0].hp]; };
+  const [full, hpAfter] = run(false), [part] = run(true);
+  assert.ok(full > part, "HP 滿：上限 7000，加重比較多"); assert.ok(hpAfter < 6000, "付了 50% MAXHP");
+  const a = parseSS("隊伍中「主屬性：水、複屬性：火」精靈的AS攻擊倍率提升3回合，同屬性的精靈越多則又再提升（上限值：3倍），若處於詛咒狀態則提升為4倍");
+  assert.equal(a.status, "full"); assert.deepEqual(a.fx[0].alt, { cond: { cursed: true }, max: 4 });
+});
+test("k5 解析＋引擎：突破極限賦予 AS 狀態特效（敵人處於指定狀態時答題攻擊特效傷害 +N）", () => {
+  const r = parseSS("提升隊伍中「純屬性：闇」全體隊友提升能力數值上限值的效果3回合（效果值：1.5倍）和攻擊力能力數值在20000以上且HP能力數值在15000以上時賦予AS狀態特效的效果（效果值：2400，對象：中毒、屬性弱化、咒印）（在敵方行動後造成的傷害則不列為對象）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[1], { type: "asStateSp", value: 2400, states: ["中毒", "屬性弱化", "咒印"], turns: 3, attr: "闇", cond: { statUpAtLeast: { atk: 20000, hp: 15000 } } });
+  const run = (poison) => {
+    const st = team([{ attr: ["闇"], ...asOnly, ss1: { name: "特", cd: 1, fx: [r.fx[1]] } }]);
+    st.party[0].statUp = { atk: 20000, hp: 15000 }; if (poison) st.enemies[0].poison = 1;
+    runTurn(st, { ss: [{ pos: 1 }], answer: { color: "闇" } }); return dealt(st);
+  };
+  assert.ok(run(true) > run(false), "敵人中毒：AS 特效傷害較高");
+});
