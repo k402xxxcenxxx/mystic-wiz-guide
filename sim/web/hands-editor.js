@@ -8,6 +8,7 @@ const W = (n) => (n >= 1e4 ? (n / 1e4).toLocaleString("zh-TW", { maximumFraction
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const ICON = { 火: "🔥", 水: "💧", 雷: "⚡", 光: "☀", 闇: "🌑", "?": "？" };
 const ANSWERS = [["", "自動"], ["火", "火"], ["水", "水"], ["雷", "雷"], ["光", "光"], ["闇", "闇"], ["2色", "天然2色"], ["3色", "天然3色"], ["ALL", "ALL"], ["轉換", "轉換格"], ["錯", "答錯"]];
+const CATS = [["", "類別?"], ["動", "動漫遊戲"], ["生", "生活常識"], ["文", "文科"], ["理", "理科"], ["算", "計算"], ["演", "演藝"], ["特", "特殊"]]; // 答題類別（選填；手順 (文)；沒標的題不算類別次數）
 const TIMES = [[null, "<4秒"], [3, "3秒內"], [2, "2秒內"], [1, "1秒內"], [99, "慢答"]];
 const isSS = (s) => !s.swap && !s.asset && !s.transform && !s.cleanse; // 放 SS 以外的動作：換人、資產魔法、變身、解除恐怖
 const bar = (hp, max) => `<div class="bar"><i style="width:${max ? Math.max(0, Math.min(100, (hp / max) * 100)) : 0}%"></i></div>`;
@@ -103,6 +104,7 @@ export function createHandsEditor({ root, textarea, getCtx }) {
     const cur = a.wrong ? "錯" : a.converted ? "轉換" : a.color === "ALL" ? "ALL" : a.color || (a.colors > 1 ? a.colors + "色" : "");
     html += `<div class="side">答題</div><div class="chips">${ANSWERS.map(([k, l]) => `<button data-ans="${k}" class="${k === cur ? "on" : ""}">${l}</button>`).join("")}</div>`;
     html += `<div class="chips">${TIMES.map(([k, l]) => `<button data-time="${k}" class="${(a.time ?? null) === k ? "on" : ""}">${l}</button>`).join("")}<label class="muted">自傷 <input data-self type="number" min="0" max="99" value="${a.selfDmgPct || ""}" style="width:4em">%</label></div>`;
+    html += `<div class="chips"><span class="muted">題目類別</span>${CATS.map(([k, l]) => `<button data-cat="${k}" class="${(a.cat || "") === k ? "on" : ""}">${l}</button>`).join("")}</div>`;
     html += `<div class="muted">文字：${esc(formatTurn(t)) || "（照常答題）"}</div>`;
     // 結果
     const after = b.turns[ti];
@@ -154,6 +156,7 @@ export function createHandsEditor({ root, textarea, getCtx }) {
       const k = d.ans;
       t.answer = k === "" ? { implicit: !Object.keys(keep).length, ...keep } : k === "錯" ? { wrong: true, ...keep } : k === "轉換" ? { converted: true, ...keep } : k === "ALL" ? { color: "ALL", colors: 6, ...keep } : /色$/.test(k) ? { colors: Number(k[0]), ...keep } : { color: k, colors: 1, ...keep };
     });
+    if (d.cat != null) return edit((t) => { t.answer = { ...t.answer }; if (d.cat) t.answer.cat = d.cat; else delete t.answer.cat; });
     if (d.time != null) return edit((t) => { t.answer = { ...t.answer }; delete t.answer.implicit; if (d.time === "null") delete t.answer.time; else t.answer.time = Number(d.time); });
     if (d.op === "del") return edit((t, turns) => { turns.splice(ti, 1); ti = Math.max(0, ti - 1); });
     if (d.op === "ins") return edit((t, turns) => { turns.splice(ti, 0, { ss: [], answer: { implicit: true }, notes: [] }); });

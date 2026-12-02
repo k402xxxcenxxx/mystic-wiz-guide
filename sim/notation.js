@@ -7,6 +7,9 @@
 const CIRCLED = "①②③④⑤⑥";
 const POS = { 中央: "中", 中間: "中", 中: "中", 左上: "左上", 右上: "右上", 左下: "左下", 右下: "右下", 左: "左", 右: "右" };
 const COLORS = ["雷", "火", "水", "光", "闇", "ALL"];
+// 回答類別（手順答題後面加 (文)，選填；沒標的題不算）：動＝動漫和遊戲、生活常識＝生、文科＝文、理科＝理、計算＝算、演藝＝演、特殊問題類型＝特
+export const CATS = { 動漫和遊戲: "動", 生活常識: "生", 文科: "文", 理科: "理", 計算: "算", 演藝: "演", 特殊問題類型: "特" };
+const CAT_RE = /[（(]\s*(動漫和遊戲|生活常識|文科|理科|計算|演藝|特殊問題類型|動|生|文|理|算|演|特)\s*[)）]/;
 
 export function parseHands(text) { return parseStrategy(text).sections; }
 
@@ -110,6 +113,7 @@ export function parseTurn(body) {
     }
     if ((m = seg.match(/答\s*([2-5])\s*色/))) { answered = used = true; turn.answer.colors = Number(m[1]); } // 天然複色題（附帶爆擊）
     if (/答錯/.test(seg)) { answered = used = true; turn.answer.wrong = true; }
+    if ((m = seg.match(CAT_RE))) { turn.answer.cat = CATS[m[1]] || m[1]; used = true; } // 答題類別：1P(文)、答水題(文)、答(理)
     if ((m = seg.match(/(\d+(?:\.\d+)?)\s*秒內/))) { turn.answer.time = Number(m[1]); used = true; }
     if (/慢答/.test(seg)) { turn.answer.time = 99; used = true; }
     if (/答\s*(轉換|變換)\s*題|答\s*SP\s*題/i.test(seg)) { answered = used = true; turn.answer.converted = true; } // 答轉換格（部分轉換盤面才有差）
@@ -145,6 +149,7 @@ export function formatTurn(t) {
     ans = a.wrong ? "答錯" : a.sp ? `答SP+${a.sp}題` : a.color ? `答${a.color}題` : a.colors > 1 ? `答${a.colors}色題` : a.converted ? "答轉換題" : "答題";
     if (a.selfDmgPct) ans += ` 自傷${a.selfDmgPct}`;
   }
+  if (a?.cat) ans = (ans || "答題") + `(${a.cat})`;
   if (a?.time != null) ans = [ans, a.time >= 99 ? "慢答" : `${a.time}秒內`].filter(Boolean).join(" ");
   const tgt = a && a.target ? `集火${a.target}` : "";
   const notes = (t.notes || []).filter((n) => !n.startsWith("※")).join("、");

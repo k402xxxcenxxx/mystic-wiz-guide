@@ -2536,9 +2536,9 @@ test("k1 解析：無效果值的純加重傷害（持有屬性數／純屬性�
   assert.equal(r.status, "full"); assert.ok(r.note.some((s) => /免蓄力/.test(s)));
   assert.equal(parseSS("全體隊友蓄力1回合後，回答時間停止8回合，若自身處於詛咒或異常狀態，則全體隊友不用蓄力即可發動（部份特殊問題類型除外）").status, "full");
 });
-test("k1 解析＋引擎：特殊問題類型時加重傷害／減傷（演藝那半只留註記）；強化狀態時對象轉為敵方全體", () => {
+test("k1 解析＋引擎：特殊問題類型時加重傷害／減傷（演藝＝答題標 (演)）；強化狀態時對象轉為敵方全體", () => {
   let r = parseAS("減輕10%全屬性傷害。提升給予敵方單體的傷害（效果值：100），若為演藝、特殊問題類型時再加重傷害（效果值：900）");
-  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].extra, [{ cond: { specialQuestion: true }, eff: 900 }]); assert.ok(r.note.some((s) => /演藝/.test(s)));
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0].extra, [{ cond: { or: [{ catIn: ["演"] }, { specialQuestion: true }] }, eff: 900 }]); // K7：演藝＝手順答題標 (演)
   r = parseAS("依照問題類型的顏色數量回復全體隊友的HP（2種顏色：30，3種顏色：34）。若為特殊問題類型時減輕全體隊友的全屬性傷害（效果值：20）");
   assert.equal(r.status, "full"); assert.deepEqual(r.fx.find((f) => f.type === "asPartyReduce").cond, { specialQuestion: true });
   r = parseAS("依照累計承受傷害次數提升給予敵方單體的傷害（上限值：40次1500），處於提升基礎能力數值或強化反轉狀態時對象轉為敵方全體。依照回答時間進行連續攻擊（4秒內：2次、3秒內：3次、2秒內：4次、1秒內：5次）");
@@ -3025,4 +3025,38 @@ test("k7-7 佩刀結晶：隊友技能拆結晶（結晶彈、結晶解放強化
   const bomb = mk([{ card: { ss1: { name: "彈", cd: 1, fx: [{ type: "crystalBomb", attr: "闇", base: 100, teamThreshold: 1, teamPct: 300 }] } }, crystals: [] }, { card: {}, crystals: ["佩刀"] }]);
   runTurn(bomb, { ss: [{ pos: 1 }], answer: null });
   assert.equal(bomb.party[0].takenMult, 2.0, "結晶彈解放隊友的佩刀結晶 → 弱化發動的 1P");
+});
+test("k7-8 回答類別：手順 (文) 標記、引擎累計（任務中、不因 SS 重置）、AS 分段與 SS 加重傷害", async () => {
+  const { parseHands, formatTurn } = await import("../notation.js");
+  const a = parseHands("1.1PSS→答水題(文)\n2.1P(理)\n3.答(動漫和遊戲) 3秒內\n4.答題")[0].turns;
+  assert.equal(a[0].answer.cat, "文"); assert.equal(a[0].answer.color, "水"); assert.equal(a[1].answer.cat, "理"); assert.ok(a[1].answer.implicit, "只標類別＝照常答題"); assert.equal(a[2].answer.cat, "動"); assert.equal(a[2].answer.time, 3); assert.equal(a[3].answer.cat, undefined);
+  assert.equal(formatTurn(a[0]), "1PSS→答水題(文)"); assert.equal(formatTurn(a[2]), "答題(動) 3秒內");
+  // AS：依照回答文科、理科類別的次數提升傷害（分段）→ byCats；只有標了類別的題才算
+  const r = parseAS("依照回答文科、理科類別的次數提升給予敵方單體的傷害（效果值：100，2次以上：300，3回以上：500）");
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx, [{ type: "asDamage", target: "single", eff: { byCats: { cats: ["文", "理"], tiers: [[0, 100], [2, 300], [3, 500]] } }, hits: 1 }]);
+  assert.deepEqual(parseAS("依照回答文科、理科類別的次數，回復光屬性全體隊友（效果值：10，3次以上：21）").fx[0].pct, { byCats: { cats: ["文", "理"], tiers: [[0, 10], [3, 21]] } });
+  const st = team([{ as1: { fx: r.fx } }]);
+  const one = (k) => { const t = team([{ as1: { fx: r.fx } }]); t.counters = { ...t.counters, "cat:文": k }; runTurn(t, { ss: [], answer: { color: "火", cat: "文" } }); return dealt(t); };
+  assert.ok(Math.abs(one(1) / one(0) - 400 / 200) < 1e-9 && Math.abs(one(2) / one(0) - 600 / 200) < 1e-9, "這題算進去：1 次→100、2 次→300、3 次→500（AS 倍率＝100％＋效果值）");
+  runTurn(st, { ss: [], answer: { color: "火", cat: "文" } }); runTurn(st, { ss: [], answer: { color: "火", cat: "理" } }); runTurn(st, { ss: [], answer: { color: "火", cat: "文" } });
+  assert.equal(st.counters["cat:文"], 2); assert.equal(st.counters["cat:理"], 1);
+  // 不標類別的題不算；錯題不算
+  runTurn(st, { ss: [], answer: { color: "火" } }); runTurn(st, { ss: [], answer: { wrong: true, cat: "文" } }); assert.equal(st.counters["cat:文"], 2);
+  // SS：依照回答X類別的次數再加重傷害（上限值：N次為M）＝任務累計
+  const s = parseSS("無視技能反彈，給予敵方全體火屬性傷害（效果值：100），並依照回答動漫和遊戲、生活常識類別的次數，再加重傷害（上限值：10次為1000）", { type: "類型次數大魔術" });
+  assert.equal(s.status, "full", s.rest); assert.deepEqual(s.fx[0].byCounter, [{ parts: [{ counter: "cat:動", per: 1 }, { counter: "cat:生", per: 1 }], cap: 10, max: 1000, noReset: true }]);
+  const cast = (k) => { const t = team([{ ss1: { name: "類", cd: 1, fx: s.fx } }]); t.counters = { ...t.counters, "cat:動": k, "cat:生": k }; runTurn(t, { ss: [{ pos: 1 }], answer: null }); return dealt(t); };
+  assert.ok(Math.abs(cast(5) / cast(0) - 11) < 1e-9, "動＋生 共 10 次＝滿：100→1100");
+  // K1：「若為演藝、特殊問題類型時再加重傷害」演藝＝手順標 (演)
+  const m = parseAS("減輕10%全屬性傷害。提升給予敵方單體的傷害（效果值：100），若為演藝、特殊問題類型時再加重傷害（效果值：900）");
+  const t2 = (cat) => { const t = team([{ as1: { fx: m.fx } }]); runTurn(t, { ss: [], answer: { color: "火", ...(cat ? { cat } : {}) } }); return dealt(t); };
+  assert.ok(t2("演") > t2(null) * 5, "標 (演) 才有加成"); assert.equal(t2("文"), t2(null));
+  // EX-AS：類型為演藝…時全體能力數值提升
+  const { parseExEffect } = await import("../potfx.js");
+  const ex = parseExEffect("【持續回合數：2回合】AS範圍轉為全體化，並加重傷害（效果值：500）。類型為演藝、動漫和遊戲、生活常識時，提升全體隊友的能力數值（攻擊力：2000、HP：2000）（上限值：12000）");
+  assert.deepEqual(ex.rest, []); assert.deepEqual(ex.mods.catStat, { cats: ["演", "動", "生"], atk: 2000, hp: 2000, cap: 12000 });
+  const e = team([{}, {}]); e.party[0].inL = true; e.party[0].ex = { mods: { catStat: ex.mods.catStat } };
+  runTurn(e, { ss: [], answer: { color: "火", cat: "文" } }); assert.equal(e.party[1].statUp.atk, 0, "文科不算");
+  runTurn(e, { ss: [], answer: { color: "火", cat: "演" } }); assert.equal(e.party[1].statUp.atk, 2000);
+  for (let i = 0; i < 9; i++) runTurn(e, { ss: [], answer: { color: "火", cat: "動" } }); assert.equal(e.party[1].statUp.atk, 12000, "上限 12000");
 });

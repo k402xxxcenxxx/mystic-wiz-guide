@@ -53,6 +53,7 @@ const pick = (v, ctx) => {
   if (v.byDmgTaken) return tier(v.byDmgTaken, ctx.dmgTaken ?? 0);
   if (v.byColorsTotal) return tier(v.byColorsTotal, ctx.colorsTotal ?? 0);
   if (v.byIcons) return tier(v.byIcons, ctx.icons ?? 0);
+  if (v.byCats) return tier(v.byCats.tiers, v.byCats.cats.reduce((a, k) => a + (ctx.counters?.["cat:" + k] || 0), 0)); // 回答類別次數（任務累計）
   if (v.byEnemyHp) return tier(v.byEnemyHp, ctx.enemyHp ?? 0); // 敵方合計 HP（未滿門檻＝前一段）
   throw new Error("看不懂的數值 " + JSON.stringify(v));
 };
@@ -449,6 +450,9 @@ export function condOK(st, u, cond, colors = 1) {
   if (cond.hpAbove != null && hpPct < cond.hpAbove) return false;
   if (cond.hpOver != null && u.hp <= cond.hpOver) return false; // 「HP>40000」＝現在 HP 的絕對值
   if (cond.cursed && !(u.curse > 0)) return false;
+  if (cond.catsAtLeast && cond.catsAtLeast.cats.reduce((a, k) => a + (st.counters?.["cat:" + k] || 0), 0) < cond.catsAtLeast.n) return false; // 回答類別次數（手順 (文) 標記的答題，任務累計）
+  if (cond.catIn && !(cond.catIn.includes(st.curCat) || (cond.catIn.includes("特") && st.team.panelSpecial))) return false; // 這一題的類別（特＝特殊問題類型：手順標 (特) 或盤面有特殊效果）
+  if (cond.or && !cond.or.some((x) => condOK(st, u, x, colors))) return false;
   if (cond.subSeal && !u.subSeal) return false; if (cond.noSubSeal && u.subSeal) return false; // 複屬性封印中（施放者）
   if (cond.noStatBoosted && ((u.swap && !u.swap.enemy) || u.statUp.atk > 0 || u.statUp.hp > 0)) return false;
   if (cond.lawStat && !(st.team.lawRev?.stat > 0)) return false; // 法則反轉【能力數值】中
@@ -1094,7 +1098,7 @@ function onLEnter(st, u, when, batch = false) {
 }
 
 // ---------- SS ----------
-function ctxOf(st, u) { return { sec: st.rules.assumeFastAnswer === false ? 99 : (st.answerTime ?? st.rules.answerTime), attrCount: attrCount(st), crystals: u.crystals.filter((c) => c.active).length, chain: st.chain, ssUsed: st.ssUsedTotal || 0, hitsTaken: st.hitsTaken || 0, asHits: st.counters?.asHits || 0, swaps: st.counters?.swaps || 0, healed: st.counters?.healed || 0, dmgTaken: st.counters?.damageTaken || 0, colorsTotal: st.counters?.colorsTotal || 0, icons: st.counters?.statusIcons || 0, enemyHp: enemyTotal(st) }; }
+function ctxOf(st, u) { return { sec: st.rules.assumeFastAnswer === false ? 99 : (st.answerTime ?? st.rules.answerTime), attrCount: attrCount(st), crystals: u.crystals.filter((c) => c.active).length, chain: st.chain, ssUsed: st.ssUsedTotal || 0, hitsTaken: st.hitsTaken || 0, asHits: st.counters?.asHits || 0, swaps: st.counters?.swaps || 0, healed: st.counters?.healed || 0, dmgTaken: st.counters?.damageTaken || 0, colorsTotal: st.counters?.colorsTotal || 0, icons: st.counters?.statusIcons || 0, enemyHp: enemyTotal(st), counters: st.counters }; }
 
 function useSS(st, u, want) {
   const ready = (ss) => ss && u.charge >= ssCd(u, ss);
@@ -1565,6 +1569,14 @@ function defaultColor(st) {
 
 // ---------- 答題 ----------
 // ans: { color: "雷"|"水"|...|"ALL", colors?: 幾色, sp?: 7|3, selfDmgPct?, target?: 位置, wrong? }
+// EX-AS「類型為演藝、動漫和遊戲、生活常識時，提升全體隊友的能力數值（攻擊力：A、HP：H）（上限值：C）」：L 期間答到那類題就加一次基礎能力數值（上限 C）
+function catStat(st, cat) {
+  for (const o of st.party) {
+    const c = !o.dead && o.inL && o.ex?.mods?.catStat; if (!c || !(c.cats.includes(cat) || (c.cats.includes("特") && st.team.panelSpecial))) continue;
+    for (const x of st.party.filter((y) => !y.dead)) { const before = maxHp(st, x); x.statUp = { hp: Math.min(c.cap, x.statUp.hp + c.hp), atk: Math.min(c.cap, x.statUp.atk + c.atk) }; x.hp = Math.max(1, x.hp + maxHp(st, x) - before); }
+    log(st, `　　${o.name} EX-AS：${cat} 類題 → 全體能力數值 +${c.atk}／+${c.hp}（上限 ${c.cap}）`);
+  }
+}
 function answer(st, ans) {
   const alive = () => st.party.filter((u) => !u.dead);
   // 答題顏色：手順指定 > 轉換格（整盤，或部分轉換且手順寫答轉換格） > 預設自然單色
@@ -1618,6 +1630,8 @@ function answer(st, ans) {
   } else if (ans.sp) st.warnings.push(`第${st.battle}戰 T${st.turn}：手順寫了 SP+${ans.sp}，但盤面沒有特殊效果`);
   if (pn && onConv && pn.turns <= 0 && --pn.cells <= 0) { st.panel = null; st.team.panelSpecial = null; } else if (pn && onConv && pn.turns <= 0) pn.partial = pn.cells;
   if (!kd) { st.answers++; addChain(st, 1); exCount(st, colors); }
+  st.curCat = ans.cat || null;
+  if (ans.cat && !ans.wrong) { count(st, "cat:" + ans.cat, 1); catStat(st, ans.cat); }
   st.team.asEffDown = 0;
   const sps = st.team.asSpecial; // AS 特殊變化：依回答秒數（答得比該秒數慢才中）
   if (sps && sps.turns <= sps.max) for (const t of sps.tiers) if (!fastOK(st, t.sec)) {
@@ -1836,7 +1850,7 @@ function snapshot(st) {
 const fastOK = (st, within = 4) => st.rules.assumeFastAnswer !== false && (st.answerTime ?? st.rules.answerTime) <= within;
 
 export function runTurn(st, t) {
-  st.turn++;
+  st.turn++; st.curCat = null;
   log(st, `T${st.turn}`);
   st.ssTarget = (t.answer?.target && st.enemies.find((e) => e.pos === t.answer.target && !e.dead)) || null; // 手順「集火X」：單體 SS 也打它
   for (const s of t.ss || []) {

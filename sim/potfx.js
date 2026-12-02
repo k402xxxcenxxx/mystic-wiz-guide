@@ -422,6 +422,11 @@ export function parseExEffect(text) {
     else (out.mods.when ||= []).push({ cond: /封印/.test(a[2]) ? { sealed: true } : { statBoosted: true }, eff: d });
   });
   take(/，?種族為([^，。]+?)的精靈越多，則又再提升（效果值：(\d+)）（上限：(\d+)階段）/, (a) => { if (out.mods.chainTemp) out.mods.chainPerCount = { races: a[1].split("、"), eff: Number(a[2]), max: Number(a[3]) }; else return; });
+  // 「類型為演藝、動漫和遊戲、生活常識時，提升全體隊友的能力數值（攻擊力：A、HP：H）（上限值：C）」：L 期間答到那類題（手順標 (演)(動)(生)…）就加一次（引擎 catStat）
+  take(/，?類型為((?:演藝|動漫和遊戲|生活常識|文科|理科|計算|特殊問題類型)(?:、(?:演藝|動漫和遊戲|生活常識|文科|理科|計算|特殊問題類型))*)時，提升全體隊友的能力數值（(?:攻擊力：(\d+)、HP：(\d+)|攻擊力＆HP：(\d+)、上限值：(\d+))）(?:（上限值：(\d+)）)?/, (a) => {
+    const CATS = { 動漫和遊戲: "動", 生活常識: "生", 文科: "文", 理科: "理", 計算: "算", 演藝: "演", 特殊問題類型: "特" };
+    out.mods.catStat = { cats: a[1].split("、").map((x) => CATS[x]), atk: Number(a[2] ?? a[4]), hp: Number(a[3] ?? a[4]), cap: Number(a[6] ?? a[5]) };
+  });
   take(/，?類型為[^，。]*?(?:演藝|動漫和遊戲|生活常識)[^，。]*?時，[^。]*/, () => { out.note = [...(out.note || []), "題目類型條件（演藝等）不成立"]; }); // shortcut: 模擬器沒有題目類型，「類型為演藝…時」的加成當成不成立（偏低），要精準再加題目類型
   // 剩餘HP在N%以下時再貫穿防護牆等（mods.when，cond hpBelow＝發動者 HP）
   take(new RegExp(`，?(?:剩餘)?HP在(\\d+)%以下時，?再?貫穿((?:${PNAME})(?:[、・及，](?:${PNAME}))*)`), (a) => { (out.mods.when ||= []).push({ cond: { hpBelow: Number(a[1]) }, pierce: pierceOf(a[2]) }); });

@@ -412,6 +412,11 @@ export function parseSS(info, { type = "" } = {}) {
   });
   take(c, R("給予敵方(全體|單體)[^，。；\\[]*?(AT)屬性傷害\\s*\\[各?(\\d+)%\\??\\]"), (m) => { fx.push({ type: "damage", target: T(m[1]), attrs: attrList(m[2]), pct: n(m[3]), ignoreReflect }); });
   take(c, /給予敵方(全體|單體)[^，。；[]*?傷害\s*\[(\d+)%\??\]/, (m) => { fx.push({ type: "damage", target: T(m[1]), attrs: ["self"], pct: n(m[2]), ignoreReflect }); });
+  // 依照回答X類別的次數，再加重傷害（上限值：N次為M）：類別次數是任務累計，不因 SS 重置（玩家確認）；「一定次數以上再賦予…」那段另有規則
+  take(c, /，?並?依照回答([^，（）]+?)類別的次數，再加重傷害（上限值：(\d+)次為(\d+)）/, (m) => {
+    const d = last(fx, "damage"), cats = catList(m[1]); if (!d || !cats) return false;
+    (d.byCounter ||= []).push({ parts: cats.map((k) => ({ counter: "cat:" + k, per: 1 })), cap: n(m[2]), max: n(m[3]), noReset: true });
+  });
   take(c, R("發動(AT)屬性的(\\d+)連擊（效果值：(\\d+)）(，再依照連擊數增加連鎖數)?"), (m) => {
     fx.push({ type: "damage", target: "single", attrs: attrList(m[1]), pct: n(m[3]), hits: n(m[2]), ignoreReflect });
     if (m[4]) fx.push({ type: "chainAdd", value: n(m[2]) * attrList(m[1]).length });
@@ -1168,7 +1173,25 @@ export function parseSS(info, { type = "" } = {}) {
 }
 
 // ---------- AS ----------
+// 回答類別（動漫和遊戲／生活常識／文科／理科／計算／演藝／特殊問題類型）→ 手順 (動／生／文／理／算／演／特)；引擎 st.counters["cat:文"] 任務累計，不因 SS 重置（玩家確認）
+const CAT = { 動漫和遊戲: "動", 生活常識: "生", 文科: "文", 理科: "理", 計算: "算", 演藝: "演", 特殊問題類型: "特" };
+const catList = (s) => { const l = s.split(/[、，,・‧]/).map((x) => CAT[x.trim()]); return l.length && l.every(Boolean) ? l : null; };
+const catConv = (x, cats) => (Array.isArray(x) ? x.map((y) => catConv(y, cats)) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, v]) => (k === "byChain" ? ["byCats", { cats, tiers: v }] : k === "chainAtLeast" ? ["catsAtLeast", { cats, n: v }] : [k, catConv(v, cats)]))) : x);
+// AS 的「依照回答X、Y類別的次數…（效果值：A，N次以上：B…）」句：改寫成「依照連鎖數…（Nch以上）」交給原本的連鎖分段規則解析，再把連鎖分段換成類別次數（byCats／catsAtLeast）。
+// 句子認不得（改寫後沒全部解析）就整句留在 rest；含「賦予額外效果」「答題類型」的句子不碰
 export function parseAS(info) {
+  const items = [], rest = clean(info).split("。").filter((s) => {
+    const m = s.match(/依照回答([^，。（）]+?)類別的次數/), cats = m && catList(m[1]);
+    if (!cats || /賦予額外效果|答題類型|答題題型/.test(s)) return true;
+    items.push({ cats, orig: s, body: s.replace(m[0], "依照連鎖數").replace(/(\d+)[次回題]以上/g, "$1ch以上") });
+    return false;
+  }).join("。");
+  if (!items.length) return parseAS0(info);
+  const base = parseAS0(rest), parts = items.map((it) => { const r = parseAS0(it.body); return r.status === "full" ? { ...r, fx: r.fx.map((f) => catConv(f, it.cats)) } : { fx: [], rest: it.orig, note: [] }; });
+  const fx = [...base.fx, ...parts.flatMap((p) => p.fx)], rs = [base.rest, ...parts.map((p) => p.rest)].filter(Boolean).join(" ｜ ");
+  return { fx, status: rs ? (fx.length ? "partial" : "none") : "full", rest: rs, note: [...(base.note || []), ...parts.flatMap((p) => p.note || [])] };
+}
+function parseAS0(info) {
   const text = clean(info);
   if (!text) return { fx: [], status: "none", rest: "" };
   const c = makeCtx(text);
@@ -1841,7 +1864,7 @@ export function parseAS(info) {
   // 「若為特殊問題類型時減輕全體隊友的全屬性傷害（效果值：N）」：減傷句先被一般規則吃掉，只剩前綴，回頭把條件掛上去
   take(c, /若為特殊問題類型時(?=\s*$)/, () => { const r = last(fx, "asPartyReduce"); if (!r || r.cond) return false; r.cond = { specialQuestion: true }; });
   // 「若為演藝、特殊問題類型時再加重傷害（效果值：N）」：只做特殊問題類型那半（盤面有特殊效果＝cond.specialQuestion）；演藝是題目類型，模擬器沒有題目類型
-  take(c, /，?若為演藝、特殊問題類型時再加重傷害（效果值：(\d+)）/, (m) => { const d = last(fx, "asDamage"); if (!d) return false; (d.extra ||= []).push({ cond: { specialQuestion: true }, eff: n(m[1]) }); c.note.push("演藝類型時另計（模擬器沒有題目類型，只算特殊問題類型）"); });
+  take(c, /，?若為演藝、特殊問題類型時再加重傷害（效果值：(\d+)）/, (m) => { const d = last(fx, "asDamage"); if (!d) return false; (d.extra ||= []).push({ cond: { or: [{ catIn: ["演"] }, { specialQuestion: true }] }, eff: n(m[1]) }); }); // 演藝＝手順答題標 (演)；特殊問題類型＝盤面有特殊效果
   // 回答時間分段（引擎 pick 的 byTime：回答秒數 ≤ N 取該段；tiers 由小到大，都不符合取 base＝「N秒以上」）
   const TT = (s, re) => [...s.matchAll(re)].map((x) => [n(x[1]), n(x[2])]).sort((a, b) => a[0] - b[0]);
   take(c, /依照回答時間對敵方單體發動連續攻擊(\d+)次（效果值：(\d+)，((?:\d+秒內：\d+次、\d+[；，]?)+)）/, (m) => {
