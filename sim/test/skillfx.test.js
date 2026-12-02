@@ -2751,13 +2751,14 @@ test("k3 解析＋引擎：突破極限‧光的掩護——隊友技能的 HP �
   const r = parseSS(T);
   assert.equal(r.status, "full");
   assert.deepEqual(r.fx.map((f) => f.type), ["limitBreak", "cover", "chargeSide"]);
-  assert.deepEqual(r.fx[1], { type: "cover", value: 500, turns: 3, cond: { statUpAtLeast: { atk: 25000, hp: 0 } } });
-  const st = team([{ ss1: { name: "掩", cd: 1, fx: [r.fx[1]] }, base: { hp: 10000, atk: 10000 } }, { ss1: { name: "費", cd: 1, fx: [{ type: "teamDamagePct", pct: 20 }] } }]);
-  st.party[0].statUp.atk = 25000; st.party[0].charge = 9; st.party[1].charge = 9;
+  assert.deepEqual(r.fx[1], { type: "cover", value: 500, turns: 3, attr: "光", cond: { statUpAtLeast: { atk: 25000, hp: 0 } } });
+  // 玩家確認：掩護掛在隊員自己身上，只把「我方來源」的自己受到的 HP 損失壓到每次最多 500，不替別人承受
+  const st = team([{ attr: ["光"], ss1: { name: "掩", cd: 1, fx: [r.fx[1]] } }, { attr: ["光"], ss1: { name: "費", cd: 1, fx: [{ type: "teamDamagePct", pct: 20 }] } }]);
+  st.party[0].statUp.atk = 25000;
   runTurn(st, { ss: [{ pos: 1 }, { pos: 2 }], answer: null });
   const [a, b] = st.party;
-  assert.equal(b.hp, maxHp(st, b), "被掩護的隊友不扣血");
-  assert.ok(Math.abs((maxHp(st, a) - a.hp) - (maxHp(st, a) * 0.2 + 500)) < 1e-6, "掩護者自己那份 20% 照扣，再代扣隊友那份的固定 500");
+  assert.ok(Math.abs((maxHp(st, a) - a.hp) - 500) < 1e-6, "有掩護的自己只扣 500");
+  assert.ok(Math.abs((maxHp(st, b) - b.hp) - maxHp(st, b) * 0.2) < 1e-6, "能力數值不夠＝沒有掩護，照扣 20%");
 });
 test("k3 解析＋引擎：突破極限（AS 全體化）、分段追加（AS 數量／傳奇型態）、咒印狀態", () => {
   let r = parseSS("提升隊伍中「純屬性：水」全體隊友提升能力數值上限值的效果3回合（效果值：2倍）和HP能力數值在20000以上時賦予AS範圍轉為全體化，並給予左方相鄰的單一隊友技能充填的效果（效果值：3）");
@@ -2786,4 +2787,29 @@ test("k3 解析＋引擎：強化複屬性封印——有時效的基礎能力�
   assert.equal(u.statUp.atk, 0, "2 回合到期扣回");
   const r2 = parseSS("隊伍中「主屬性：水、複屬性：雷」的精靈越多，越提升水屬性全體隊友基礎能力數值8回合（攻擊力＆HP：1500）（上限：5階段），並賦予提升答題攻擊傷害的效果（效果值：200）（上限：5階段），再封印答題複屬性攻擊（提升基礎能力數值的效果不受敵方技能「詛咒」影響，亦不重複）");
   assert.equal(r2.status, "full"); assert.equal(r2.fx[0].scale, "perCount"); assert.equal(r2.fx[1].perCount[0].eff, 200);
+});
+test("k5 玩家確認：掩護掛在隊員身上，我方來源的扣血（每回合扣血狀態）最多扣掩護值", () => {
+  const st = team([{ attr: ["光"], ss1: { name: "扣血", cd: 1, fx: [{ type: "hpDrain", pct: 30 }] } }, { attr: ["光"] }]);
+  st.team.covers = [{ unit: st.party[1], value: 100, turns: 3 }];
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  const [a, b] = st.party;
+  assert.ok(Math.abs((maxHp(st, a) - a.hp) - maxHp(st, a) * 0.3) < 1e-6, "沒掩護的照扣 30%");
+  assert.ok(Math.abs((maxHp(st, b) - b.hp) - 100) < 1e-6, "有掩護的只扣 100");
+});
+test("k5 玩家確認：突破極限‧光只對「純屬性：光」生效（複屬性光卡不吃上限倍率）", () => {
+  const lb = parseSS("提升隊伍中「純屬性：光」全體隊友提升能力數值上限值的效果3回合（效果值：2倍）和HP能力數值在20000以上時賦予AS範圍轉為全體化");
+  const st = team([{ attr: ["光"], ss1: { name: "限", cd: 1, fx: [lb.fx[0], { type: "statUp", value: 9000, cap: 3000 }] } }, { attr: ["光", "水"] }]);
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(st.party[0].statUp.atk, 6000, "純光：上限 3000×2");
+  assert.equal(st.party[1].statUp.atk, 3000, "光／水複屬性：沒有倍率");
+});
+test("k5 解析＋引擎：突破極限（自己／自己加相鄰純屬性隊友）", () => {
+  let r = parseSS("在7回合之內，自己提升能力數值上限值的效果提升（效果值：2倍）和攻擊力能力數值在20000以上時賦予AS範圍轉為全體化，並給予自己技能充填的效果（效果值：3）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.map((f) => f.type).sort(), ["asAll", "chargeSelf", "limitBreak"]);
+  assert.deepEqual(r.fx.find((f) => f.type === "limitBreak"),{ type: "limitBreak", turns: 7, mult: 2, self: true });
+  const r2 = parseSS("提升自身以及隊伍中「純屬性：光」的相鄰隊友提升能力數值上限值的效果5回合（效果值：2倍）和提升傷害的效果（效果值：500），剩餘HP在50％以上時又再提升（效果值：1000）；攻擊力能力數值在20000且HP能力數值在15000以上時賦予AS範圍轉為全體化的效果，並給予左方相鄰的2名隊友技能充填的效果（效果值：5）");
+  assert.equal(r2.status, "full"); assert.deepEqual(r2.fx[0], { type: "limitBreak", turns: 5, mult: 2, adj: true, attr: "光" });
+  const st = team([{ attr: ["光"] }, { attr: ["光"], ss1: { name: "限", cd: 1, fx: [r2.fx[0], { type: "statUp", value: 9000, cap: 3000 }] } }, { attr: ["光"] }, { attr: ["光", "水"] }, { attr: ["光"] }]);
+  runTurn(st, { ss: [{ pos: 2 }], answer: null });
+  assert.deepEqual(st.party.map((u) => u.statUp.atk), [6000, 6000, 6000, 3000, 3000], "自己＋左右相鄰的純光卡 6000；不相鄰的 3000");
 });

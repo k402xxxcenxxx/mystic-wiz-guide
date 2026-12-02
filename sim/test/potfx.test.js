@@ -640,8 +640,15 @@ test("k4r2 結晶：強化領域初始值／上限、任務一次解除恐怖、
   r = p2P("明珠結晶【一沙一世界】：於一次任務中，僅限一次解除全體隊友的恐怖及回復反轉，再賦予全體隊友阻隔傷害效果5回合（效果值：1500）（處於傳奇模式狀態時可任意發動）");
   assert.equal(r.applied, true); assert.deepEqual(r.fx[0].fx, [{ type: "cleanseFear" }, { type: "allyBlock", value: 1500, turns: 5, mode: "flat" }]);
   assert.deepEqual(p2P("兔兔結晶【挫屎！】：於一次任務中，僅限一次解除全體隊友的恐怖及回復反轉，並回復全部HP（處於傳奇模式狀態時可任意發動）").fx[0].fx[1], { type: "heal", pct: 100 });
-  const b = p2team([{ fx: r.fx }]); startBattle(b, { name: "b", enemies: [{ pos: "中", attr: "雷", hp: 10, boss: true }] }, 2);
-  assert.equal(b.team.allyBlock, 1500);
+  assert.equal(r.fx[0].type, "manualCast"); // 玩家確認：手動施放（傳奇型態燈亮、手順「NP解除恐怖」才放），不再進頭目戰自動發動
+  const b = p2team([{ fx: r.fx }]); startBattle(b, { name: "b", enemies: [{ pos: "中", attr: "雷", hp: 1e9, boss: true }] }, 2);
+  assert.equal(b.team.allyBlock, 0, "進頭目戰不會自動發動");
+  runTurn(b, { ss: [{ pos: 1, cleanse: true }], answer: null });
+  assert.equal(b.team.allyBlock, 0, "不在傳奇型態＝沒亮，不能放"); assert.equal(b.warnings.length, 1);
+  b.party[0].inL = true; runTurn(b, { ss: [{ pos: 1, cleanse: true }], answer: null });
+  assert.equal(b.team.allyBlock, 1500, "傳奇型態手動發動"); assert.equal(b.party[0].manualUsed, true);
+  b.team.allyBlock = 0; runTurn(b, { ss: [{ pos: 1, cleanse: true }], answer: null });
+  assert.equal(b.team.allyBlock, 0, "僅限一次");
   r = p2P("遵守時間結晶：賦予特殊技能「強化精靈」的效果，並提升全體隊友的攻擊力4回合(效果值：50)");
   assert.deepEqual(r.fx, [{ type: "ssAddFx", skills: ["強化精靈"], fx: [{ type: "atkBuff", value: 50, turns: 4 }] }]);
 });

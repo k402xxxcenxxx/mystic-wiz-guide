@@ -64,3 +64,8 @@ test("手順：NP換人／換幫手／吃蛋糕", () => {
   assert.equal(formatTurn(t), "1P換人、1PSS2→答題");
   assert.deepEqual(parseTurn("2P吃蛋糕").ss, [{ pos: 2, swap: true }]);
 });
+test("k5 手順：NP解除恐怖（結晶手動施放）", () => {
+  const t = parseTurn("2P解除恐怖、1PSS");
+  assert.deepEqual(t.ss, [{ pos: 2, cleanse: true }, { pos: 1 }]);
+  assert.match(formatTurn(t), /2P解除恐怖/);
+});

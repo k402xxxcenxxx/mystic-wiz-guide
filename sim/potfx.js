@@ -208,12 +208,12 @@ function parseTrigger(desc) {
     const ad = adTiers(m[2]), what = IMMUNE.filter(([re]) => re.test(m[1])).map(([, k]) => k);
     return out([{ type: "immune", what, ad }], `AD 計量表使敵方${m[1]}失效（B ${ad.B}%／A ${ad.A}%／S ${ad.S}%；關卡設 AD 段位才套用，機率依 luckyProc）`);
   }
-  // 於一次任務中僅限一次：解除全體隊友的恐怖及回復反轉，並回復HP／賦予阻隔傷害。「可任意發動」是玩家手動時機，模擬器沒有手動技能 → shortcut: 進頭目戰時自動發動一次，要精準再做手順動作
+  // 於一次任務中僅限一次：解除全體隊友的恐怖及回復反轉，並回復HP／賦予阻隔傷害。「可任意發動」是玩家手動時機（玩家確認）：比照資產魔法，傳奇型態時燈亮，手順「NP解除恐怖」才發動（引擎 castManual）
   if ((m = desc.match(/^於一次任務中，僅限一次解除全體隊友的恐怖及回復反轉(?:，(?:並|再)?回復(全部HP|HP（效果值：(\d+)）))?(?:，(?:再|並)賦予全體隊友阻隔傷害效果(\d+)回合(?:500以下傷害失效\d+回合)?（效果值：(\d+)）)?（處於傳奇模式狀態時可任意發動）$/))) {
     const g = [{ type: "cleanseFear" }];
     if (m[1]) g.push({ type: "heal", pct: m[2] ? Number(m[2]) : 100 });
     if (m[3]) g.push({ type: "allyBlock", value: Number(m[4]), turns: Number(m[3]), mode: "flat" });
-    return out([{ type: "onBossEnter", fx: g }], "任務中一次：解除恐怖／回復反轉" + (m[1] ? "、回復" : "") + (m[3] ? `、阻隔傷害 ${m[4]}（${m[3]} 回合）` : "") + "（進頭目戰時自動發動）");
+    return out([{ type: "manualCast", name: "解除恐怖", fx: g }], "任務中一次：解除恐怖／回復反轉" + (m[1] ? "、回復" : "") + (m[3] ? `、阻隔傷害 ${m[4]}（${m[3]} 回合）` : "") + "（傳奇型態時燈亮，手順「NP解除恐怖」才發動）");
   }
   if (desc === "使強制前進失效") return out([{ type: "immune", what: ["forceAdvance"] }], "強制前進失效（我方任一人裝備即整隊免疫；shortcut: 強制前進是全隊效果，不分個人）");
   if (/^使在AD計量表B～S段位發動的AS攻擊倍率上升效果失效$/.test(desc)) return out([], "AD 計量表的 AS 倍率上升失效（模擬器沒有 AD 的 AS 倍率上升，無影響）"); // shortcut: 模擬器沒做 AD 計量表段位的 AS 倍率上升（adGauge 只記錄），要精準再做

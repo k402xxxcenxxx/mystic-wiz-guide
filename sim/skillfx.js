@@ -531,7 +531,7 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /使全體隊友縮短發動特殊技能回合數（效果值：(\d+)(?:，[^）]*)?）/, (m) => { fx.push({ type: "chargeTeam", value: n(m[1]) }); });
   take(c, /使全體隊友縮短發動特殊技能回合數(\d+)回合/, (m) => { fx.push({ type: "chargeTeam", value: n(m[1]) }); });
   take(c, /賦予(?:全體隊友)?(?:（包含自己）)?技能充填(?:的)?效果（效果值：(\d+)）/, (m) => { fx.push({ type: "chargeTeam", value: n(m[1]) }); });
-  take(c, /賦予自己技能充填的效果（效果值：(\d+)）/, (m) => { fx.push({ type: "chargeSelf", value: n(m[1]) }); });
+  take(c, /[賦給]予(?:自己|自身)技能充填的效果（效果值：(\d+)）/, (m) => { fx.push({ type: "chargeSelf", value: n(m[1]) }); });
   take(c, /賦予兩側隊友技能充填的效果（效果值：(\d+)）/, (m) => { fx.push({ type: "chargeNeighbors", value: n(m[1]) }); });
   take(c, R("提升(?:(AT)屬性)?(?:全體)?隊友的攻擊力(\\d+)回合（效果值：(\\d+)(?:，[^）]*)?）"), (m) => { fx.push({ type: "atkBuff", value: n(m[3]), turns: n(m[2]), ...(m[1] ? { filter: { attrs: attrList(m[1]) } } : {}) }); });
   take(c, /賦予(?:全體隊友提升|提升全體隊友)(?:攻擊力|傷害)的效果(\d+)回合（效果值：(\d+)(?:，[^）]*)?）/, (m) => { fx.push({ type: "atkBuff", value: n(m[2]), turns: n(m[1]) }); });
@@ -824,19 +824,21 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /，?與自己鄰近的相同主、複屬性隊友愈多效果值提升愈多（1名：(\d+)、2名：(\d+)）/, (m) => { const b = last(fx, "atkBuff"); if (!b) return false; b.byNeighbor = [n(m[1]), n(m[2])]; });
   take(c, /(?:在(\d+)回合之內，)?將全體隊友的AS攻擊次數提升為(\d+)次，並提升攻擊力（效果值：(\d+)）/, (m) => { fx.push({ type: "asExtra", who: null, times: n(m[2]) - 1, turns: n(m[1]) }, { type: "atkBuff", value: n(m[3]), turns: n(m[1]) }); });
   take(c, /(?:在(\d+)回合之內，)?賦予全體隊友提升AS攻擊次數和傷害的效果[(（]攻擊次數：(\d+)、傷害[：:](\d+)[)）]/, (m) => { fx.push({ type: "asExtra", who: null, times: n(m[2]) - 1, eff: n(m[3]), turns: n(m[1]) }); });
-  // 突破極限‧光：N 回合能力數值上限 ×M（引擎 limitBreak.mult；shortcut: 原文只限「純屬性：光」隊友，這裡全隊套用）；掩護＝隊友技能（特殊技能／答題攻擊）的 HP 代價由施放者代扣固定值（引擎 allyCost），條件是施放者自己提升的能力數值
+  // 突破極限‧光：N 回合能力數值上限 ×M（引擎 limitBreak.mult，只對「純屬性：X」的卡生效）；掩護＝掛在該純屬性隊員身上，我方來源的 HP 損失每次最多扣固定值（引擎 ownLoss），條件是各隊員自己提升的能力數值
   take(c, /(?:賦予)?提升隊伍中「純屬性：(.)」全體隊友提升能力數值上限值的效果(\d+)回合（效果值：([\d.]+)倍）/, (m) => { fx.push({ type: "limitBreak", turns: n(m[2]), mult: Number(m[3]), attr: m[1] }); });
+  // 突破極限（自己／自己加相鄰的純屬性隊友）：「在N回合之內，自己提升能力數值上限值的效果提升（效果值：2倍）」「提升自身以及隊伍中「純屬性：光」的相鄰隊友提升能力數值上限值的效果5回合（效果值：2倍）」；引擎 lbUnits
+  take(c, /(?:在(\d+)回合之內，)?(?:提升)?(自己|自身以及隊伍中「純屬性：(.)」的相鄰隊友)提升能力數值上限值的效果(?:提升)?(?:(\d+)回合)?（效果值：([\d.]+)倍）/, (m) => { fx.push({ type: "limitBreak", turns: n(m[1] || m[4]), mult: Number(m[5]), ...(m[3] ? { adj: true, attr: m[3] } : { self: true }) }); });
   // 賦予 AS 範圍轉為全體化（N 回合，同突破極限；對象＝該純屬性的單屬性隊友；條件同掩護）
-  take(c, /[，；和]?(?:攻擊力能力數值在(\d+)以上(?:且HP能力數值在(\d+)以上)?|HP能力數值在(\d+)以上)時賦予AS範圍轉為全體化(?:的效果)?/, (m) => {
+  take(c, /[，；和]?(?:攻擊力能力數值在(\d+)(?:以上)?(?:且HP能力數值在(\d+)以上)?|HP能力數值在(\d+)以上)時，?賦予AS範圍轉為全體化(?:的效果)?/, (m) => {
     const lb = last(fx, "limitBreak"); if (!lb) return false;
-    fx.push({ type: "asAll", turns: lb.turns, attr: lb.attr, cond: { statUpAtLeast: { ...(m[1] ? { atk: n(m[1]) } : {}), hp: n(m[2] || m[3] || 0) } } });
+    fx.push({ type: "asAll", turns: lb.turns, attr: lb.attr, ...(lb.self ? { self: true } : lb.adj ? { adj: true } : {}), cond: { statUpAtLeast: { ...(m[1] ? { atk: n(m[1]) } : {}), hp: n(m[2] || m[3] || 0) } } });
   });
   take(c, /[，；]?剩餘HP在(\d+)%以上時賦予提升傷害的效果（效果值：(\d+)）/, (m) => { const lb = last(fx, "limitBreak"); if (!lb) return false; fx.push({ type: "atkBuff", value: n(m[2]), turns: lb.turns, cond: { hpAbove: n(m[1]) } }); });
   take(c, /[，和]?(?:攻擊力能力數值在(\d+)以上(?:且HP能力數值在(\d+)以上)?|HP能力數值在(\d+)以上)時賦予掩護的?效果（效果值：(\d+)，對象：(答題攻擊發動中|特殊技能發動中)?從隊友(?:受到|承受)的傷害）（低於\d+傷害時無變化）/, (m) => {
     const lb = last(fx, "limitBreak"); if (!lb) return false;
-    fx.push({ type: "cover", value: n(m[4]), turns: lb.turns, ...(m[5] ? { mode: m[5][0] === "答" ? "as" : "ss" } : {}), cond: { statUpAtLeast: { ...(m[1] ? { atk: n(m[1]) } : {}), hp: n(m[2] || m[3] || 0) } } });
+    fx.push({ type: "cover", value: n(m[4]), turns: lb.turns, attr: lb.attr, ...(m[5] ? { mode: m[5][0] === "答" ? "as" : "ss" } : {}), cond: { statUpAtLeast: { ...(m[1] ? { atk: n(m[1]) } : {}), hp: n(m[2] || m[3] || 0) } } });
   });
-  take(c, /[，和]?提升傷害的效果（效果值：(\d+)）(?:，剩餘HP在(\d+)%以上時又再提升（效果值：(\d+)）)?/, (m) => { const lb = last(fx, "limitBreak"); if (!lb) return false; fx.push({ type: "atkBuff", value: n(m[1]), turns: lb.turns, ...(m[2] ? { extra: [{ cond: { hpAbove: n(m[2]) }, value: n(m[3]) }] } : {}) }); });
+  take(c, /[，和]?(?:賦予)?提升(?:傷害|攻擊力)的效果（效果值：(\d+)）(?:，剩餘HP在(\d+)%以上時又再提升（效果值：(\d+)）)?/, (m) => { const lb = last(fx, "limitBreak"); if (!lb) return false; fx.push({ type: "atkBuff", value: n(m[1]), turns: lb.turns, ...(m[2] ? { extra: [{ cond: { hpAbove: n(m[2]) }, value: n(m[3]) }] } : {}) }); });
   take(c, /，?(?:並)?給予(左|右)方相鄰的(?:單一|(\d+)名)隊友技能充填的效果（效果值：(\d+)）/, (m) => { fx.push({ type: "chargeSide", dir: m[1] === "左" ? -1 : 1, count: m[2] ? n(m[2]) : 1, value: n(m[3]) }); });
   // 強化複屬性封印（類型）：N 回合的基礎能力數值提升（到期扣回，引擎 statExp；「不受詛咒影響」沒做＝shortcut: 詛咒照扣）＋同回合數的答題攻擊傷害／攻擊 SS 效果值提升（沿用同回合數，推測）＋封印答題複屬性攻擊（任務中，引擎 subSeal：AS 只認主屬性顏色）
   take(c, /提升(全體隊友|自身)(攻擊力與HP|攻擊力)?的?基礎能力數值(\d+)回合（(?:效果值|攻擊力＆HP)：(\d+)(?:、(\d+))?）/, (m) => { fx.push({ type: "statUp", atk: n(m[4]), hp: m[2] === "攻擊力" ? 0 : n(m[5] ?? m[4]), timed: n(m[3]), ...(m[1] === "自身" ? { self: true } : {}) }); });
