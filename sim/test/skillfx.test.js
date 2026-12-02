@@ -2866,3 +2866,19 @@ test("k6 玩家確認：單一隊友的連鎖強擊只掛在選到的一位（�
   const { parseTurn, formatTurn } = await import("../notation.js");
   const t = parseTurn("1PSS→3→答水題"); assert.deepEqual(t.ss, [{ pos: 1, to: 3 }]); assert.equal(t.answer.color, "水"); assert.equal(formatTurn(t), "1PSS→3→答水題");
 });
+test("k6 爆裂連鎖：最後一擊／單次大傷害增加連鎖數（誰吃到依寫法），本技能發動時的附加段", () => {
+  const T = "在3回合之內，賦予自己與鄰近隊友「在任務中解答給予敵方最後一擊的次數（每達一次+10），或一次給予10萬以上傷害的次數（每達一次+5）」增加連鎖數的效果，本技能發動時，再依照隊伍中「主屬性：闇、複屬性：水」的精靈數提升增加連鎖數的數值（效果值：2、2）（上限：5階段）";
+  const r = parseSS(T, { type: "爆裂連鎖(自身＆鄰近)" });
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "chainOnHit", turns: 3, kill: 10, big: { min: 1e5, v: 5 }, riderPer: { who: { main: "闇", sub: "水" }, kill: 2, big: 2, max: 5 }, scope: "selfNeighbors" }]);
+  assert.equal(parseSS("在3回合之內，賦予隊伍中「主屬性：雷、複屬性：水」的單一隊友「在任務中解答給予敵方最後一擊的次數（每達一次+20），或一次給予15萬以上傷害的次數（每達一次+10）」增加連鎖數的效果，本技能發動時，處於HP50%以上會再提升增加連鎖數的數值（效果值：5、5）").fx[0].riderHp.kill, 5);
+  const run = (fx, hp) => { const as1 = { fx: parseAS("提升給予敵方單體的傷害（效果值：100）").fx }, st = team([{ attr: ["火"], as1, ss1: { name: "爆", cd: 1, fx } }, { attr: ["火"], as1 }, { attr: ["火"], as1 }], [{ pos: "中", attr: "雷", hp, cycle: [] }]); st.party[1].charge = st.party[2].charge = 0; runTurn(st, { ss: fx.length ? [{ pos: 1 }] : [], answer: { color: "火" } }); return [st.chain, st]; };
+  const base = run([], 1)[0], [kill, st] = run(r.fx, 1);
+  assert.equal(kill - base, 10, "AS 打倒敵人＝最後一擊 1 次 → +10（第 1 位自己吃到）"); assert.equal(st.team.chainHits[0].units.length, 2, "自己與鄰近 2 位");
+  assert.equal(run(r.fx, 1e12)[0] - base, 0, "沒打倒也沒打出 10 萬以上 → 0");
+  const c = parseSS("單一隊友於任務中解答給予傷害時，賦予增加連鎖數的效果2回合（效果值：4），此技能效果在1回合內達成增加連鎖數20以上時，持續回合數增加1，並賦予鄰近隊友技能充填效果（效果值：2）");
+  assert.equal(c.status, "full"); assert.deepEqual(c.fx[1], { type: "chargeNeighbors", value: 2 });
+  const b = parseSS("提升雷屬性單一隊友的攻擊力50回合（效果值：10），於任務中解答給予傷害時又再提升（效果值：15；上限值：3000）");
+  assert.equal(b.status, "full"); assert.deepEqual(b.fx, [{ type: "atkBuff", value: 10, turns: 50, filter: { attrs: ["雷"] }, to: "one", perHit: { value: 15, cap: 3000 } }]);
+  const sb = team([{ attr: ["火"], ss1: { name: "強", cd: 1, fx: b.fx } }, { attr: ["雷"] }, { attr: ["雷"] }]); runTurn(sb, { ss: [{ pos: 1, to: 3 }], answer: null });
+  assert.deepEqual(sb.team.buffs[0].units, [sb.party[2]], "只有指定的 3P 吃到");
+});

@@ -1317,7 +1317,14 @@ function ssEffect(st, u, f, ctx, meta) {
     case "chainAdd": addChain(st, f.value); break;
     case "chainProtect": st.team.chainProtTurns = Math.max(st.team.chainProtTurns || 0, f.turns); if (f.bonus) st.team.chainGuard = { owner: u, bonus: f.bonus, colors: f.colors, hpFull: f.hpFull, up: f.up }; log(st, `　　保護連鎖數 ${f.turns} 回合`); break; // 打倒敵人潛能：答錯不歸零
     case "teamHpCost": st.party.filter((x) => !x.dead).forEach((x) => { x.hp = Math.max(1, x.hp - ownLoss(st, x, maxHp(st, x) * f.pct / 100, "ss")); }); log(st, `　　隊友 MAXHP 消耗 ${f.pct}%`); break; // shortcut: 扣現有 HP，最低留 1
-    case "chainOnHit": { const one = f.one ? pickOne(st, u, (x) => whoMatch(x, f.who)) : null; if (f.one && !one) { st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的連鎖強擊找不到符合條件的隊友`); break; } (st.team.chainHits ||= []).push({ one, who: f.who, value: f.value, turns: f.turns, extendAt: f.extendAt, extendBy: f.extendBy, gained: 0 }); break; } // 連鎖強擊：答題攻擊打到敵人時加連鎖（見 answer）
+    case "chainOnHit": { // 連鎖強擊／爆裂連鎖：答題攻擊打到敵人（或最後一擊、單次大傷害）時加連鎖（見 answer）
+      const wm = (x) => whoMatch(x, f.who), pickIt = f.one || f.scope === "one", one = pickIt ? pickOne(st, u, wm) : null;
+      if (pickIt && !one) { st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的連鎖強擊找不到符合條件的隊友`); break; }
+      const units = f.scope === "self" ? [u] : f.scope === "left" ? [st.party[u.slot - 1]].filter((x) => x && !x.dead && wm(x)) : f.scope === "selfNeighbors" ? drainUnits(st, u, "selfNeighbors").filter(wm) : null;
+      // 「本技能發動時…再提升增加連鎖數的數值（效果值：a、b）」：HP 夠高（施放者）加一次；依精靈數則每隻加（上限階段）。shortcut: a＝最後一擊、b＝單次大傷害的加成（推測）
+      const rp = f.riderPer, rh = f.riderHp && u.hp >= maxHp(st, u) * f.riderHp.pct / 100 ? f.riderHp : null, nr = rp ? Math.min(rp.max, countWho(st, rp.who)) : rh ? 1 : 0, rv = rp || rh || { kill: 0, big: 0 };
+      (st.team.chainHits ||= []).push({ one, units, who: f.who, value: f.value || 0, kill: f.kill && f.kill + nr * rv.kill, big: f.big && { min: f.bigAbn && condOK(st, u, { abnormal: true }) ? f.bigAbn : f.big.min, v: f.big.v + nr * rv.big }, turns: f.turns, extendAt: f.extendAt, extendBy: f.extendBy, gained: 0 }); break;
+    }
     case "chainByTargets": { const k = alive.length; st.chain += f.list[Math.min(k, f.list.length) - 1] || 0; break; } // 一閃斬擊
     case "chainPerKill": break; // 由 damage 結算
     case "chargePerKill": break; // 由 useSS 結算
@@ -1408,7 +1415,7 @@ function ssEffect(st, u, f, ctx, meta) {
     case "chargeNeighbors": [st.party[u.slot - 1], st.party[u.slot + 1]].filter(Boolean).forEach((x) => addCharge(st, x, f.value)); break;
     case "atkBuff": {
       const v = (pick(f.value, ctxOf(st, u)) + extraSum(st, u, f.extra, "value") + (f.byNeighbor ? f.byNeighbor[sameNeighbors(st, u) - 1] ?? 0 : 0) + fewN(st, u, f)) * scaleOf(st, f);
-      (st.team.buffs ||= []).push({ units: f.to ? drainUnits(st, u, f.to) : null, value: v, turns: f.turns, filter: f.filter, who: f.who, owner: f.self ? u : null, subBonus: f.subBonus, crit: pick(f.crit, ctxOf(st, u)), critExtra: f.critExtra, critPerCount: f.critPerCount, perCount: f.perCount, drain: f.drain, perKill: f.perKill, perHit: f.perHit, byCounter: f.byCounter, base: ssBaseOf(u, meta) });
+      (st.team.buffs ||= []).push({ units: f.to === "one" && f.filter ? [pickOne(st, u, (x) => attrMatch(f.filter, x))].filter(Boolean) : f.to ? drainUnits(st, u, f.to) : null, value: v, turns: f.turns, filter: f.filter, who: f.who, owner: f.self ? u : null, subBonus: f.subBonus, crit: pick(f.crit, ctxOf(st, u)), critExtra: f.critExtra, critPerCount: f.critPerCount, perCount: f.perCount, drain: f.drain, perKill: f.perKill, perHit: f.perHit, byCounter: f.byCounter, base: ssBaseOf(u, meta) });
       if (f.field) { fieldReplace(st); st.team.buffs.at(-1).field = true; } // AS 強化領域：蓋掉其他領域（先放的 buff 本身要留下，所以先清再標記）
       log(st, `　　攻擊提升 +${fmt(v)}（${f.turns} 回合）`);
       break;
@@ -1568,7 +1575,7 @@ function answer(st, ans) {
   for (const u of actors) {
     const as = asOf(u);
     if (!as) continue;
-    const hitsBefore = st.counters?.asHits || 0;
+    const hitsBefore = st.counters?.asHits || 0, cnt0 = { ...st.counters };
     let ex = u.exas && u.inL ? u.ex.mods : null; // EX-AS 模式 L 期間：全體化／連續化／貫穿／加重傷害（進 L 當題就生效）
     if (ex?.when) { ex = { ...ex }; for (const w of ex.when) if (condOK(st, u, w.cond, colors)) { if (w.pierce) ex.pierce = Object.fromEntries(Object.keys({ ...ex.pierce, ...w.pierce }).map((k) => [k, !!(ex.pierce?.[k] || w.pierce[k])])); if (w.all) ex.all = true; if (w.eff) ex.eff = (ex.eff || 0) + w.eff; } } // EX-AS 條件式：達門檻才貫穿／全體化／加重
     const ctx = { ...ctxOf(st, u), colors, asType: as.type, ex };
@@ -1595,8 +1602,10 @@ function answer(st, ans) {
     const fxs = as.fx.flatMap((f) => (f.type === "asCopyLeft" ? (left && !left.dead ? (asOf(left)?.fx || []).filter((g) => g.type !== "asCopyLeft") : []) : [f]));
     for (let k = 0; k < times; k++) for (const f of fxs) if (f.type !== "asTeamBuff") asEffect(st, u, f, ctx, duelOf(u) || target, mult);
     // 連鎖強擊：符合對象的隊友這次答題攻擊有打到傷害 → 連鎖 +N（shortcut: 每位隊友每題算一次，不論連擊數）；1 回合內累計達標則持續回合 +extendBy（每回合一次）
-    if ((st.counters?.asHits || 0) > hitsBefore) for (const b of st.team.chainHits || []) if (b.one ? b.one === u : whoMatch(u, b.who)) {
-      st.chain += b.value; b.gained += b.value;
+    for (const b of st.team.chainHits || []) if (b.units ? b.units.includes(u) : b.one ? b.one === u : whoMatch(u, b.who)) {
+      const cd = (k) => (st.counters?.[k] || 0) - (cnt0[k] || 0), g = ((st.counters?.asHits || 0) > hitsBefore ? b.value : 0) + (b.kill || 0) * cd("asKills") + (b.big ? b.big.v * cd("big" + b.big.min) : 0); // 爆裂連鎖：最後一擊次數＋單次大傷害次數
+      if (!g) continue;
+      st.chain += g; b.gained += g;
       if (b.extendAt && !b.extended && b.gained >= b.extendAt) { b.turns += b.extendBy; b.extended = true; }
     }
   }
@@ -1709,7 +1718,7 @@ function asEffect(st, u, f, ctx, target, mult) {
         // 鐵壁：只有爆擊打得進去（期望值＝爆擊率×爆擊傷害）；黃金鐵壁連爆擊也擋
         const pierce = ctx.ex?.pierce; // EX-AS 貫穿：只無視寫到的那一類（防禦／阻隔傷害；屬性吸收沒模擬），鐵壁、結界照擋
         const wall = e.ironwall && e.ironwall !== "gold" && cp > 0 && !pierce?.iron, hraw = wall ? raw / (1 + cp / 100 * (st.rules.critMult - 1)) * st.rules.critMult * cp / 100 : raw;
-        for (let i = 0; i < hits; i++) { const d = hitEnemy(st, e, hraw, u.attrs[0], "as", { pierceBarrier: f.pierceBarrier || pierce?.barrier, pierceIronwall: wall || pierce?.iron, pierce, phase: "answer", by: u }); tot += d; if (d > 0) count(st, "asHits", 1); for (const t of [1e5, 1.5e5, 2e5, 2.5e5]) if (d >= t) count(st, "big" + t, 1); }
+        for (let i = 0; i < hits; i++) { const d = hitEnemy(st, e, hraw, u.attrs[0], "as", { pierceBarrier: f.pierceBarrier || pierce?.barrier, pierceIronwall: wall || pierce?.iron, pierce, phase: "answer", by: u }); tot += d; if (d > 0) count(st, "asHits", 1); for (const t of [1e5, 1.3e5, 1.5e5, 2e5, 2.5e5]) if (d >= t) count(st, "big" + t, 1); }
         counterBack(st, e, u);
       }
       count(st, "asDmg", tot);

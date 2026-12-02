@@ -493,6 +493,14 @@ export function parseSS(info, { type = "" } = {}) {
     if (w && !who) return false;
     fx.push({ type: "chainOnHit", ...(who ? { who } : {}), turns: n(m[3]), value: n(m[4]), ...(m[5] ? { extendAt: n(m[5]), extendBy: n(m[6]) } : {}), ...(/^單一/.test(m[1] || "") ? { one: true } : {}) });
   });
+  // 爆裂連鎖：答題攻擊給予敵方最後一擊（每次 +K）、一次給予 X 萬以上傷害（每次 +M）→ 增加連鎖數。沿用 chainOnHit（value 0），引擎看 asKills／big 計數的差；X 只有 10／15／20／25 萬有計數
+  // shortcut: 「處於詛咒或異常狀態則為 Y 萬以上」用 bigAbn；「本技能發動時…會再提升增加連鎖數的數值」等附加段沒做（留 rest，partial）；每題算一次增量，不看是哪一擊
+  take(c, R("在(\\d+)回合之內，(?:僅)?賦予(?:隊伍中(「[^」]+」)的(全體|單一)隊友|隊伍中的(單一)隊友|自己與鄰近(「[^」]+」)?隊友|(自己)|(「[^」]+」)的左方相鄰隊友)(?:依照)?「?(?:依照)?(?:在)?(?:任務中)?(?:解答|答題攻擊)?給予敵方最後一擊的次數（每達一次\\+(\\d+)），(?:或|以及)一次給予(\\d+)萬以上傷害的次數(?:（本技能發動時處於詛咒或異常狀態則為(\\d+)萬以上傷害）)?（每達一次\\+(\\d+)）」?增加連鎖數」?(?:的)?效果(?:，此技能效果在1回合內達成增加連鎖數(\\d+)以上時，持續回合數增加(\\d+))?(?:，本技能發動時，(?:處於HP(\\d+)%以上會再|再依照(?:隊伍中)?(傳奇型態|「[^」]+」)的精靈數)提升增加連鎖數的數值（效果值：(\\d+)、(\\d+)）(?:（上限：(\\d+)階段）)?)?"), (m) => {
+    const wr = m[2] || m[5] || m[7], who = wr ? parseWho(wr) : undefined, ok = (x) => [10, 13, 15, 20, 25].includes(n(x));
+    const per = m[15] && (m[15] === "傳奇型態" ? { legend: true } : parseWho(m[15]));
+    if ((wr && (!who || /‧/.test(wr))) || !ok(m[9]) || (m[10] && !ok(m[10])) || (m[15] && (!per || /‧/.test(m[15])))) return false;
+    fx.push({ type: "chainOnHit", ...(who ? { who } : {}), turns: n(m[1]), kill: n(m[8]), big: { min: n(m[9]) * 1e4, v: n(m[11]) }, ...(m[10] ? { bigAbn: n(m[10]) * 1e4 } : {}), ...(m[12] ? { extendAt: n(m[12]), extendBy: n(m[13]) } : {}), ...(m[14] ? { riderHp: { pct: n(m[14]), kill: n(m[16]), big: n(m[17]) } } : per ? { riderPer: { who: per, kill: n(m[16]), big: n(m[17]), max: n(m[18] || 5) } } : {}), scope: m[3] === "全體" ? "team" : m[3] || m[4] ? "one" : m[6] ? "self" : m[7] ? "left" : "selfNeighbors" });
+  });
   // 提升能力數值（全體）：減少某項、提升另一項（上限值）；基本值之後才出現的條件加成（詛咒、HP 低）要先看到句尾的上限值
   take(c, /減少全體隊友(\d+)(HP|攻擊力)，並?提升(?:全體隊友)?(\d+)(HP|攻擊力)（上限值：(\d+)）/, (m) => { fx.push({ type: "statUp", atk: m[2] === "攻擊力" ? -n(m[1]) : n(m[3]), hp: m[2] === "HP" ? -n(m[1]) : n(m[3]), cap: n(m[5]) }); });
   take(c, R("(?:賦予|給予)(?:(AT)屬性)?全體隊友攻擊力(?:能力數值)?(?:提升|下降)(?:與|和)?HP(?:能力數值)?(?:提升|下降)的效果（攻擊力：(-?\\d+)，HP：(-?\\d+)，上限值：(\\d+)）(?:（詛咒狀態時：(-?\\d+)，(-?\\d+)，(\\d+)）)?"), (m) => {
@@ -561,8 +569,10 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /使全體隊友縮短發動特殊技能回合數(\d+)回合/, (m) => { fx.push({ type: "chargeTeam", value: n(m[1]) }); });
   take(c, /賦予(?:全體隊友)?(?:（包含自己）)?技能充填(?:的)?效果（效果值：(\d+)）/, (m) => { fx.push({ type: "chargeTeam", value: n(m[1]) }); });
   take(c, /[賦給]予(?:自己|自身)技能充填的效果（效果值：(\d+)）/, (m) => { fx.push({ type: "chargeSelf", value: n(m[1]) }); });
-  take(c, /賦予兩側隊友技能充填的效果（效果值：(\d+)）/, (m) => { fx.push({ type: "chargeNeighbors", value: n(m[1]) }); });
-  take(c, R("提升(?:(AT)屬性)?(?:全體)?隊友的攻擊力(\\d+)回合（效果值：(\\d+)(?:，[^）]*)?）"), (m) => { fx.push({ type: "atkBuff", value: n(m[3]), turns: n(m[2]), ...(m[1] ? { filter: { attrs: attrList(m[1]) } } : {}) }); });
+  take(c, /，?並?賦予鄰近隊友技能充填效果（效果值：(\d+)）/, (m) => { fx.push({ type: "chargeNeighbors", value: n(m[1]) }); });
+  take(c, /賦予兩側隊友技能充填的效果（效果值：(\d+)）/,(m) => { fx.push({ type: "chargeNeighbors", value: n(m[1]) }); });
+  take(c, R("提升(AT)屬性單一隊友的攻擊力(\\d+)回合（效果值：(\\d+)）"), (m) => { fx.push({ type: "atkBuff", value: n(m[3]), turns: n(m[2]), filter: { attrs: attrList(m[1]) }, to: "one" }); }); // 單一隊友：選一位符合屬性的（pickOne）
+  take(c, R("提升(?:(AT)屬性)?(?:全體)?隊友的攻擊力(\\d+)回合（效果值：(\\d+)(?:，[^）]*)?）"),(m) => { fx.push({ type: "atkBuff", value: n(m[3]), turns: n(m[2]), ...(m[1] ? { filter: { attrs: attrList(m[1]) } } : {}) }); });
   take(c, /賦予(?:全體隊友提升|提升全體隊友)(?:攻擊力|傷害)的效果(\d+)回合（效果值：(\d+)(?:，[^）]*)?）/, (m) => { fx.push({ type: "atkBuff", value: n(m[2]), turns: n(m[1]) }); });
   take(c, /提升隊友的攻擊力(\d+)回合（效果值：(\d+)）/, (m) => { fx.push({ type: "atkBuff", value: n(m[2]), turns: n(m[1]) }); });
   take(c, /提升(?:自己的)?攻擊力(\d+)回合（效果值：(\d+)）/, (m) => { fx.push({ type: "atkBuff", self: true, value: n(m[2]), turns: n(m[1]) }); });
