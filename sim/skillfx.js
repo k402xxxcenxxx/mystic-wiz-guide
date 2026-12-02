@@ -303,11 +303,12 @@ export function parseSS(info, { type = "" } = {}) {
   // 隨機賦予「減輕傷害／技能充填／連鎖／提升攻擊力／回復」其中之一（效果值各自一個，可寫成 25～35 區間；「中獎／沒中獎／命中」另有一組效果值）。
   // 抽到哪個由手順指定（1PSS(連鎖)、1PSS(中獎連鎖)、1PSS(連鎖5)；引擎 randPick）；沒指定＝第一個效果、範圍取下限並警告（玩家確認）。fx.rand＝[{name,key,v,jack?,miss?}]
   // shortcut: 「N回合」的保留問題類型也只抽一次、整段期間套同一個效果；「無屬性變化狀態時中獎機率提升」是機率，沒有數值，只記備註
-  take(c, new RegExp("(?:發送糖果（|抽籤（)?(?<!同時)隨機賦予(?:問題類型)?(" + ROPT + "(?:[、及]+" + ROPT + ")*)(?:其中之一)?的?效果(?:(\\d+)回合)?(?:（效果值：(" + RVS + ")）|）?\\[([+\\d.%,]+)\\])(?:，?並?有(極低|\\d+%)?機率(中獎|沒中獎|命中)（效果值：(" + RVS + ")）)?(?:，無屬性變化狀態時中獎機率提升\\d+[%％])?"), (m) => {
-    const names = m[1].split(/[、及]+/).map(RNAME), vs = rvals(m[3] || m[4].split(",").map((x) => x.replace(/[+%]/g, "")).join("、")), js = m[7] ? rvals(m[7]) : null;
+  take(c, new RegExp("(?:發送糖果（|抽籤（)?(?<!同時)隨機賦予(?:問題類型)?(" + ROPT + "(?:[、及]+" + ROPT + ")*)(?:其中之一)?的?效果(?:(\\d+)回合)?(?:（效果值：(" + RVS + ")）|）?\\[([+\\d.%,/]+)\\])(?:，?並?有(極低|\\d+%)?機率(中獎|沒中獎|命中)（效果值：(" + RVS + ")）)?(?:，無屬性變化狀態時中獎機率提升\\d+[%％])?"), (m) => {
+    // 方括號寫法 [a/b/c, d, …]：每個效果一組，3 個值＝一般／中獎／大中獎（K8-12，玩家確認），2 個＝一般／中獎，1 個＝固定
+    const br = m[4] && m[4].split(",").map((x) => x.split("/").map((y) => Number(y.replace(/[+%]/g, "")))), names = m[1].split(/[、及]+/).map(RNAME), vs = br ? br.map((x) => x[0]) : rvals(m[3]), js = m[7] ? rvals(m[7]) : null;
     if (new Set(names.map((x) => x[0])).size !== names.length || vs.length !== names.length || (js && js.length !== names.length)) return false;
     const miss = m[6] === "沒中獎"; // 「沒中獎」：第一組是平常的效果值，第二組是沒中獎時的
-    const mk = (nm, i) => ({ name: nm[0], key: nm[1], v: vs[i], ...(js ? { [miss ? "miss" : "jack"]: js[i] } : {}) });
+    const mk = (nm, i) => ({ name: nm[0], key: nm[1], v: vs[i], ...(js ? { [miss ? "miss" : "jack"]: js[i] } : {}), ...(br?.[i].length > 1 ? { jack: br[i][1], ...(br[i][2] != null ? { big: br[i][2] } : {}) } : {}) });
     const o = { type: "panelSpecial", rand: names.map(mk) }; if (m[2]) o.turns = n(m[2]);
     if (/問題類型/.test(text)) fx.push(o); else return false;
     if (m[2]) { const ps = last(fx, "panelSet"); if (ps && ps.turns == null) ps.turns = n(m[2]); }

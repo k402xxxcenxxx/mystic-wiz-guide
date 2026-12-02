@@ -3217,3 +3217,18 @@ test("k8-11 智慧的引導：領域內標了指定類別且答對的題答題�
   const hp = team([{ ss1: { name: "貫", cd: 1, fx: P }, ...asOnly }]); runTurn(hp, { ss: [{ pos: 1 }], answer: { color: "火" } });
   assert.ok(!(hp.team.noDefs || []).length, "HP 沒到 30% 不賦予");
 });
+
+test("k8-12 抽籤 [一般/中獎/大中獎, …]（大海原連神都能夠吞噬）：解析、手順 (大中獎連鎖)、引擎取對應值", async () => {
+  const { parseHands, formatTurn } = await import("../notation.js");
+  const T = "將問題類型化為水、闇屬性並抽籤（隨機賦予回復HP、減輕傷害、技能充填、連鎖及提升攻擊力其中之一的效果） [1%/50%/100%, 1%/50%/100%, +50, +1/+25/+50, +1%/+500%/+2000%]";
+  const r = parseSS(T, { type: "特殊變換問題類型【隨機】" });
+  assert.equal(r.status, "full", r.rest);
+  assert.deepEqual(r.fx[0].rand.map((o) => [o.name, o.v, o.jack, o.big]), [["回復", 1, 50, 100], ["減傷", 1, 50, 100], ["充填", 50, undefined, undefined], ["連鎖", 1, 25, 50], ["攻擊", 1, 500, 2000]]);
+  const a = parseHands("1.1PSS(大中獎連鎖)\n2.抽(大中獎攻擊)\n3.抽(中獎回復)")[0].turns;
+  assert.deepEqual(a[0].ss[0].rnd, { name: "連鎖", big: true }); assert.deepEqual(a[1].rnd, { name: "攻擊", big: true }); assert.equal(formatTurn(a[0]), "1PSS(大中獎連鎖)"); assert.equal(formatTurn(a[1]), "抽(大中獎攻擊)");
+  const run = (rnd) => { const st = team([{ ss1: { name: "籤", cd: 1, fx: r.fx } }]); runTurn(st, { ss: [{ pos: 1, rnd }], answer: { converted: true } }); return st; };
+  const eff = (st) => st.log.filter((l) => /盤面效果/.test(l.msg)).map((l) => l.msg.replace(/^.*盤面效果：/, "")).join("");
+  assert.equal(eff(run({ name: "連鎖", big: true })), "連鎖 +50"); assert.equal(eff(run({ name: "連鎖", jack: true })), "連鎖 +25"); assert.equal(eff(run({ name: "連鎖" })), "連鎖 +1");
+  assert.equal(eff(run({ name: "攻擊", big: true })), "攻擊 +2000");
+  const fixed = run({ name: "充填", big: true }); assert.equal(eff(fixed), "全員充能 +50"); assert.ok(fixed.warnings.some((w) => /沒有中獎／沒中獎的另一組效果值/.test(w)), "沒有大中獎值的效果警告後照一般值算");
+});

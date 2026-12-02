@@ -587,7 +587,7 @@ export function whoMatch(u, who) {
 // 「單一隊友」的目標（玩家確認）：手順指定（1PSS→3，st.ssTo＝隊伍位置）且符合條件就用；沒指定＝符合條件中自己優先，否則位置最左的。沒有符合的回 null
 // shortcut: 指定的隊友不符合條件時不報錯，退回預設；要提醒時改成 warnings
 const pickOne = (st, u, ok = () => true) => { const c = st.party.filter((x) => !x.dead && ok(x)), t = st.ssTo && st.party[st.ssTo - 1]; return (t && c.includes(t) ? t : null) || (c.includes(u) ? u : c[0]) || null; };
-const randOf = (ss) => { const r = ss?.fx?.find((f) => f.rand)?.rand; return r ? { names: r.map((o) => o.name), alt: r.some((o) => o.jack != null) ? "中獎" : r.some((o) => o.miss != null) ? "沒中獎" : null } : null; }; // 這個 SS 有隨機效果要選（手順編輯器出現選擇）
+const randOf = (ss) => { const r = ss?.fx?.find((f) => f.rand)?.rand; return r ? { names: r.map((o) => o.name), alt: r.some((o) => o.jack != null) ? "中獎" : r.some((o) => o.miss != null) ? "沒中獎" : null, big: r.some((o) => o.big != null) } : null; }; // 這個 SS 有隨機效果要選（手順編輯器出現選擇）
 const needsPick = (ss) => !!ss?.fx?.some((f) => (f.one && ["chainOnHit", "chargeTeam", "heal", "guts"].includes(f.type)) || f.to === "one" || f.who === "one"); // 這個 SS 要選一位隊友（手順編輯器出現選擇）
 // 扣血／吃強化的對象：neighbors＝左右鄰；one＝單一隊友（pickOne）；selfNeighbors＝自己加左右鄰
 const drainUnits = (st, u, w) => { const nb = [st.party[u.slot - 1], st.party[u.slot + 1]].filter((x) => x && !x.dead); return w === "one" ? [pickOne(st, u)].filter(Boolean) : w === "selfNeighbors" ? [u, ...nb] : nb; };
@@ -1175,8 +1175,8 @@ function randPick(st, u, opts, w = st.ssRnd) {
   const want = w && (RND_ALIAS[w.name] || w.name), o = (want && opts.find((x) => x.name === want)) || opts[0], lo = (v) => (Array.isArray(v) ? v[0] : v), at = `第${st.battle}戰 T${st.turn}：${u.name}`;
   if (!w) st.warnings.push(`${at} 的 SS 隨機效果這回合未指定（手順加 抽(${opts[0].name})），取第一個「${o.name}」（範圍取下限）`);
   else if (o.name !== want) st.warnings.push(`${at} 的 SS 隨機效果「${w.name}」不在選項（${opts.map((x) => x.name).join("、")}）裡，取第一個「${o.name}」`);
-  const alt = w?.jack && o.jack != null ? o.jack : w?.miss && o.miss != null ? o.miss : o.v;
-  if (w && (w.jack || w.miss) && alt === o.v) st.warnings.push(`${at} 的 SS 沒有中獎／沒中獎的另一組效果值，照一般效果值算`);
+  const alt = w?.big && o.big != null ? o.big : w?.jack && o.jack != null ? o.jack : w?.miss && o.miss != null ? o.miss : o.v;
+  if (w && (w.jack || w.miss || w.big) && alt === o.v) st.warnings.push(`${at} 的 SS 沒有中獎／沒中獎的另一組效果值，照一般效果值算`);
   const v = w?.value ?? lo(alt);
   log(st, `　　隨機效果：${o.name} ${v}${w ? "" : "（未指定）"}`);
   return { [o.key]: v };
@@ -1881,7 +1881,7 @@ function snapshot(st) {
     allies: st.party.map((u) => ({ name: u.name, attrs: u.attrs, swapTo: swapPartner(st, st.party.indexOf(u) + 1)?.name ?? null, hp: Math.round(u.hp), max: maxHp(st, u), atk: atkOf(st, u), charge: u.charge, need1: ssCd(u, u.card.ss1), need2: u.card.ss2 ? ssCd(u, u.card.ss2) : null, inL: u.inL, ...(needsPick(u.card.ss1) || needsPick(u.card.ss2) ? { pick: [needsPick(u.card.ss1), needsPick(u.card.ss2)] } : {}), ...(randOf(u.card.ss1) || randOf(u.card.ss2) ? { rand: [randOf(u.card.ss1), randOf(u.card.ss2)] } : {}), ...(u.achieve ? { asset: assetInfo(st, u) } : {}), ...(manualOf(u) ? { manual: { name: manualOf(u).name, ready: manualReady(u), used: !!u.manualUsed } } : {}),...(canTransform(u) ? { transformed: !!u.transformed, tf: transformState(st, u) } : {}), ...(u.exas ? { exas: true, exLeft: u.ex.in ? u.ex.left : null, exProg: exProg(st, u) } : {}), dead: u.dead, sealed: u.sealed > 0 || u.sealSS > 0 || u.sealAS > 0, poison: u.poison || 0 })),
     enemies: st.enemies.map((e) => ({ pos: e.pos, name: e.name, attr: e.attr, hp: Math.round(e.hp), max: e.maxHp, dead: e.dead, angry: e.angry, ironwall: e.ironwall, barrier: Object.keys(e.barrier || {}).length > 0, next: nextActs(e) })),
     chain: st.chain,
-    rndNow: st.team.panelSpecial?.rand ? { names: st.team.panelSpecial.rand.map((o) => o.name), alt: st.team.panelSpecial.rand.some((o) => o.jack != null) ? "中獎" : st.team.panelSpecial.rand.some((o) => o.miss != null) ? "沒中獎" : null } : null, // 持續中的隨機效果（編輯器每回合出抽籤選項）
+    rndNow: st.team.panelSpecial?.rand ? { names: st.team.panelSpecial.rand.map((o) => o.name), alt: st.team.panelSpecial.rand.some((o) => o.jack != null) ? "中獎" : st.team.panelSpecial.rand.some((o) => o.miss != null) ? "沒中獎" : null, big: st.team.panelSpecial.rand.some((o) => o.big != null) } : null, // 持續中的隨機效果（編輯器每回合出抽籤選項）
     panel: st.panel ? { colors: st.panel.colors, turns: st.panel.turns, cells: st.panel.cells } : null,
   };
 }
