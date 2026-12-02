@@ -692,7 +692,8 @@ export function parseSS(info, { type = "" } = {}) {
     if (left || !t || v.length !== names.length + 1) return false;
     fx.push({ type: "regen", pct: v[0], turns: n(t) }, ...names.map((k, i) => spFx(SPK[k], v[i + 1], n(t))));
   });
-  take(c, /賦予全體隊友((?:(?:持續回復|減輕全屬性傷害|起死回生|異常狀態(?:攻擊)?失效|提升傷害|強化傷害|提升攻擊力)[、和及]?)+)的效果(\d+)回合（效果值：([\d、]+)）/, (m) => {
+  take(c, /賦予自己提升傷害的效果(\d+)回合（效果值：(\d+)）/, (m) => { fx.push({ type: "atkBuff", value: n(m[2]), turns: n(m[1]), self: true }); });
+  take(c, /賦予全體隊友的?((?:(?:持續回復|減輕全屬性傷害|起死回生|異常狀態(?:攻擊)?失效|提升傷害|強化傷害|提升攻擊力)[、和及]?)+)的效果(\d+)回合（效果值：([\d、]+)）/, (m) => {
     const names = m[1].split(/[、和及]/).filter(Boolean), v = m[3].split("、").map(n), t = n(m[2]), valued = names.filter((k) => !/失效/.test(k));
     if (valued.length !== v.length) return false;
     valued.forEach((k, i) => fx.push(k === "持續回復" ? { type: "regen", pct: v[i], turns: t } : spFx(SPK[k], v[i], t)));
@@ -745,6 +746,8 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /，?隊友給予敵方最後一擊時又再提升(?:效果值)?（效果值：(\d+)[；，、]上限值：(\d+)）/, (m) => { const b = last(fx, "atkBuff"); if (!b) return false; b.perKill = { value: n(m[1]), cap: n(m[2]) }; });
   // 任務累積回復量（不重置）→ 強化攻擊線性再提升；解答給予傷害（每題 +N，上限＝總值上限）
   take(c, /，?任務中的累積回復量越多則又再提升（上限值：(\d+)萬回復(\d+)）/, (m) => { const b = last(fx, "atkBuff"); if (!b) return false; (b.byCounter ||= []).push({ counter: "healed", cap: n(m[1]) * 1e4, max: n(m[2]) }); });
+  // 「（效果值：350），累積承受傷害量／累積回復量越多則又再提升效果值（上限值：12萬傷害1650）」：上限值是提升後的總值（同 ASC 那條「再提升效果值」），所以加成＝上限值−原效果值
+  take(c, /，?(?:任務中的)?(累積回復量|累積承受傷害量)越多則又再提升效果值（上限值：(\d+)萬(?:回復|傷害)(\d+)）/, (m) => { const b = last(fx, "atkBuff"); if (!b || typeof b.value !== "number") return false; (b.byCounter ||= []).push({ counter: m[1] === "累積回復量" ? "healed" : "damageTaken", cap: n(m[2]) * 1e4, max: n(m[3]) - b.value }); });
   take(c, /，?於任務中解答給予傷害時又再提升（效果值：(\d+)；上限值：(\d+)）/, (m) => { const b = last(fx, "atkBuff"); if (!b) return false; b.perHit = { value: n(m[1]), cap: n(m[2]) }; });
   // 爆擊：掛在前面的強化上（crit＝爆擊機率 %，引擎答題攻擊吃期望值）。「極低／高機率」沒有數字，仍由 NOOP 吃掉；「N連鎖時爆擊率提升」等升級段留在 rest
   take(c, /，?(?:並|且)?有(?:(\d+)[%％]的?機率|中等機率\((\d+)%\))發動爆擊/, (m) => { const b = last(fx, "atkBuff"); if (!b || b.crit != null) return false; b.crit = n(m[1] || m[2]); });
@@ -890,13 +893,21 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /提升攻擊力(\d+)回合（效果值：(\d+)）/, (m) => { if (!/\(自身\)/.test(type)) return false; fx.push({ type: "atkBuff", self: true, value: n(m[2]), turns: n(m[1]) }); });
   // 激化大魔術：每次發動效果值提升 N 倍（上限 K 階段）
   take(c, /，?每次發動效果值提升(\d+)倍（上限：(\d+)階段）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.escalate = { mult: n(m[1]), max: n(m[2]) }; });
+  // 依回答的問題類型顏色（總）數量（任務累計，引擎 colorsTotal）分段的中毒／全屬性弱化／回復：「（效果值：V，N種顏色以上：V2[，M種顏色以上：V3]）」，後面的「再加重傷害（上限值：30色6000）」由 COUNTERS 收
+  // shortcut: 「顏色數量」（沒寫「總」）當成同一個任務累計
+  const CTX = "，?(?:並)?依照回答的問題類型的顏色(?:總)?數量";
+  const colorEx = (v, tiers) => tiers.map(([lo, x], i) => ({ cond: { colorsTotalAtLeast: lo }, value: x - (i ? tiers[i - 1][1] : v) }));
+  take(c, new RegExp(CTX + "賦予敵方全體中毒效果（效果值：(\\d+)，(\\d+)種顏色以上：(\\d+)）（持續回合數：(\\d+)）"), (m) => { fx.push({ type: "enemyPoison", target: "all", value: n(m[1]), turns: n(m[4]), extra: colorEx(n(m[1]), [[n(m[2]), n(m[3])]]) }); });
+  take(c, new RegExp(CTX + "賦予敵方全體全屬性弱化的效果（效果值：(\\d+)，(\\d+)種顏色以上：(\\d+)，(\\d+)種顏色以上：(\\d+)）（持續回合數：(\\d+)）"), (m) => { fx.push({ type: "attrWeaken", attr: "all", value: n(m[1]), turns: n(m[6]), extra: colorEx(n(m[1]), [[n(m[2]), n(m[3])], [n(m[4]), n(m[5])]]) }); });
+  take(c, new RegExp(CTX + "回復全體隊友的HP（效果值：(\\d+)，(\\d+)(?:種顏色|色)以上：(\\d+)）"), (m) => { fx.push({ type: "heal", pct: n(m[1]), extra: colorEx(n(m[1]), [[n(m[2]), n(m[3])]]) }); });
   // 依任務中的累計數字加重（線性推到上限；推測）
   const COUNTERS = [
-    [/依照任務中的累積承受傷害量再加重傷害（上限值：(\d+)萬傷害(\d+)）/, "damageTaken", 1e4],
+    [/(?:再加重傷害|提升傷害)（上限值：(\d+)(?:種顏色|色)(?:時)?(\d+)）/, "colorsTotal", 1], // 「依照回答的問題類型的顏色（總）數量…，再加重傷害（上限值：30色6000）」
+    [/依照(?:任務中的)?累積承受傷害量再加重傷害（上限值：(\d+)萬傷害(\d+)）/, "damageTaken", 1e4],
     // 蓄積解放大魔術：「當回合數累積的技能為此時」依累積的承受傷害量／回復量加重。shortcut: 累積量取任務累計（不是「蓄積期間」才算），要精確再讓蓄積開始時歸零
     [/當回合數累積的技能為此時，依照累積的承受傷害量再加重傷害（上限值：(\d+)萬傷害(\d+)）/, "damageTaken", 1e4],
     [/當回合數累積的技能為此時，依照累積的回復量再加重傷害（上限值：(\d+)萬回復(\d+)）/, "healed", 1e4],
-    [/依照任務中的累積回復量再加重傷害（上限值：(\d+)萬回復(\d+)）/, "healed", 1e4],
+    [/依照(?:任務中的)?累積回復量再加重傷害（上限值：(\d+)萬回復(\d+)）/, "healed", 1e4],
     [/依照(?:任務中的)?累計承受傷害次數(?:再|)(?:加重|提升)(?:對敵人的)?傷害（上限值：(\d+)次(?:為)?(\d+)）/, "hitsTaken", 1],
     [/依(?:照)?(?:任務中)?(?:發動)?傳奇型態(?:的)?(?:發動)?次數，?(?:再加重傷害|傷害又再提升)（上限值：(\d+)次(\d+)）/, "lCount", 1],
     [/發動的AS數量越多，?(?:又再加重傷害|傷害又再提升|傷害再提升)（上限值：(\d+)個(\d+)）/, "asCount", 1], // 發動 AS 的累計次數（引擎 asCount）
@@ -1029,6 +1040,15 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /，?並提升同屬性精靈的攻擊力（效果值：(\d+)）/, (m) => { const a = last(fx, "asExtra"); if (!a) return false; fx.push({ type: "atkBuff", who: a.who, value: n(m[1]), turns: a.turns }); });
   take(c, /，?(\d+)連鎖(?:時)?(?:又)?再提升（效果值：(\d+)）/, (m) => { const b = last(fx, "atkBuff"); if (!b || !fx.some((f) => f.type === "asExtra")) return false; (b.extra ||= []).push({ cond: { chainAtLeast: n(m[1]) }, value: n(m[2]) }); });
   take(c, /，?與自己鄰近的相同主、複屬性隊友愈多效果值提升愈多（1名：(\d+)、2名：(\d+)）/, (m) => { const b = last(fx, "atkBuff"); if (!b) return false; b.byNeighbor = [n(m[1]), n(m[2])]; });
+  // 自己的 AS 攻擊次數提升為 N 次並提升攻擊力；「M 連鎖以上時又再提升（效果值：V2）」＝atkBuff 的 extra；再帶「持續回合數增加 K」時拆成未達／達成兩組（回合數也同步加到 AS 次數）
+  take(c, /(?:並?在(\d+)回合之內，)?將自己的AS攻擊次數提升為(\d+)次，[且並]*提升攻擊力(?:(\d+)回合)?（效果值：(\d+)）(?:，(\d+)連鎖以上時又再提升（效果值：(\d+)）(?:，持續回合數增加(\d+))?)?/, (m) => {
+    const t = n(m[1] || m[3]), times = n(m[2]) - 1, v = n(m[4]);
+    if (!m[5]) { fx.push({ type: "asExtra", self: true, times, turns: t }, { type: "atkBuff", value: v, turns: t, self: true }); return; }
+    const hi = { chainAtLeast: n(m[5]) };
+    if (!m[7]) { fx.push({ type: "asExtra", self: true, times, turns: t }, { type: "atkBuff", value: v, turns: t, self: true, extra: [{ cond: hi, value: n(m[6]) }] }); return; }
+    for (const [cond, tt, vv] of [[{ not: hi }, t, v], [hi, t + n(m[7]), v + n(m[6])]]) fx.push({ type: "asExtra", self: true, times, turns: tt, cond }, { type: "atkBuff", value: vv, turns: tt, self: true, cond });
+  });
+  take(c, /將自己的AS攻擊次數提升為(\d+)次/, (m) => { const b = last(fx, "atkBuff"); if (!b || !b.turns) return false; fx.push({ type: "asExtra", self: true, times: n(m[1]) - 1, turns: b.turns }); }); // 前面的提升攻擊力規則先吃掉後半句時，回合數沿用那個 atkBuff
   take(c, /(?:在(\d+)回合之內，)?將全體隊友的AS攻擊次數提升為(\d+)次，並提升攻擊力（效果值：(\d+)）/, (m) => { fx.push({ type: "asExtra", who: null, times: n(m[2]) - 1, turns: n(m[1]) }, { type: "atkBuff", value: n(m[3]), turns: n(m[1]) }); });
   take(c, /(?:在(\d+)回合之內，)?賦予全體隊友提升AS攻擊次數和傷害的效果[(（]攻擊次數：(\d+)、傷害[：:](\d+)[)）]/, (m) => { fx.push({ type: "asExtra", who: null, times: n(m[2]) - 1, eff: n(m[3]), turns: n(m[1]) }); });
   // 依回答類別次數升階（任務累計）：突破極限倍率「依照回答X類別的次數，提升隊伍中「純屬性：Y」全體隊友提升能力數值上限值的效果N回合（效果值：2倍，5次以上：2.5倍，10次以上：3倍）」＝每階一個 limitBreak（cond catsAtLeast／catsBelow，只會有一個生效）；

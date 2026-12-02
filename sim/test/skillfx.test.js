@@ -3285,6 +3285,23 @@ test("k9-將2格問題類型化為…（40連鎖／15色以上時全部）：低
   assert.deepEqual(r.fx[0], { type: "panelSet", colors: ["水", "光"], partial: 2, turns: 2, cond: { not: { chainAtLeast: 40 } } }); assert.deepEqual(r.fx[3].c1, { chain: 8, atk: 200 });
   const panel = (chain) => { const s = team([{ ss1: { name: "x", cd: 1, fx: r.fx } }]); s.chain = chain; runTurn(s, { ss: [{ pos: 1 }], answer: null }); return s.team.panelSpecial; };
   assert.equal(panel(0).c1.chain, 5); assert.equal(panel(50).c1.chain, 8);
+  // 累計量加成、自己 AS 攻擊次數、顏色總數量分段
+  let q = parseSS("賦予全體隊友的提升傷害的效果10回合（效果值：350），累積回復量越多則又再提升效果值（上限值：25萬回復1650）", { type: "AS強化" });
+  assert.equal(q.status, "full", q.rest); assert.deepEqual(q.fx, [{ type: "atkBuff", value: 350, turns: 10, byCounter: [{ counter: "healed", cap: 250000, max: 1300 }] }]);
+  q = parseSS("賦予自己提升傷害的效果10回合（效果值：350），累積承受傷害量越多則又再提升效果值（上限值：6萬傷害1650）", { type: "AS強化" });
+  assert.equal(q.status, "full", q.rest); assert.deepEqual(q.fx[0], { type: "atkBuff", value: 350, turns: 10, self: true, byCounter: [{ counter: "damageTaken", cap: 60000, max: 1300 }] });
+  q = parseSS("無視技能反彈給予敵方全體闇屬性傷害（效果值：100），並依照累積承受傷害量再加重傷害（上限值：15萬傷害13500）", { type: "大魔術(全體)" });
+  assert.equal(q.status, "full", q.rest); assert.deepEqual(q.fx[0].byCounter, [{ counter: "damageTaken", cap: 150000, max: 13500 }]);
+  q = parseSS("在3回合之內，將自己的AS攻擊次數提升為2次，並提升攻擊力（效果值：1000），40連鎖以上時又再提升（效果值：1000），持續回合數增加3", { type: "雙重AS" });
+  assert.equal(q.status, "full", q.rest); assert.deepEqual(q.fx.map((f) => [f.type, f.turns, f.value]), [["asExtra", 3, undefined], ["atkBuff", 3, 1000], ["asExtra", 6, undefined], ["atkBuff", 6, 2000]]);
+  q = parseSS("將自己的AS攻擊次數提升為2次，並提升攻擊力4回合（效果值：600），20連鎖以上時又再提升（效果值：300）", { type: "雙重AS" });
+  assert.equal(q.status, "full", q.rest); assert.deepEqual(q.fx.map((f) => f.type), ["atkBuff", "asExtra"]); assert.equal(q.fx[1].turns, 4);
+  q = parseSS("無視技能反彈給予敵方全體水、光屬性傷害（效果值：100），並依照回答的問題類型的顏色總數量賦予敵方全體全屬性弱化的效果（效果值：10，7種顏色以上：30，15種顏色以上：50）（持續回合數：5），再加重傷害（上限值：30色6000）（並不會因使用特殊技能而重置次數）", { type: "大魔術(全體)" });
+  assert.equal(q.status, "full", q.rest); assert.deepEqual(q.fx[1].extra, [{ cond: { colorsTotalAtLeast: 7 }, value: 20 }, { cond: { colorsTotalAtLeast: 15 }, value: 20 }]); assert.deepEqual(q.fx[0].byCounter, [{ counter: "colorsTotal", cap: 30, max: 6000, noReset: true }]);
+  q = parseSS("無視技能反彈給予敵方全體火、光屬性傷害（效果值：100），並依照回答的問題類型的顏色總數量回復全體隊友的HP（效果值：50，15種顏色以上：100），再加重傷害（上限值：30色3600）（並不會因使用特殊技能而重置次數）", { type: "大魔術(全體)" });
+  assert.equal(q.status, "full", q.rest); assert.deepEqual(q.fx[1], { type: "heal", pct: 50, extra: [{ cond: { colorsTotalAtLeast: 15 }, value: 50 }] });
+  q = parseSS("無視技能反彈給予敵方全體火、水屬性傷害（效果值：100），並依照回答的問題類型的顏色數量賦予敵方全體中毒效果（效果值：55000，15種顏色以上：165000）（持續回合數：9），再加重傷害（上限值：30色6000）（並不會因使用特殊技能而重置次數）", { type: "大魔術(全體)" });
+  assert.equal(q.status, "full", q.rest); assert.equal(q.fx[1].extra[0].value, 110000);
   const c = parseSS("將2格問題類型化為火、水、雷屬性，並賦予技能充填和提升攻擊力的效果2回合（效果值：1、150），任務中回答的問題類型顏色數量為15種顏色以上時，所有問題化為火、水、雷屬性，並賦予技能充填和提升攻擊力的效果5回合（效果值：3、500）", { type: "變換問題類型" });
   assert.equal(c.status, "full", c.rest); assert.deepEqual(c.fx[2].cond, { colorsTotalAtLeast: 15 }); assert.deepEqual(c.fx[3].c1, { charge: 3, atk: 500 });
 });
