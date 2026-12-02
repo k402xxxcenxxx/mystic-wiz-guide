@@ -1218,7 +1218,7 @@ test("解析：消耗N連鎖時無視技能反彈再加重傷害", () => {
 
   test("r8 解析：連結同屬性問題——每題答對傷害減少（減傷）／提升（攻擊）", () => {
     let r = R8("連結2個同屬性問題3回合；每1題回答正確時造成的傷害會減少（效果值：40）（※在協力戰鬥及部分任務中無效）");
-    assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "panelSpecial", c1: { reduce: 40 }, c2: { reduce: 40 }, c3: { reduce: 40 }, turns: 3 }]);
+    assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "panelSpecial", c1: { reduce: 40 }, c2: { reduce: 40 }, c3: { reduce: 40 }, turns: 3 }, { type: "panelLink", count: 2, turns: 3 }]);
     r = R8("連結2個同屬性問題3回合（每1題回答正確時造成的傷害會減少「效果值：20」）（※在部分任務中無效）");
     assert.equal(r.status, "full"); assert.equal(r.fx[0].c1.reduce, 20);
     assert.equal(R8("連結2個同屬性問題1回合；每1題回答正確時造成的傷害會提升（效果值：50）（※在協力戰鬥及部分任務中無效）").fx[0].c1.atk, 50);
@@ -3073,7 +3073,7 @@ test("k8-1 突破極限「攻擊力能力數值在N以上」＝最終攻擊力�
 test("k8-2/3 攻擊特殊技能＝維基攻擊型類型表；連續發動第 2 次算一次 SS 發動（計數）", async () => {
   const { setAtkSsTypes, isAtkSS } = await import("../engine.js");
   const types = JSON.parse(fs.readFileSync(path.join(SIM_ROOT, "data/atk-ss-types.json"), "utf8"));
-  assert.ok(types.includes("毒") && types.includes("大魔術(全體)") && types.length === 112, "81 類攻擊型＋K9 補上有傷害 fx 的類型（類型次數／解除效果大魔術等 31 類）");
+  assert.ok(types.includes("毒") && types.includes("大魔術(全體)") && types.length === 113, "81 類攻擊型＋K9 補上有傷害 fx 的類型（類型次數／解除效果大魔術等 31 類）＋K10 能力數值犧牲大魔術");
   setAtkSsTypes(types);
   try {
     assert.equal(isAtkSS({ type: "毒", fx: [] }), true, "表內類型：沒有傷害 fx 也算");
@@ -3321,4 +3321,96 @@ test("k9 EX-AS：任務中回答的顏色數量 15 種以上時再貫穿防禦�
   const { parseExEffect } = await import("../potfx.js");
   const r = parseExEffect("達成條件時，AS範圍轉為全體化，依照任務中回答的問題類型的顏色數量加重傷害（上限值：30種顏色3000），任務中回答的問題類型的顏色數量為15種顏色以上時再貫穿防禦・阻隔傷害");
   assert.deepEqual(r.rest, []); assert.deepEqual(r.mods.when, [{ cond: { colorsTotalAtLeast: 15 }, pierce: { def: true, block: true, absorb: false } }]); assert.equal(r.mods.pierce, undefined, "不是無條件貫穿");
+});
+
+test("k10 解析＋引擎：生成題型連結——連結期間答對一題＝連續答對 N 題（AS／連鎖／充能依題數，盤面附加效果只一次）", () => {
+  let r = parseSS("連結指定的三個同類型問題3回合，並且提升每題回答正確時造成的傷害（效果值：50），若處於我方施加的提升、降低能力數值狀態，則賦予相鄰隊友技能充填（效果值：2）（※部分任務中無效）//【連結類別】動漫和遊戲、生活常識");
+  assert.equal(r.status, "full", r.rest);
+  assert.deepEqual(r.fx, [{ type: "panelLink", count: 3, turns: 3, cats: ["動", "生"] }, { type: "panelSpecial", c1: { atk: 50 }, c2: { atk: 50 }, c3: { atk: 50 }, cats: ["動", "生"], turns: 3 }, { type: "chargeNeighbors", value: 2, cond: { statBoosted: true } }]);
+  r = parseSS("連結指定的兩個同類型問題3回合，且提升每題回答正確時造成的傷害（效果值：50）（※部分任務無效）//【連結類別】動漫和遊戲、生活常識");
+  assert.equal(r.fx[0].count, 2);
+  r = parseSS("依照HP能力數值連結指定的同類型問題3回合，（連結數：2個，HP20000以上時：3個）（※部分任務無效）//【連結類別】文科、理科");
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx, [{ type: "panelLink", count: 2, turns: 3, cats: ["文", "理"], countIf: { cond: { maxHpAtLeast: 20000 }, count: 3 } }]);
+  assert.equal(parseSS("依照攻擊力能力數值連結指定的同類型問題3回合，（連結數：2個，攻擊力25000以上時：3個）//【連結類別】文科、理科").fx[0].countIf.cond.atkAtLeast, 25000);
+  const cat = { name: "連", cd: 5, fx: [{ type: "panelLink", count: 3, turns: 2, cats: ["動"] }, { type: "panelSpecial", c1: { atk: 50 }, c2: { atk: 50 }, c3: { atk: 50 }, cats: ["動"], turns: 2 }, { type: "chargeNeighbors", value: 2, cond: { statBoosted: true } }] };
+  const run = (c) => { const st = team([{ ...asOnly, ss1: cat }, asOnly]); runTurn(st, { ss: [{ pos: 1 }], answer: { color: "火", cat: c } }); return st; };
+  const hit = run("動"), miss = run("文");
+  assert.equal(hit.chain, 3, "連 3 題：連鎖 +3"); assert.equal(miss.chain, 1, "沒標連結類別：只算一題");
+  assert.equal(hit.answers, 3);
+  assert.equal(hit.party[0].charge, 3, "充能依題數"); assert.equal(miss.party[0].charge, 1);
+  assert.ok(dealt(hit) > dealt(miss) * 3, "每題各自發動 AS，且每題都吃 +50 加傷（沒標類別那題沒有）");
+  runTurn(hit, { ss: [], answer: { color: "火", wrong: true, cat: "動" } }); assert.equal(hit.answers, 3, "答錯：連結不觸發");
+  runTurn(hit, { ss: [], answer: { color: "火", cat: "動" } }); assert.equal(hit.team.panelLink, null, "連結 2 回合後結束");
+  // 盤面附加效果只發動一次：連 4 題、盤面 +10 連鎖 → 只額外 +10
+  const st = team([{ ...asOnly, ss1: { name: "鏈", cd: 5, fx: [{ type: "panelLink", count: 4, turns: 2 }, { type: "panelSpecial", c1: { chain: 10 }, c2: { chain: 10 }, c3: { chain: 10 }, turns: 2 }] } }]);
+  runTurn(st, { ss: [{ pos: 1 }], answer: { color: "火" } }); assert.equal(st.chain, 4 + 10);
+  // 連結數依 HP：滿足條件時 3 題
+  const s2 = team([{ ss1: { name: "H", cd: 5, fx: [{ type: "panelLink", count: 2, turns: 2, countIf: { cond: { maxHpAtLeast: 9000 }, count: 3 } }] } }]);
+  runTurn(s2, { ss: [{ pos: 1 }], answer: { color: "火" } }); assert.equal(s2.chain, 3);
+});
+
+test("k10 引擎：夢境解除的魔法 SS2 的多段加重傷害是累加（4 次 +700、8 次再 +700＝共 +1400）", () => {
+  const r = parseSS("無視技能反彈解除敵方全體的防禦、阻隔傷害、屬性吸收，並給予火屬性傷害（效果值：1500），並依照回答文科、理科類別的次數，有不同的效果。//【4次以上】再解除多重反擊、鐵壁防禦，並加重傷害（效果值：700）//【8次以上】再額外解除SS抗性/AS弱化並再加重傷害（效果值：700）");
+  assert.equal(r.status, "full", r.rest);
+  const at = (k) => { const st = team([{ ss1: { name: "夢", cd: 1, fx: r.fx } }], [{ pos: "中", attr: "火", hp: 1e9 }]); (st.counters ||= {})["cat:文"] = k; runTurn(st, { ss: [{ pos: 1 }], answer: null }); return dealt(st); };
+  const [d0, d4, d8] = [at(0), at(4), at(8)];
+  assert.ok(Math.abs(d4 / d0 - 2200 / 1500) < 1e-9, "4 次：1500+700"); assert.ok(Math.abs(d8 / d0 - 2900 / 1500) < 1e-9, "8 次：1500+700+700（累加，不是取代）");
+});
+
+test("k10 解析＋引擎：能力數值犧牲大魔術——2500×精靈數、依發動時 HP 比例三段（消耗／恢復＋能力數值下降）", () => {
+  const T = "無視技能反彈，給予敵方全體雷屬性傷害（效果值：2500×精靈數），並按照本技能發動時HP比例，賦予全體隊友能力數值下降的效果。//【HP超過80%】則消耗全體隊友MAXHP的80%，ATK：-500、HP：-2500//【HP80%以下，超過30%】恢復全體隊友MAXHP70%，ATK：-900、HP：-1500//【HP30％以下】改為賦予自身技能充填的效果（效果值：3），ATK：-1300";
+  const r = parseSS(T, { type: "能力數值犧牲大魔術" });
+  assert.equal(r.status, "full", r.rest);
+  assert.deepEqual(r.fx.at(-1), { type: "damage", target: "all", attrs: ["雷"], pct: 0, perAlive: 2500, ignoreReflect: true });
+  const run = (hpFrac) => {
+    const st = team([{ ss1: { name: "犧牲", cd: 5, fx: r.fx } }, {}], [{ pos: "中", attr: "無", hp: 1e9 }]);
+    st.party.forEach((u) => { u.hp = Math.round(maxHp(st, u) * hpFrac); u.charge = 0; }); st.party[0].charge = 9;
+    const mx = maxHp(st, st.party[0]);
+    runTurn(st, { ss: [{ pos: 1 }], answer: null }); return { st, mx, u: st.party[0] };
+  };
+  let o = run(1);
+  assert.equal(dealt(o.st), atkOf(o.st, o.u) * 2 * 25, "精靈數 2 × 2500%");
+  assert.deepEqual(o.u.statUp, { atk: -500, hp: -2500 }, "HP 超過 80%：能力數值下降"); assert.equal(o.u.hp, 1, "消耗 80% 後 MAXHP 再 −2500，HP 最低留 1");
+  o = run(0.5); assert.deepEqual(o.u.statUp, { atk: -900, hp: -1500 }, "80% 以下、超過 30%：恢復 70%"); assert.equal(o.u.hp, o.mx - 1500, "恢復 70% 補滿，再 MAXHP −1500");
+  o = run(0.2); assert.deepEqual(o.u.statUp, { atk: -1300, hp: 0 }, "30% 以下：只降 ATK"); assert.equal(o.u.charge, 3, "自身技能充填 3");
+  const v = parseSS("無視技能反彈，給予敵方全體水屬性傷害（效果值：2500×精靈數），並賦予全體隊友能力數值下降的效果（攻擊力＆HP：5000），本技能發動時，若自己未處於隊友施加的提升、降低能力數值的狀態，再賦予左方相鄰的精靈技能充填的效果（效果值：3）", { type: "能力數值犧牲大魔術" });
+  assert.equal(v.status, "full", v.rest);
+  const st = team([{ ss1: { name: "x", cd: 5, fx: [] } }, { ss1: { name: "V", cd: 1, fx: v.fx } }]); st.party.forEach((u) => { u.charge = 0; }); st.party[1].charge = 9;
+  runTurn(st, { ss: [{ pos: 2 }], answer: null }); assert.equal(st.party[0].charge, 3, "左方相鄰充填 3"); assert.deepEqual(st.party[1].statUp, { atk: -5000, hp: -5000 });
+  const types = JSON.parse(fs.readFileSync(path.join(SIM_ROOT, "data/atk-ss-types.json"), "utf8")); assert.ok(types.includes("能力數值犧牲大魔術"));
+});
+
+test("k10 引擎：「將2格問題類型化為X，並賦予A的效果N回合」——N 回合內每題答題都吃效果（不只轉換格），被新的盤面轉換蓋掉就消失", () => {
+  const r = parseSS("2回合以內，將2格問題類型化為雷屬性，並賦予增加連鎖數的效果（效果值：3）");
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx.map((f) => f.type), ["panelSpecial", "panelSet"]);
+  const swap = parseSS("2回合以內，將2格問題類型化為水屬性").fx;
+  const st = team([{ ss1: { name: "轉", cd: 1, fx: r.fx } }, { ss1: { name: "換", cd: 1, fx: swap } }]);
+  const chainStep = () => { const c0 = st.chain; return c0; };
+  runTurn(st, { ss: [{ pos: 1 }], answer: { color: "火" } }); assert.equal(st.chain, 1 + 3, "T1：答的是自然火題（不是轉換格），照樣 +3 連鎖");
+  runTurn(st, { ss: [], answer: { color: "火" } }); assert.equal(st.chain, 4 + 1 + 3, "T2：仍在 2 回合內");
+  runTurn(st, { ss: [], answer: { color: "火" } }); assert.equal(st.chain, 8 + 1, "T3：效果期間結束，自然題不再吃（轉換格才吃）");
+  const s2 = team([{ ss1: { name: "轉", cd: 1, fx: r.fx } }, { ss1: { name: "換", cd: 1, fx: swap } }]);
+  runTurn(s2, { ss: [{ pos: 1 }, { pos: 2 }], answer: { color: "火" } }); assert.equal(s2.chain, 1, "同回合後放的盤面轉換蓋掉前一個的附帶效果");
+});
+
+test("k10 EX-AS：顏色數量多段「再加重傷害」是增量（500／15 色再 +1000／30 色再 +1500＝共 3000）；問題類型擁有 N 種顏色的也是增量", async () => {
+  const { parseExEffect } = await import("../potfx.js");
+  const T = "AS範圍轉為全體化且貫穿阻隔傷害，並加重傷害（效果值：500），任務中回答的問題類型的顏色數量為15種顏色以上時再貫穿防禦，加重傷害（效果值：1000），30種顏色以上時又再加重傷害（效果值：1500）";
+  const r = parseExEffect(T);
+  assert.deepEqual(r.rest, []); assert.equal(r.mods.eff, 500);
+  assert.deepEqual(r.mods.when, [{ cond: { colorsTotalAtLeast: 15 }, eff: 1000, pierce: { def: true, block: false, absorb: false } }, { cond: { colorsTotalAtLeast: 30 }, eff: 1500 }]);
+  const run = (total) => { const st = exTeam([exCard({ type: "answers", n: 1 }, T)]); (st.counters ||= {}).colorsTotal = total; runTurn(st, ans); return dealt(st); };
+  const [d0, d15, d30] = [run(0), run(14), run(29)]; // 這題的 1 色會再加進累計
+  assert.ok(Math.abs(d15 / d0 - 1700 / 700) < 1e-9, "15 色：500+1000（分母 700＝AS 本身 200＋加重 500）"); assert.ok(Math.abs(d30 / d0 - 3200 / 700) < 1e-9, "30 色：500+1000+1500＝3000");
+  let q = parseExEffect("AS範圍轉為全體化1回合，加重傷害（效果值：300），任務中回答的問題類型的顏色數量為15種顏色以上時又再加重傷害（效果值：1200）");
+  assert.deepEqual(q.rest, []); assert.equal(q.mods.eff, 300); assert.deepEqual(q.mods.when, [{ cond: { colorsTotalAtLeast: 15 }, eff: 1200 }]);
+  q = parseExEffect("AS範圍轉為全體化，並加重傷害（效果值：500），問題類型擁有3種顏色時又再加重（效果值：1500）");
+  assert.deepEqual(q.rest, []); assert.deepEqual(q.mods.when, [{ cond: { colorsAtLeast: 3 }, eff: 1500 }]);
+  q = parseExEffect("貫穿防禦、防護牆，並加重傷害（效果值：1000），任務中回答的問題類型的顏色數量為5種顏色以上時再貫穿多層防護，8種顏色以上時又再加重傷害（效果值：700）");
+  assert.deepEqual(q.rest, []); assert.equal(q.mods.eff, 1000); assert.deepEqual(q.mods.when.map((w) => w.eff), [undefined, 700]);
+  // SS 側：問題類型擁有 2／3 種顏色「又再提升」＝增量
+  const s = parseSS("賦予問題類型提升攻擊力的效果（效果值：150），問題類型擁有2種顏色時又再提升（效果值：350），問題類型擁有3種顏色時又再提升（效果值：500）");
+  assert.equal(s.status, "full", s.rest); assert.deepEqual(s.fx, [{ type: "panelSpecial", c1: { atk: 150 }, c2: { atk: 500 }, c3: { atk: 1000 } }]);
+  const s2 = parseSS("賦予問題類型增加連鎖數及提升攻擊力的效果（效果值：1、50），問題類型擁有2種顏色時又再提升（效果值：2、150），問題類型擁有3種顏色時又再提升（效果值：3、200）");
+  assert.equal(s2.status, "full", s2.rest); assert.deepEqual(s2.fx[0].c3, { chain: 6, atk: 400 });
 });

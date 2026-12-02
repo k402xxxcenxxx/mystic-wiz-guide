@@ -449,7 +449,7 @@ function describeCond(c) {
 const enemyHas = (e, states) => states.some((k) => (k === "異常狀態" || k === "狀態異常" ? e.poison > 0 || e.curse?.turns > 0 || e.delay > 0 || Object.values(e.weaken || {}).some((v) => v > 0) : k === "中毒" ? e.poison > 0 : k === "阻隔傷害" ? e.block > 0 : k === "防禦" ? (e.defs || []).length > 0 : k === "咒印" ? e.curse?.turns > 0 : k === "延遲" ? e.delay > 0 : k === "提升能力數值" ? e.riotAtk > 0 : Object.values(e.weaken || {}).some((v) => v > 0))); // 咒印＝我方 SS 的 enemyCurse（e.curse）；提升能力數值＝敵方暴亂的攻擊上升
 export function condOK(st, u, cond, colors = 1) {
   if (!cond) return true;
-  const hpPct = (u.hp / maxHp(st, u)) * 100;
+  const hpPct = cond.atCast && u.hpAtCast != null ? u.hpAtCast : (u.hp / maxHp(st, u)) * 100; // atCast＝「本技能發動時HP比例」：用 SS 開始前的 HP（useSS 記下），效果執行中 HP 變了也不影響分段
   if (cond.chainAtLeast != null && st.chain < cond.chainAtLeast) return false;
   if (cond.consumeChain != null && st.chain < cond.consumeChain) return false;
   if (cond.hpBelow != null && hpPct > cond.hpBelow) return false;
@@ -806,7 +806,7 @@ function enemyAction(st, e, a, phase) {
     case "curse": { // mode：stat＝詛咒【能力數值】只降能力值、dispel＝詛咒【解除效果】只解除效果、沒寫＝兩者都有
       const dispel = a.mode !== "stat", down = a.mode !== "dispel" ? a.statDown || 0 : 0;
       // 詛咒解除隊員身上的輔助效果（玩家說明：強化精靈的會在回合結束補回）；領域上的（盤面特殊效果以外）不受影響
-      if (dispel) { const t = st.team; t.limitBreak = 0; t.adversity = 0; t.panelSpecial = null; t.buffs = []; t.reduces = []; t.regen = null; t.regenPlus = []; t.guts = null; t.allyBlockTurns = 0; t.asMults = []; t.asExtras = []; alive.forEach((u) => { if (!u.guard) u.counter = null; }); }
+      if (dispel) { const t = st.team; t.limitBreak = 0; t.adversity = 0; t.panelSpecial = null; t.panelLink = null; t.buffs = []; t.reduces = []; t.regen = null; t.regenPlus = []; t.guts = null; t.allyBlockTurns = 0; t.asMults = []; t.asExtras = []; alive.forEach((u) => { if (!u.guard) u.counter = null; }); }
       alive.filter((u) => { if (!u.guard) return true; u.guard = null; return false; }).forEach((u) => { const keep = (k) => unitFx(u).some((f) => f.type === "curseProof" && f.stats.includes(k) && (!f.attr || u.attrs.includes(f.attr))); if (dispel) u.statUp = { hp: keep("hp") ? u.statUp.hp : 0, atk: keep("atk") ? u.statUp.atk : 0 }; if (a.mode !== "dispel") u.curse = down; u.hp = Math.min(u.hp, maxHp(st, u)); });
       log(st, `　★ ${e.pos}：詛咒！${dispel ? "我方全效果解除" : ""}${dispel && down ? "、" : ""}${down ? `攻擊／HP −${fmt(down)}` : ""}`); break;
     }
@@ -1144,7 +1144,10 @@ function useSS(st, u, want) {
   if (bs.length) log(st, `　　潛能／結晶強化 SS：${bs.map((g) => ["value", "turns", "cap", "perAlive", "selfDmg", "asAtk", "mult"].filter((k) => g[k]).map((k) => `${k} ${g[k]}`).join("、")).join("；")}`);
   const dead0 = st.enemies.filter((e) => e.dead).length;
   const spirit = /強化精靈/.test(ss.type || "") && { buffs: [...(st.team.buffs || [])], reduces: [...(st.team.reduces || [])], stat: st.party.map((x) => ({ ...x.statUp })) };
+  if (ss.fx.some((g) => g.type === "panelSet")) st.team.panelSpecial = null; // 盤面轉換效果共用同一欄位（K10 玩家確認）：後放的轉換蓋掉先放的轉換與其附帶效果（本 SS 自己的 panelSpecial 之後才設）
+  u.hpAtCast = (u.hp / maxHp(st, u)) * 100;
   for (const f of bs.length ? ss.fx.flatMap((f) => boostSS(f, bs)) : ss.fx) ssEffect(st, u, f, ctx, { wasLB, totalBefore, ss });
+  u.hpAtCast = null;
   // 結晶「SS「X」的效果之外，再賦予…」：同一次 SS 多加的效果
   for (const f of [...openPots(u.card, u.spec), ...u.crystals.filter((c) => c.active)].flatMap((c) => c.fx).filter((g) => g.type === "ssAddFx" && g.skills.some((k) => base(k) === base(ss.type))).flatMap((g) => g.fx)) ssEffect(st, u, f, ctx, { wasLB, totalBefore, ss });
   // 雙重施放：期間符合的隊友放攻擊 SS（shortcut: fx 有傷害＝攻擊 SS，不含回合結束後傷害）→ 自動再發動一次，所有 fx 的效果值 ×mult（取最大者），目標重新挑（ssEffect 每次重算）
@@ -1275,7 +1278,7 @@ function ssEffect(st, u, f, ctx, meta) {
       if (tg.length) (st.team.asStateSp ||= []).push({ units: tg, states: f.states, eff: f.value, turns: f.turns, ss: f.ss });
       break;
     }
-    case "panelLink":st.team.panelLink = { count: f.count, turns: f.turns }; break; // 生成問題屬性連結：只記錄（連結盤面沒有數值效果）
+    case "panelLink": st.team.panelLink = { count: f.countIf && condOK(st, u, f.countIf.cond) ? f.countIf.count : f.count, left: f.turns, cats: f.cats }; break; // 連結題數：連結期間答對一題＝連續答對 N 題（見 answer）；cats＝連結類別，這題要標了才連到
     case "panelSpecial": { // 隨機效果：f.rand＝[{name,key,v,jack?,miss?}]，抽到哪個由手順指定（st.ssRnd），見 randPick
       if (f.rand) { st.team.panelSpecial = { ...f, pre: st.ssRnd || null, caster: u }; break; } // 每回合答題時各抽一次（見 answer 的盤面特殊效果）；pre＝施放那一回合 1PSS(連鎖) 指定的抽籤
       // unify：「X 的精靈越多又再提升（上限值：N）」＝依 X 精靈數取上限的比例（沿用統一系列 1:10% 2:15% 3:20% 4:25% 5:100%，推測）
@@ -1620,7 +1623,19 @@ function catStat(st, cat) {
     log(st, `　　${o.name} EX-AS：${cat} 類題 → 全體能力數值 +${c.atk}／+${c.hp}（上限 ${c.cap}）`);
   }
 }
+// 連結問題（panelLink）：連結期間答對一題（有連結類別的要標了符合的類別）＝連續答對 N 題，每題各自當一次答對結算（AS、連鎖 +1、每題加傷都算）；
+// SS 充能依題數（runTurn 回合結束補 N−1）；盤面附加效果（充能／連鎖／回復…）只發動一次（st.linkRepeat 時略過）。答錯照一般答錯，連結不觸發。
 function answer(st, ans) {
+  const L = st.team.panelLink, n = !ans.wrong && L?.left > 0 && (!L.cats || L.cats.includes(ans.cat)) ? L.count : 1;
+  st.linkExtra = 0;
+  if (n > 1) log(st, `　連結問題：連續答對 ${n} 題`);
+  for (let i = 0; i < n; i++) {
+    st.linkRepeat = i > 0; answer1(st, ans); if (i > 0) st.linkExtra++;
+    if (st.enemies.every((e) => e.dead)) break;
+  }
+  st.linkRepeat = false;
+}
+function answer1(st, ans) {
   const alive = () => st.party.filter((u) => !u.dead);
   // 答題顏色：手順指定 > 轉換格（整盤，或部分轉換且手順寫答轉換格） > 預設自然單色
   const pn = st.panel;
@@ -1653,15 +1668,16 @@ function answer(st, ans) {
   const selfDmg = () => { if (ans.selfDmgPct) alive().forEach((u) => { u.hp = Math.max(1, u.hp - ownLoss(st, u, maxHp(st, u) * ans.selfDmgPct / 100, "as")); }); };
   if (st.rules.selfDmgPanelBeforeAS) selfDmg();
   // 盤面特殊效果（特殊變換問題類型）：依題目顏色數取 c3／c2／c1，欄位 reduce／charge／chain／atk
-  const sp = !kd && (!pn || onConv) ? st.team.panelSpecial : null; // 有盤面狀態時，特殊效果只在轉換格上
+  const sp0 = !kd && (!pn || onConv || pn.turns > 0) ? st.team.panelSpecial : null, sp = sp0 && (!sp0.cats || sp0.cats.includes(ans.cat)) ? sp0 : null; // 有盤面狀態時，特殊效果只在轉換格上，但保留期內（pn.turns>0）每題都吃：「將2格問題類型化為X，並賦予…效果N回合」（K10 玩家確認）；cats＝連結類別的加傷只給連到的題
   st.team.panelAtk = 0; st.team.panelAsMult = 0;
   if (sp) {
     // fast＝「依據回答時間」的效果：assumeFastAnswer 關掉時（答不快）只付 HP 代價（slowHpCost）
     // byTime：[[秒, 累計效果]…]，取回答秒數以內最好的一段；沒有一段達標＝只付代價
     const tier = sp.byTime && [...sp.byTime].reverse().find(([sec]) => fastOK(st, sec));
-    let t = (sp.rand ? rollRand(st, sp) : sp.fast && !(sp.byTime ? tier : fastOK(st)) ? { hpCost: sp.slowHpCost } : sp.byTime ? tier[1] : colors >= 3 ? sp.c3 : colors >= 2 ? sp.c2 : sp.c1 || sp.c2) || {};
+    let t = (sp.rand ? (st.linkRepeat ? {} : rollRand(st, sp)) : sp.fast && !(sp.byTime ? tier : fastOK(st)) ? { hpCost: sp.slowHpCost } : sp.byTime ? tier[1] : colors >= 3 ? sp.c3 : colors >= 2 ? sp.c2 : sp.c1 || sp.c2) || {};
     // shortcut: 低 HP 判斷取「任一存活隊友 HP 在門檻以下」，之後要更精確再改成隊伍總 HP
     if (sp.alt && alive().some((u) => condOK(st, u, sp.alt.cond))) t = { ...t, ...(sp.alt.reduce != null ? { reduce: sp.alt.reduce } : {}), ...(sp.alt.atk != null ? { atk: sp.alt.atk } : {}) };
+    if (st.linkRepeat) t = { atk: t.atk, reduce: t.reduce, asMult: t.asMult }; // 連結問題的第 2 題起：盤面附加效果（充能／連鎖／回復／代價）不再發動
     st.team.panelAsMult = t.asMult ? t.asMult - 1 : 0;
     st.team.panelReduce = t.reduce || 0;
     if (t.charge) alive().forEach((u) => addCharge(st, u, t.charge));
@@ -1932,6 +1948,7 @@ export function runTurn(st, t) {
   if (st.team.domains) st.team.domains = st.team.domains.filter((d) => --d.left > 0);
   if (st.team.ssAmp && !won) st.team.ssAmp = st.team.ssAmp.filter((a) => --a.left > 0);
   if (st.team.ssField && !won) st.team.ssField = st.team.ssField.filter((a) => --a.left > 0);
+  if (st.team.panelLink && --st.team.panelLink.left <= 0) st.team.panelLink = null;
   if (st.panel) st.panel.turns = Math.max(0, st.panel.turns - 1);
   else { const sp = st.team.panelSpecial; if (sp && (sp.left = (sp.left ?? sp.turns ?? 1) - 1) <= 0) st.team.panelSpecial = null; } // 沒有盤面狀態的特殊效果：照 turns 回合數
   for (const e of st.enemies) {
@@ -1976,7 +1993,7 @@ export function runTurn(st, t) {
   if (st.team.allyWeak) st.team.allyWeak = st.team.allyWeak.filter((b) => --b.turns > 0);
   for (const k of ["stat", "chain"]) if (st.team.lawRev?.[k] > 0) st.team.lawRev[k]--;
   st.turnEnding = true; afterDamage(st, "turnEnd"); st.turnEnding = false;
-  if (answered && st.rules.baseChargeAt === "turnEnd") st.party.forEach((u) => addCharge(st, u, 1));
+  if (answered && st.rules.baseChargeAt === "turnEnd") st.party.forEach((u) => addCharge(st, u, 1 + (st.linkExtra || 0))); // 連結問題：答對 N 題充能 N
   const fd = st.team.field; // 反轉力場：答對／答錯把對象屬性精靈的充能扣回
   if (fd) { const n = t.answer?.wrong ? fd.wrong : fd.right; if (fd.turns <= fd.max && t.answer !== null && !cleared) for (const u of st.party) if (!u.dead && inField(st, u)) u.charge = Math.max(0, u.charge - n); if (--fd.turns <= 0) st.team.field = null; }
   if (st.team.asSpecial && --st.team.asSpecial.turns <= 0) st.team.asSpecial = null;

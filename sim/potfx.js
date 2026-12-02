@@ -414,9 +414,17 @@ export function parseExEffect(text) {
       return "，";
     });
   }
+  // 顏色數量分段「再加重傷害」＝增量（K10 玩家確認）：「…並加重傷害（效果值：500），任務中回答的問題類型的顏色數量為15種顏色以上時再貫穿防禦，加重傷害（效果值：1000），30種顏色以上時又再加重傷害（效果值：1500）」＝500／15 色 +1000／30 色再 +1500（共 3000）。mods.when 每段只放增量，引擎 exWhen 達標的段全部加總
+  take(new RegExp(`，?(?:任務中)?回答的問題類型(?:的)?顏色(?:總)?數量為(\\d+)種顏色以上時，?(?:再?貫穿((?:${PNAME})(?:[、・及](?:${PNAME}))*)，)?(?:又)?再?加重傷害（效果值：(\\d+)）((?:，\\d+種顏色以上時(?:又)?再加重傷害（效果值：\\d+）)*)`), (a) => {
+    const w = { cond: { colorsTotalAtLeast: Number(a[1]) }, eff: Number(a[3]) }; if (a[2]) w.pierce = pierceOf(a[2]); (out.mods.when ||= []).push(w);
+    for (const t of a[4].matchAll(/(\d+)種顏色以上時(?:又)?再加重傷害（效果值：(\d+)）/g)) out.mods.when.push({ cond: { colorsTotalAtLeast: Number(t[1]) }, eff: Number(t[2]) });
+  });
   // 「任務中回答的問題類型的顏色數量為15種顏色以上時再貫穿防禦・阻隔傷害」（只有貫穿；後面帶「加重傷害（效果值）」的總值／增量不明，留 rest）＝條件式貫穿（mods.when，同上 whenParse）；要比下面無條件的「貫穿X」先取走
   take(new RegExp(`，?(?:任務中)?回答的問題類型(?:的)?顏色(?:總)?數量為(\\d+)種顏色以上時再?貫穿((?:${PNAME})(?:[、・及](?:${PNAME}))*)(?![、・及，]*[防阻屬鐵多])(?!，加重傷害)`), (a) => { (out.mods.when ||= []).push({ cond: { colorsTotalAtLeast: Number(a[1]) }, pierce: pierceOf(a[2]) }); });
   take(/依照裝備中的潛在結晶數(?:提升|加重)傷害（0個：(\d+)[、，]1個(以上)?：(\d+)(?:[、，]2個(以上)?：(\d+))?）/, (a) => { out.mods.effV = { byCrystals: a[5] != null ? [Number(a[1]), Number(a[3]), Number(a[5])] : [Number(a[1]), Number(a[3])] }; });
+  // 接在上面條件式貫穿後面的「，8種顏色以上時又再加重傷害（效果值：700）」＝增量；這題的顏色數「問題類型擁有N種顏色（以上）時（又）再加重傷害（效果值：X）」也是增量（引擎 condOK colorsAtLeast）
+  take(/，?(?<!擁有)(\d+)種顏色以上時(?:又)?再加重傷害（效果值：(\d+)）/, (a) => { (out.mods.when ||= []).push({ cond: { colorsTotalAtLeast: Number(a[1]) }, eff: Number(a[2]) }); });
+  take(/，?問題類型擁有(\d)種顏色(?:以上)?時(?:又)?再加重(?:傷害)?（效果值：(\d+)）/, (a) => { (out.mods.when ||= []).push({ cond: { colorsAtLeast: Number(a[1]) }, eff: Number(a[2]) }); });
   // 「加重傷害（效果值：A，條件時：B）」＝條件成立時總值 B（加成＝B−A）
   take(/(?:加重|提升)傷害（效果值：(\d+)[，、](處於提升基礎能力數值狀態時|陷入特殊技能封印狀態時|HP(\d+)%(以上|以下)時)：(\d+)）/, (a) => {
     out.mods.eff = Number(a[1]); const d = Number(a[5]) - Number(a[1]);

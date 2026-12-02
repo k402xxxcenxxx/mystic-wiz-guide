@@ -310,6 +310,12 @@ export function parseSS(info, { type = "" } = {}) {
     fx.push({ type: "panelSet", colors, partial: cells, turns: n(m[3]), cond: lo }, { type: "panelSpecial", c1: o1, c2: o1, c3: o1, cond: lo },
       { type: "panelSet", colors, turns: n(m[7]), cond: hi },{ type: "panelSpecial", c1: o2, c2: o2, c3: o2, cond: hi });
   });
+  // 「賦予問題類型提升攻擊力的效果（效果值：A），問題類型擁有2種顏色時又再提升（效果值：B），問題類型擁有3種顏色時又再提升（效果值：C）」：「又再提升」是增量（K10 玩家確認同 EX-AS 加重傷害）：1 色 A、2 色 A+B、3 色 A+B+C；兩個欄位（連鎖數及攻擊力）各自累加
+  take(c, /賦予問題類型(提升攻擊力|增加連鎖數及提升攻擊力)的效果（效果值：(\d+)(?:、(\d+))?），問題類型擁有2種顏色時又再提升（效果值：(\d+)(?:、(\d+))?），問題類型擁有3種顏色時又再提升（效果值：(\d+)(?:、(\d+))?）/, (m) => {
+    const two = m[1] !== "提升攻擊力", mk = (a, b) => (two ? { chain: a, atk: b } : { atk: a });
+    const v = [[n(m[2]), n(m[3])], [n(m[4]), n(m[5])], [n(m[6]), n(m[7])]], acc = [v[0], [v[0][0] + v[1][0], v[0][1] + v[1][1]], [v[0][0] + v[1][0] + v[2][0], v[0][1] + v[1][1] + v[2][1]]];
+    fx.push({ type: "panelSpecial", c1: mk(...acc[0]), c2: mk(...acc[1]), c3: mk(...acc[2]) });
+  });
   // --- 盤面特殊效果（要比一般的「增加連鎖數」先比對）---
   take(c, /賦予(?:問題類型)?(增加連鎖數|提升攻擊力|技能充填)的效果（效果值：(\d+)(?:，處於詛咒或異常狀態時：\d+)?）(?:，問題類型擁有2種顏色以上時又再提升（效果值：(\d+)）)?(?:，(?:問題類型擁有)?3種顏色以上時又再提升（效果值：(\d+)）)?/, (m) => {
     if (!/問題類型/.test(text)) return false;
@@ -359,18 +365,27 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /賦予(?:問題類型)?AS倍率強化的效果（效果值：([\d.]+)倍?）/, (m) => panel({ asMult: Number(m[1]) }));
   take(c, /賦予提升攻擊力和AS倍率強化的效果（效果值：(\d+)、([\d.]+)倍?）/, (m) => panel({ atk: n(m[1]), asMult: Number(m[2]) }));
   // 連結同屬性問題 N 回合，每題答對傷害減少／提升：當成每題答題效果（panelSpecial）
-  // shortcut: 連結題數（2～4 個）不模擬，每題都吃效果；「造成的傷害會減少」是猜成「我方受到的傷害減少」（因為是增益技），有實戰資料再改
+  // 連結題數＝panelLink（引擎：連結期間答對一題＝連續答對 N 題，K10 玩家確認）；shortcut: 「同屬性」不檢查，每題答對都算連到；「造成的傷害會減少」是猜成「我方受到的傷害減少」（因為是增益技），有實戰資料再改
   take(c, /連結(\d+)個同屬性問題(\d+)回合[；，（]每(\d+)題回答正確時造成的傷害會(減少|提升)(?:（效果值：(\d+)）|「效果值：(\d+)」）)(?:（※[^）]*無效）)?/, (m) => {
     const o = { [m[4] === "減少" ? "reduce" : "atk"]: n(m[5] || m[6]) };
-    fx.push({ type: "panelSpecial", c1: o, c2: o, c3: o, turns: n(m[2]) });
+    fx.push({ type: "panelSpecial", c1: o, c2: o, c3: o, turns: n(m[2]) }, { type: "panelLink", count: n(m[1]), turns: n(m[2]) });
   });
   // 連結 N 個同屬性問題 M 回合，每題答對提升傷害（效果值：A）、處於詛咒或異常狀態時更高（效果值：B）：同上當成每題答題效果，alt＝異常狀態時改用較大值
   take(c, /連結(\d+)個同屬性問題(\d+)回合，每(\d+)題回答正確時，提升造成的傷害（效果值：(\d+)）(?:若處於詛咒或異常狀態，可造成的傷害更高（效果值：(\d+)）)?(?:（※[^）]*無效）)?/, (m) => {
     const o = { atk: n(m[4]) };
-    fx.push({ type: "panelSpecial", c1: o, c2: o, c3: o, turns: n(m[2]), ...(m[5] ? { alt: { cond: { abnormal: true }, atk: n(m[5]) } } : {}) });
+    fx.push({ type: "panelSpecial", c1: o, c2: o, c3: o, turns: n(m[2]), ...(m[5] ? { alt: { cond: { abnormal: true }, atk: n(m[5]) } } : {}) }, { type: "panelLink", count: n(m[1]), turns: n(m[2]) });
   });
-  // 生成問題屬性連結（只連結盤面、沒有數值效果）：記錄即可，引擎 panelLink 只留在 st.team.panelLink
-  take(c, /連結(\d+)個同屬性問題(\d+)回合(?:（※[^）]*無效）)?/, (m) => { fx.push({ type: "panelLink", count: n(m[1]), turns: n(m[2]) }); c.note.push("連結同屬性問題（盤面效果，只記錄）"); });
+  // 生成題型連結：「連結指定的三個同類型問題3回合，並且提升每題回答正確時造成的傷害（效果值：50）[，若處於我方施加的提升、降低能力數值狀態，則賦予相鄰隊友技能充填（效果值：2）]//【連結類別】動漫和遊戲、生活常識」
+  // 連結數＝兩／三個，或「依照HP／攻擊力能力數值…（連結數：2個，HP20000以上時：3個）」；只有標了連結類別的題才連到（cats），傷害提升也只吃連到的題。shortcut: 相鄰隊友充填當成發動時給一次（不分題數），有實戰資料再改
+  take(c, R("^(?:依照(HP|攻擊力)能力數值)?連結指定的(?:(.)個)?同類型問題(\\d+)回合，?(?:（連結數：(\\d)個，(?:HP|攻擊力)(\\d+)以上時：(\\d)個）|[並]?且?提升每題回答正確時造成的傷害（效果值：(\\d+)）(?:，若處於我方施加的提升、降低能力數值狀態，則賦予相鄰隊友技能充填（效果值：(\\d+)）)?)(?:（※[^）]*無效）)?//【連結類別】([^/]+)$"), (m) => {
+    const cats = m[9].split("、").map((x) => CAT[x]); if (cats.some((x) => !x)) return false;
+    const o = m[7] && { atk: n(m[7]) };
+    fx.push({ type: "panelLink", count: m[4] ? n(m[4]) : "兩三四五".indexOf(m[2]) + 2, turns: n(m[3]), cats, ...(m[1] ? { countIf: { cond: m[1] === "HP" ? { maxHpAtLeast: n(m[5]) } : { atkAtLeast: n(m[5]) }, count: n(m[6]) } } : {}) });
+    if (o) fx.push({ type: "panelSpecial", c1: o, c2: o, c3: o, cats, turns: n(m[3]) }); // cats＝只有連到的（標了連結類別的）題吃這個效果
+    if (m[8]) fx.push({ type: "chargeNeighbors", value: n(m[8]), cond: { statBoosted: true } });
+  });
+  // 生成問題屬性連結（沒有數值效果）：只有 panelLink（連結數、回合數）
+  take(c, /連結(\d+)個同屬性問題(\d+)回合(?:（※[^）]*無效）)?/, (m) => { fx.push({ type: "panelLink", count: n(m[1]), turns: n(m[2]) }); });
   // 依據回答時間賦予特殊效果：假設都答最快（rules.assumeFastAnswer，取最高階段）；「又再」＝與前一階段同類累加，同類無「再」＝取較大
   // 非EXCELLENT 才付 HP 代價 → 都答最快時不付；assumeFastAnswer 關掉時（engine）只付代價、沒有效果
   take(c, /(?:(\d+)回合之內，?)?依據回答時間賦予特殊效果（((?:[^（）]|（[^（）]*）)*)）(?:，?非EXCELLENT回答時消耗(?:全體)?隊友MAXHP的(\d+)%)?/, (m) => {
@@ -438,6 +453,20 @@ export function parseSS(info, { type = "" } = {}) {
   // 全體隊友每回合固定扣 HP，換 AS 倍率（隊伍精靈越多越高；HP 低時上限再提升）
   take(c, /全體隊友每回合HP減少(\d+)，隊伍中精靈越多，賦予提升AS攻擊倍率的效果(\d+)回合（上限值：([\d.]+)倍）(?:，剩餘HP在(\d+)%以下時上限值提升至([\d.]+)倍)?/, (m) => {
     fx.push({ type: "hpDrain", flat: n(m[1]) }, { type: "asMult", who: null, max: n(m[3]), turns: n(m[2]), ...(m[4] ? { alt: { cond: { hpBelow: n(m[4]) }, max: n(m[5]) } } : {}) });
+  });
+  // 能力數值犧牲大魔術（依本技能發動時的 HP 比例分三段，K10 玩家確認；段內效果的 HP 條件看「發動前」的 HP，cond.atCast）：
+  // 「並按照本技能發動時HP比例，賦予全體隊友能力數值下降的效果。//【HP超過80%】則消耗全體隊友MAXHP的80%，ATK：-500、HP：-2500//【HP80%以下，超過30%】恢復全體隊友MAXHP70%，ATK：-900、HP：-1500//【HP30%以下】改為賦予自身技能充填的效果（效果值：3），ATK：-1300」
+  // 能力數值下降＝全體隊友 statUp 負值；shortcut: HP 比例看施放者自己（不是全隊平均），有實戰資料再改
+  take(c, /，?並按照本技能發動時HP比例，賦予全體隊友能力數值下降的效果。\/\/【HP超過(\d+)%】則(?:消耗|使用)全體隊友MAXHP的(\d+)%，ATK：(-\d+)(?:、HP：(-\d+))?\/\/【HP\d+%以下，超過(\d+)%】恢復全體隊友MAXHP(\d+)%，ATK：(-\d+)、HP：(-\d+)\/\/【HP\d+%以下】改為賦予自身技能充填的效果（效果值：(\d+)），ATK：(-\d+)(?:、HP：(-\d+))?/, (m) => {
+    const hi = { not: { hpBelow: n(m[1]), atCast: true } }, mid = { hpBelow: n(m[1]), atCast: true, not: { hpBelow: n(m[5]), atCast: true } }, lo = { hpBelow: n(m[5]), atCast: true };
+    fx.push({ type: "teamDamagePct", pct: n(m[2]), cond: hi }, { type: "statUp", atk: n(m[3]), hp: n(m[4] || 0), cond: hi },
+      { type: "heal", pct: n(m[6]), cond: mid }, { type: "statUp", atk: n(m[7]), hp: n(m[8]), cond: mid },
+      { type: "chargeSelf", value: n(m[9]), cond: lo }, { type: "statUp", atk: n(m[10]), hp: n(m[11] || 0), cond: lo });
+  });
+  // 「賦予全體隊友能力數值下降的效果（攻擊力＆HP：5000），本技能發動時，若自己未處於隊友施加的提升、降低能力數值的狀態，再賦予左方相鄰的精靈技能充填的效果（效果值：3）」
+  // shortcut: 「未處於提升、降低狀態」沿用 noStatBoosted（只看提升，不看下降）；要精確再改
+  take(c, /，?並賦予全體隊友能力數值下降的效果（攻擊力＆HP：(\d+)），本技能發動時，若自己未處於隊友施加的提升、降低能力數值的狀態，再賦予左方相鄰的精靈技能充填的效果（效果值：(\d+)）/, (m) => {
+    fx.push({ type: "chargeSide", dir: -1, count: 1, value: n(m[2]), cond: { noStatBoosted: true } }, { type: "statUp", atk: -n(m[1]), hp: -n(m[1]) });
   });
   take(c, /每回合再?消耗(?:全體)?隊友MAXHP的?(\d+)%/, (m) => { fx.push({ type: "hpDrain", pct: n(m[1]) }); });
   take(c, /每回合消耗(?:自己|自身)?MAXHP的(\d+)%/, (m) => { fx.push({ type: "hpDrain", self: true, pct: n(m[1]) }); }); // 自己每回合扣血（持續回合取本技能的效果回合）
@@ -854,6 +883,8 @@ export function parseSS(info, { type = "" } = {}) {
   // --- 句型變體（2026-11-30 第二批）---
   // 犧牲魔術：效果值＝精靈數×N
   take(c, R("給予敵方(全體|單體)(AT)?(?:屬性)?傷害（效果值：精靈數×(\\d+)）"), (m) => { fx.push({ type: "damage", target: T(m[1]), attrs: attrList(m[2]).length ? attrList(m[2]) : ["self"], pct: 0, perAlive: n(m[3]), ignoreReflect }); });
+  // 能力數值犧牲大魔術：「（效果值：2500×精靈數）」＝精靈數×2500，同上（shortcut: 精靈數＝隊伍存活的精靈數，維基沒寫是否含倒下的，要再確認時改）
+  take(c, R("給予敵方(全體|單體)(AT)?(?:屬性)?傷害（效果值：(\\d+)×精靈數）"), (m) => { fx.push({ type: "damage", target: T(m[1]), attrs: attrList(m[2]).length ? attrList(m[2]) : ["self"], pct: 0, perAlive: n(m[3]), ignoreReflect }); });
   // 純屬性／融合／統一大魔術：沒寫基本效果值，只寫加重上限
   take(c, R("給予敵方(全體|單體)(AT)屬性傷害(?=，(?:單.屬性的精靈越多|隊伍中(?:精靈)?持有的|隊伍中「純屬性：.」的精靈越多))"), (m) => { fx.push({ type: "damage", target: T(m[1]), attrs: attrList(m[2]), pct: 0, ignoreReflect }); });
   take(c, /，?(?:單|隊伍中「純屬性：)(.)(?:屬性|」)的精靈越多則再加重傷害（上限值：(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByPure = { attr: m[1], max: n(m[2]) }; });
