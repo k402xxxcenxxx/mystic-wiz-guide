@@ -2929,7 +2929,7 @@ test("k7-2 若攻擊力能力數值在N以上：用最終攻擊力（放 SS 當�
 });
 snapTest("k7-3 AS次數大魔術的分段 AS倍率強化（純屬性光越多上限越高、若HP>30000＝施放者 HP 上限）", () => {
   const w = W("ss2"), r = parseSS(w["這裡可以下水喔～"].info, { type: w["這裡可以下水喔～"].type });
-  assert.equal(r.status, "partial"); assert.match(r.rest, /^\/\/【60次以上】/, "只剩 60 次以上的無防禦沒建模");
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx.find((f) => f.type === "noDef"), { type: "noDef", who: { pure: "光" }, turns: 2, what: ["防禦", "屬性吸收", "屬性免疫", "多層防護", "防護牆"], plus: 1000, cond: { counterAtLeast: { k: "asCount", n: 60 } } }, "K8-4：60 次以上額外無防禦");
   const am = r.fx.filter((f) => f.type === "asMult");
   assert.deepEqual(am.map((f) => [f.max, f.turns, f.alt.max, f.alt.turns]), [[1.5, 2, 1.75, 3], [2, 2, 2.5, 3]]);
   assert.equal(r.fx.filter((f) => f.type === "chargeSide").length, 2, "相鄰＝左右各一");
@@ -3106,4 +3106,29 @@ test("k8-3 「AS與攻擊特殊技能狀態特效」解析＋攻擊 SS 也吃特
     runTurn(st, { ss: [{ pos: 1 }], answer: null }); return 1e9 - st.enemies[0].hp;
   };
   assert.ok(run(true) > run(false) * 1.5, "敵人中毒：攻擊 SS 倍率 +300%");
+});
+
+test("k8-4 無防禦：解析（各種對象／貫穿後加重／複屬性轉換貫穿對象）＋引擎（AS 貫穿、貫穿後 +N、承受傷害貫穿減傷）", () => {
+  let r = parseSS("賦予隊伍中「主屬性：雷、複屬性：水」的全體隊友「發動AS時貫穿敵方防禦、屬性吸收、屬性免疫、多層防護、防護牆，若貫穿後又再提升傷害（效果值：1500）」的效果5回合，在無防禦期間承受傷害會貫穿防禦，不會發動爆擊（僅會心的刻印有效）", { type: "無防禦" });
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "noDef", who: { main: "雷", sub: "水" }, turns: 5, what: ["防禦", "屬性吸收", "屬性免疫", "多層防護", "防護牆"], plus: 1500 }]);
+  r = parseSS("賦予「純屬性：火」的自身「AS發動時貫穿敵人的防禦，物理反擊，多重式物理反擊」的效果3回合，在無防禦期間承受傷害會貫穿防禦，不會發動爆擊（僅會心的刻印有效）", { type: "無防禦" });
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "noDef", self: true, who: { pure: "火" }, turns: 3, what: ["防禦", "物理反擊", "多重式物理反擊"] }]);
+  r = parseSS("賦予隊伍中「純屬性：光」的全體隊友「發動AS時貫穿敵方防禦、屬性吸收、屬性免疫、多層防護、防護牆，若貫穿後又再提升傷害（效果值：811）」的效果4回合，並賦予自身技能充填的效果（效果值：2），在無防禦期間承受傷害會貫穿防禦，不會發動爆擊（僅會心的刻印有效）", { type: "無防禦" });
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx.map((f) => f.type), ["noDef", "chargeSelf"]); assert.equal(r.fx[0].plus, 811);
+  r = parseSS("賦予隊伍中「主屬性：火、光、闇、複屬性：光、闇、火」的全體隊友「發動AS時貫穿敵方防禦、屬性吸收、屬性免疫、多層防護、防護牆、多重物理反擊，若貫穿後又再提升傷害（效果值：1500）」的效果5回合，在無防禦期間承受傷害會貫穿防禦，不會發動爆擊（僅會心的刻印有效）；剩餘HP在61％以上時，會額外消耗61%全體HP，額外貫穿物理反擊，且貫穿後提升傷害值為（效果值：1700）；剩餘HP在61％以下時，會額外恢復20%HP", { type: "無防禦" });
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx[0].hpSplit, { at: 61, cost: 61, plus: 1700, heal: 20 });
+  r = parseSS("20回合之內，賦予自己以及「主屬性：水、複屬性：火」相鄰隊友將複屬性轉換為光屬性的效果，並賦予全體隊友無防禦（持續回合數：20）和反轉屬性無效（持續回合數：20）的效果，且再賦予自己技能充填的效果（效果值：3）//【貫穿對象】防禦、阻隔傷害", { type: "複屬性轉換" });
+  assert.deepEqual(r.fx[0], { type: "noDef", turns: 20, what: ["防禦", "阻隔傷害"] });
+  // 引擎：自身無防禦 → AS 不吃防禦減輕、貫穿後 +1000%；承受傷害無視我方減傷
+  const fx = [{ type: "noDef", self: true, turns: 3, what: ["防禦", "屬性吸收", "阻隔傷害"], plus: 1000 }];
+  const run = (noDef, mod) => {
+    const st = team([{ attr: ["闇"], ...asOnly, ss1: { name: "無", cd: 1, fx: noDef ? fx : [] } }], [{ pos: "中", attr: "光", hp: 1e9, cycle: [[{ type: "attackAll", dmg: 1000 }]] }]);
+    st.party[0].takenMult = 0.5; mod?.(st.enemies[0]); runTurn(st, { ss: [{ pos: 1 }], answer: { color: "闇" } });
+    return { dmg: 1e9 - st.enemies[0].hp, taken: maxHp(st, st.party[0]) - st.party[0].hp };
+  };
+  const defs = (e) => { e.defs = [{ rate: 50, left: 9 }]; };
+  assert.ok(run(true, defs).dmg > run(false, defs).dmg * 2, "貫穿防禦＋貫穿後加重");
+  assert.ok(run(false, defs).dmg < run(false).dmg * 0.6, "沒無防禦時防禦照吃");
+  assert.equal(run(true).dmg < run(true, defs).dmg, true, "敵人有東西可貫穿才加重（沒防禦的敵人不加）");
+  assert.ok(run(true).taken > run(false).taken * 1.5, "無防禦期間承受傷害貫穿我方減傷（takenMult 0.5 無效）");
 });

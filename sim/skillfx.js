@@ -164,6 +164,31 @@ export function parseSS(info, { type = "" } = {}) {
       if (t.a[2]) for (const dir of [-1, 1]) fx.push({ type: "chargeSide", dir, count: 1, value: n(t.a[2]), cond });
     });
   });
+  // 無防禦（K8-4，玩家確認：全做）：期間內指定隊友（純屬性X／主屬性X複屬性Y／自身）發動 AS 時貫穿敵方防禦、屬性吸收、屬性免疫、多層防護、防護牆（物理反擊類也算防禦；敵方屬性免疫／防護牆沒建模＝沒東西可貫穿），
+  // 「若貫穿後又再提升傷害（效果值：N）」＝敵人身上真的有被貫穿的東西時 AS 效果值 +N；「在無防禦期間承受傷害會貫穿防禦（我方減傷／阻隔無效），不會發動爆擊」＝引擎 hurtAlly 貫穿（敵方爆擊沒建模）
+  const NODEF_W = "(?:發動AS時|AS發動時)貫穿敵(?:方|人的)?防禦((?:[、，][^，、」（]+?)*?)(?:，若貫穿後又再提升傷害（效果值：(\\d+)）)?";
+  const NODEF_CORE = "在無防禦期間承受傷害會貫穿防禦，不會發動爆擊（僅會心的刻印有效）", NODEF_END = "，" + NODEF_CORE;
+  const noDefWho = (a) => { // 「主屬性：火、光、闇、複屬性：光、闇、火」（多個主屬性／複屬性）也行
+    let m = a.match(/主屬性：(.+)、複屬性：(.+?)[」＞]/); if (m) { const o = m[1].split("、").flatMap((x) => m[2].split("、").map((y) => ({ main: x, sub: y }))); return o.length === 1 ? o[0] : { or: o }; }
+    return parseWho(a);
+  };
+  const noDefWhat = (head, tail) => ["防禦", ...String(tail || "").split(/[、，]/).filter(Boolean)].map((x) => x.replace(/^貫穿/, ""));
+  take(c, new RegExp("^賦予(?:隊伍中(「[^」]+」)的全體隊友|(「[^」]+」)的自身)「" + NODEF_W + "」的效果(\\d+)回合(?:" + NODEF_END + "(?:；剩餘HP在(\\d+)[%％]以上時，會額外消耗(\\d+)%全體HP，額外貫穿物理反擊，且貫穿後提升傷害值為（效果值：(\\d+)）；剩餘HP在\\d+[%％]以下時，會額外恢復(\\d+)%HP)?|(?=，並賦予自身技能充填的效果（效果值：\\d+）[，\\s]*" + NODEF_CORE + "))"), (m) => {
+    const who = noDefWho(m[1] || m[2]); if (!who) return false;
+    fx.push({ type: "noDef", ...(m[2] ? { self: true } : {}), who, turns: n(m[5]), what: noDefWhat(0, m[3]), ...(m[4] ? { plus: n(m[4]) } : {}), ...(m[6] ? { hpSplit: { at: n(m[6]), cost: n(m[7]), plus: n(m[8]), heal: n(m[9]) } } : {}) });
+  });
+  take(c, new RegExp("[，\\s並]*" + NODEF_CORE), () => { if (!fx.some((f) => f.type === "noDef")) return false; }); // 充填那段被別的規則吃掉後留下的尾句
+  // 這裡可以下水喔～【60次以上】：額外賦予「純屬性：光」隊友無防禦（沿用前面「一定次數以上再賦予…以及無防禦效果」的對象）
+  take(c, new RegExp("//【(\\d+)次以上】額外賦予無防禦「" + NODEF_W + "」的效果(\\d+)回合" + NODEF_END), (m) => {
+    if (!amWho) return false;
+    fx.push({ type: "noDef", who: amWho, turns: n(m[4]), what: noDefWhat(0, m[2]), ...(m[3] ? { plus: n(m[3]) } : {}), cond: tierCond("個", m[1]) });
+  });
+  // 複屬性轉換類：「賦予全體隊友無防禦（持續回合數：N）和反轉屬性無效（…）的效果…//【貫穿對象】防禦、阻隔傷害」（反轉屬性無效沒建模，留 rest）
+  take(c, /賦予全體隊友無防禦（持續回合數：(\d+)）(?=和反轉屬性無效（持續回合數：\d+）的效果.*\/\/【貫穿對象】([^/]+)$)/, (m) => {
+    const what = c.rest.match(/\/\/【貫穿對象】([^/]+)$/)?.[1].split("、"); if (!what) return false;
+    fx.push({ type: "noDef", turns: n(m[1]), what });
+  });
+  take(c, /\/\/【貫穿對象】[^/]+$/, () => { if (!fx.some((f) => f.type === "noDef")) return false; });
   // 「60個以上弱化效果值提升為75，持續回合數提升為5」：前面那個全屬性弱化改成「未滿 N 個」，另加高一階的
   take(c, /[，、]?(\d+)([個次])以上弱化效果值提升為(\d+)，持續回合數提升為(\d+)/, (m) => {
     const w = last(fx, "attrWeaken"); if (!w || w.cond) return false;

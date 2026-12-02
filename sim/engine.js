@@ -589,6 +589,10 @@ const randOf = (ss) => { const r = ss?.fx?.find((f) => f.rand)?.rand; return r ?
 const needsPick = (ss) => !!ss?.fx?.some((f) => (f.one && ["chainOnHit", "chargeTeam", "heal", "guts"].includes(f.type)) || f.to === "one" || f.who === "one"); // 這個 SS 要選一位隊友（手順編輯器出現選擇）
 // 扣血／吃強化的對象：neighbors＝左右鄰；one＝單一隊友（pickOne）；selfNeighbors＝自己加左右鄰
 const drainUnits = (st, u, w) => { const nb = [st.party[u.slot - 1], st.party[u.slot + 1]].filter((x) => x && !x.dead); return w === "one" ? [pickOne(st, u)].filter(Boolean) : w === "selfNeighbors" ? [u, ...nb] : nb; };
+// 無防禦（K8-4）：st.team.noDefs ＝ [{units, turns, pierce:{def,absorb,block,barrier}, plus}]；防禦類（含物理反擊）／屬性吸收／阻隔傷害／多層防護各對應 hitEnemy 的 pierce 旗標，屬性免疫／防護牆敵方沒建模
+const NODEF_KEY = { 防禦: "def", 物理反擊: "def", 多重式物理反擊: "def", 多重物理反擊: "def", 屬性吸收: "absorb", 阻隔傷害: "block", 多層防護: "barrier" };
+const noDefOf = (st, u) => { const l = (st.team.noDefs || []).filter((b) => b.units.includes(u)); return l.length ? { pierce: Object.assign({}, ...l.map((b) => b.pierce)), plus: Math.max(...l.map((b) => b.plus || 0)) } : null; };
+const pierceable = (e, attr, p) => (p.def && ((e.defs || []).length > 0)) || (p.absorb && (e.absorbs || []).some((f) => !f.attrs || f.attrs.includes(attr))) || (p.barrier && e.barrier[attr]?.value > 0) || (p.block && e.block > 0); // 「貫穿後」：敵人身上真有被貫穿的東西
 const countWho = (st, who) => st.party.filter((x) => !x.dead && whoMatch(x, who)).length;
 // 自己左右鄰近的「同屬性（主屬性相同）」隊友數
 const sameNeighbors = (st, u, exact) => drainUnits(st, u, "neighbors").filter((x) => (exact ? x.attrs.join() === u.attrs.join() : x.attrs[0] === u.attrs[0])).length; // exact：主、複屬性完全相同
@@ -625,6 +629,7 @@ function allyCost(st, pct, kind, floor) {
 }
 function hurtAlly(st, u, raw, phase, why, src, pierce) {
   if (u.dead) return;
+  if (!pierce && noDefOf(st, u)) pierce = true; // 無防禦期間承受傷害會貫穿防禦（我方減傷／阻隔無效）；不會發動爆擊＝敵方爆擊沒建模
   let d = pierce ? raw : raw * takenMult(st, u, phase, src?.attr, src?.race); // pierce：貫穿防禦攻擊，無視我方減傷、固定減傷、阻隔 // shortcut: 來襲攻擊的屬性＝敵人本身屬性，要精準再讀敵方技能的屬性
   for (const t of pierce ? [] : u.takenFlat) if (!t.attrs || (src?.attr && t.attrs.includes(src.attr))) d = Math.max(0, d - t.value);
   if (phase === "enemy" && u.counter?.charge && u.counter.turns > 0) addCharge(st, u, u.counter.charge + (u.curse > 0 ? u.counter.chargeCursed : 0)); // 「每遭到敵人的技能攻擊便讓技能充填+N，遭到詛咒時再加M」（每一下攻擊算一次）
@@ -880,7 +885,7 @@ function advanceTeam(st, n) { // 領域（全隊）效果
   if (t.allyWeak) t.allyWeak = t.allyWeak.filter((b) => (b.turns -= n) > 0);
   if (t.allyDots) t.allyDots = t.allyDots.filter((b) => (b.left -= n) > 0);
   for (const k of ["stat", "chain"]) if (t.lawRev?.[k] > 0) t.lawRev[k] = Math.max(0, t.lawRev[k] - n);
-  for (const k of ["buffs", "reduces", "asMults", "asExtras", "chainHits", "fieldChains", "asBoosts", "covers", "asStateSp", "ssTwices"]) t[k] = (t[k] || []).filter((b) => (b.turns -= n) > 0);
+  for (const k of ["buffs", "reduces", "asMults", "asExtras", "chainHits", "fieldChains", "asBoosts", "covers", "asStateSp", "ssTwices", "noDefs"]) t[k] = (t[k] || []).filter((b) => (b.turns -= n) > 0);
   for (const r of [t.regen, ...(t.regenPlus || [])]) if (r?.turns > 0) r.turns = Math.max(0, r.turns - n);
   if (t.drain?.turns > 0) t.drain.turns = Math.max(0, t.drain.turns - n);
   if (t.guts && (t.guts.turns -= n) <= 0) t.guts = null;
@@ -1261,6 +1266,14 @@ function ssEffect(st, u, f, ctx, meta) {
       const o = f.unify && { [f.unify.key]: Math.round(f.unify.cap * tier(UNIFY_SCALE, countWho(st, f.unify.who))) };
       st.team.panelSpecial = o ? { ...f, c1: o, c2: o, c3: o } : { ...f };
       break;
+    }
+    case "noDef": { // 賦予無防禦：指定隊友 N 回合內 AS 貫穿防禦等、承受傷害貫穿防禦；hpSplit（漩渦穴位破）＝剩餘 HP ≥at% 時消耗全體 HP cost%、加重改成 plus、多貫穿物理反擊，否則全體回復 heal%
+      const tg = f.self ? [u] : st.party.filter((x) => !x.dead && whoMatch(x, f.who));
+      let what = f.what, plus = f.plus || 0;
+      if (f.hpSplit) { if (condOK(st, u, { hpAbove: f.hpSplit.at })) { plus = f.hpSplit.plus; what = [...what, "物理反擊"]; allyCost(st, f.hpSplit.cost, "ss", 0); } else st.party.filter((x) => !x.dead).forEach((x) => healUnit(st, x, maxHp(st, x) * f.hpSplit.heal / 100)); } // shortcut: 消耗 HP 沿用 teamDamagePct（可致死），要精準再問
+      const pierce = {}; for (const w of what) if (NODEF_KEY[w]) pierce[NODEF_KEY[w]] = true;
+      if (tg.length) (st.team.noDefs ||= []).push({ units: tg, turns: f.turns, pierce, plus });
+      log(st, `　　無防禦 ${f.turns} 回合：${tg.map((x) => x.name).join("、")}（AS 貫穿${what.join("、")}${plus ? `，貫穿後 +${plus}` : ""}）`); break;
     }
     case "ssTwice": { // 賦予攻擊特殊技能連續發動 2 次（見 useSS）；同類狀態重複賦予時舊的被蓋掉
       const mult = f.alt && condOK(st, u, f.alt.cond) ? f.alt.mult : f.mult;
@@ -1797,13 +1810,14 @@ function asEffect(st, u, f, ctx, target, mult) {
       if (f.onlyRace) targets = targets.filter((e) => f.onlyRace.includes(e.race)); // 種族特效 AS 只打符合種族的敵人
       const split = f.target === "spread" ? Math.max(1, targets.length) : 1;
       let tot = 0;
+      const nd = noDefOf(st, u); // 無防禦
       for (const e of targets) {
         const sp = (f.perPartyAttr ? f.perPartyAttr * Math.min(5, st.party.filter((x) => !x.dead && x.attrs.includes(e.attr)).length) : 0) + (f.special && f.special.attrs.includes(e.attr) && condOK(st, u, f.special.cond, ctx.colors) ? f.special.eff : 0) + [...(ctx.ex?.specials || []), ...(f.stateSpecial || []), ...(st.team.asStateSp || []).filter((b) => b.units.includes(u)).map((b) => ({ states: b.states, eff: b.eff }))].reduce((a, s) => a + (s.party ? (st.party.some((x) => !x.dead && x.attrs.includes(e.attr)) ? s.eff + s.per * Math.min(5, st.party.filter((x) => !x.dead && x.attrs.includes(e.attr)).length - 1) : 0) : (s.attrs ? s.attrs.includes(e.attr) : enemyHas(e, s.states)) ? s.eff : 0), 0) + [].concat(f.raceSpecial || []).reduce((a, r) => a + (r.races.includes(e.race) !== !!r.except ? r.eff : 0), 0); // raceSpecial 可以是陣列；except＝「X 以外」
         const cp = critOf(st, u, ctx.colors);
-        const raw = (1 + cp / 100 * (st.rules.critMult - 1)) * atkOf(st, u) * (100 + eff + sp) / 100 * (1 + (st.chain + (st.team.chainTemp || 0)) / 100) * advFor(st, u).dealt * u.dmgMult * (u.colorMult && ctx.colors >= u.colorMult.n ? u.colorMult.value : 1) * selfMult * mult / split; // colorMult：shortcut 「答對 N 色」當成 N 色以上，要精準再改成剛好 N 色
+        const raw = (1 + cp / 100 * (st.rules.critMult - 1)) * atkOf(st, u) * (100 + eff + sp + (nd?.plus && pierceable(e, u.attrs[0], nd.pierce) ? nd.plus : 0)) / 100 * (1 + (st.chain + (st.team.chainTemp || 0)) / 100) * advFor(st, u).dealt * u.dmgMult * (u.colorMult && ctx.colors >= u.colorMult.n ? u.colorMult.value : 1) * selfMult * mult / split; // colorMult：shortcut 「答對 N 色」當成 N 色以上，要精準再改成剛好 N 色
         // AS 連擊：每一下都是完整效果值（沿用 5-1 校驗過的算法）；SS 多重魔術才是平分
         // 鐵壁：只有爆擊打得進去（期望值＝爆擊率×爆擊傷害）；黃金鐵壁連爆擊也擋
-        const pierce = ctx.ex?.pierce; // EX-AS 貫穿：只無視寫到的那一類（防禦／阻隔傷害；屬性吸收沒模擬），鐵壁、結界照擋
+        const pierce = nd ? { ...ctx.ex?.pierce, ...Object.fromEntries(Object.keys(nd.pierce).map((k) => [k, true])) } : ctx.ex?.pierce; // 無防禦＋EX-AS 貫穿：只無視寫到的那一類（防禦／阻隔傷害；屬性吸收沒模擬），鐵壁、結界照擋
         const wall = e.ironwall && e.ironwall !== "gold" && cp > 0 && !pierce?.iron, hraw = wall ? raw / (1 + cp / 100 * (st.rules.critMult - 1)) * st.rules.critMult * cp / 100 : raw;
         for (let i = 0; i < hits; i++) { const d = hitEnemy(st, e, hraw, u.attrs[0], "as", { pierceBarrier: f.pierceBarrier || pierce?.barrier, pierceIronwall: wall || pierce?.iron, pierce, phase: "answer", by: u }); tot += d; if (d > 0) count(st, "asHits", 1); for (const t of [1e5, 1.3e5, 1.5e5, 2e5, 2.5e5]) if (d >= t) count(st, "big" + t, 1); }
         counterBack(st, e, u);
@@ -1922,7 +1936,7 @@ export function runTurn(st, t) {
   for (const r of [st.team.regen, ...(st.team.regenPlus || [])]) if (r?.turns > 0) { alive.filter((u) => (!u.inL || r.exas) && (!r.units || r.units.includes(u))).forEach((u) => { const h = maxHp(st, u) * r.pct / 100 * advFor(st, u).heal; if (healRevOn(st, u)) hurtHeal(st, u, h); else u.hp = Math.min(maxHp(st, u), u.hp + h); }); if (!won) r.turns--; }
   if (st.team.drain?.turns > 0) { const d = st.team.drain; (d.self ? alive.filter((x) => x === d.self) : d.units ? alive.filter((x) => d.units.includes(x)) : alive).forEach((u) => { u.hp = Math.max(1, u.hp - ownLoss(st, u, d.flat ?? maxHp(st, u) * d.pct / 100)); }); st.team.drain.turns--; }
   for (const b of st.team.buffs || []) if (b.drain) st.chain = Math.max(0, st.chain - b.drain); // 犧牲連鎖強化：每回合扣連鎖
-  if (!won) for (const k of ["buffs", "reduces", "asMults", "asExtras", "chainHits", "fieldChains", "asBoosts", "covers", "asStateSp", "ssTwices"]) st.team[k] = (st.team[k] || []).filter((b) => --b.turns > 0);
+  if (!won) for (const k of ["buffs", "reduces", "asMults", "asExtras", "chainHits", "fieldChains", "asBoosts", "covers", "asStateSp", "ssTwices", "noDefs"]) st.team[k] = (st.team[k] || []).filter((b) => --b.turns > 0);
   for (const b of st.team.chainHits || []) { b.gained = 0; b.extended = false; }
   if (!won) st.party.forEach((u) => { if (u.counter && --u.counter.turns <= 0) u.counter = null; if (u.invul > 0) u.invul--; if (u.asAll > 0) u.asAll--; });
   if (!won) for (const u of st.party) if (u.exas && u.ex.in && u.ex.left != null && --u.ex.left <= 0) { u.inL = false; exLeave(st, u, "持續回合結束"); } // EX-AS 的 L：持續回合到就離開（條件式的靠 exLeaveCheck）
