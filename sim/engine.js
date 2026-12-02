@@ -457,7 +457,9 @@ export function condOK(st, u, cond, colors = 1) {
   if (cond.hpOver != null && u.hp <= cond.hpOver) return false; // 「HP>40000」＝現在 HP 的絕對值
   if (cond.cursed && !(u.curse > 0)) return false;
   if (cond.catsAtLeast && cond.catsAtLeast.cats.reduce((a, k) => a + (st.counters?.["cat:" + k] || 0), 0) < cond.catsAtLeast.n) return false; // 回答類別次數（手順 (文) 標記的答題，任務累計）
-  if (cond.catIn && !(cond.catIn.includes(st.curCat) || (cond.catIn.includes("特") && st.team.panelSpecial))) return false; // 這一題的類別（特＝特殊問題類型：手順標 (特) 或盤面有特殊效果）
+  if (cond.catsBelow && cond.catsBelow.cats.reduce((a, k) => a + (st.counters?.["cat:" + k] || 0), 0) >= cond.catsBelow.n) return false; // 類別次數分段的上界（高一階時換成更強的）
+  if (cond.catIn &&!(cond.catIn.includes(st.curCat) || (cond.catIn.includes("特") && st.team.panelSpecial))) return false; // 這一題的類別（特＝特殊問題類型：手順標 (特) 或盤面有特殊效果）
+  if (cond.not && condOK(st, u, cond.not, colors)) return false; // 「未達」：分段效果的低一階（高一階條件的否定）
   if (cond.or && !cond.or.some((x) => condOK(st, u, x, colors))) return false;
   if (cond.subSeal && !u.subSeal) return false; if (cond.noSubSeal && u.subSeal) return false; // 複屬性封印中（施放者）
   if (cond.noStatBoosted && ((u.swap && !u.swap.enemy) || u.statUp.atk > 0 || u.statUp.hp > 0)) return false;
@@ -741,7 +743,7 @@ function enemyAction(st, e, a, phase) {
     case "seal": { // what：all＝封印（SS／AS／EX-AS 全停）、ss＝特殊技能封印、as＝答題技能封印
       const k = a.what === "ss" ? "sealSS" : a.what === "as" ? "sealAS" : "sealed";
       const imm = { ss: ["ssSeal"], as: ["asSeal"] }[a.what] || ["ssSeal", "asSeal"]; // EX-AS「指定敵方技能失效」：特殊技能封印／答題技能封印（封印＝兩者都要免疫）
-      (a.targets ? aimPick(alive, a, a.targets) : alive).forEach((u) => { if (!imm.every((w) => u.immune.has(w))) u[k] = Math.max(u[k] || 0, a.turns + 1); }); // +1：回合結束會先扣一次
+      (a.targets ? aimPick(alive, a, a.targets) : alive).forEach((u) => { if (!imm.every((w) => u.immune.has(w) || st.team.sealImm?.[w[0] === "s" ? "ss" : "as"] > 0)) u[k] = Math.max(u[k] || 0, a.turns + 1); }); // +1：回合結束會先扣一次
       log(st, `　${e.pos}：${{ ss: "特殊技能封印", as: "答題技能封印" }[a.what] || "封印"} ${a.turns} 回合`); break;
     }
     case "fear": { // 恐怖：依對象屬性、HP 條件封答題技能（as）或特殊技能（ss），直到發動的敵人或該隊友倒下
@@ -1496,7 +1498,8 @@ function ssEffect(st, u, f, ctx, meta) {
     case "chargeTeam": (f.one ? drainUnits(st, u, "one") : st.party).filter((x) => !x.dead && attrMatch(f.filter, x) && !inField(st, x)).forEach((x) => addCharge(st, x, f.value)); log(st, `　　充能 +${f.value}`); break;
     case "chargeSelf": addCharge(st, u, f.value); break;
     case "chargeLeft": { const x = st.party[u.slot - 1]; if (x) addCharge(st, x, f.value); break; }
-    case "abnImmune": st.team.abnImmune = Math.max(st.team.abnImmune || 0, f.turns); log(st, `　　全體隊友異常狀態失效 ${f.turns} 回合`); break; // shortcut: 只擋 ABN 那幾種敵方技能（詛咒／中毒／封印／恐怖／放電／死亡秒針），已經掛上的不解除
+    case "sealImmune": { const t = (st.team.sealImm ||= {}); for (const w of f.what) t[w] = Math.max(t[w] || 0, f.turns); log(st, `　　全體隊友${f.what.map((w) => ({ as: "答題技能", ss: "特殊技能" }[w])).join("、")}封印失效 ${f.turns} 回合`); break; } // 敵方封印（seal）打不上（見 seal 案例）
+    case "abnImmune":st.team.abnImmune = Math.max(st.team.abnImmune || 0, f.turns); log(st, `　　全體隊友異常狀態失效 ${f.turns} 回合`); break; // shortcut: 只擋 ABN 那幾種敵方技能（詛咒／中毒／封印／恐怖／放電／死亡秒針），已經掛上的不解除
     case "cleanseFear":st.party.forEach((x) => { x.fearSS = x.fearAS = null; }); st.team.healRev = null; log(st, `　　解除全體隊友的恐怖及回復反轉`); break;
     case "ssField": { // 領域效果（不是隊員身上的狀態）：施放當下定值；若處於 AS 倍率強化狀態，持續回合延長
       const left = f.turnsIfAsMult && (st.team.asMults || []).some((m) => m.turns > 0) ? f.turnsIfAsMult : f.turns;
@@ -1919,6 +1922,7 @@ export function runTurn(st, t) {
   if (!won && st.team.adversity > 0) st.team.adversity--;
   if (!won && st.team.allyBlockTurns > 0) st.team.allyBlockTurns--;
   if (!won && st.team.abnImmune > 0) st.team.abnImmune--;
+  for (const w in st.team.sealImm || {}) if (!won && st.team.sealImm[w] > 0) st.team.sealImm[w]--;
   if (!won && st.team.chainProtTurns > 0) st.team.chainProtTurns--;
   if (!won && st.team.chainCounterTurns > 0) st.team.chainCounterTurns--;
   if (!(st.team.chainProtTurns > 0)) st.team.chainGuard = null;

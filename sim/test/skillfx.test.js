@@ -3250,3 +3250,41 @@ test("k9-3 漩渦穴位破消耗 HP：發動者最低留 1，其他隊友照死�
   const t = team([{}]), u = t.party[0], m = maxHp(t, u);
   assert.equal(condOK(t, u, { statUpAtLeast: { hp: m } }), true); assert.equal(condOK(t, u, { statUpAtLeast: { hp: m + 1 } }), false);
 });
+
+test("k9-類別次數分段：一定次數以上再賦予…//【N次以上】（毒／封印失效／弱化／提昇／解除效果／AS倍率強化）＋突破極限倍率＋能力數值上限升階", () => {
+  const CW = { cond: { catsAtLeast: { cats: ["文", "理"], n: 5 } } };
+  let r = parseSS("無視技能反彈，給予敵方全體闇屬性傷害（效果值：100），並依照回答文科、理科類別的次數，再加重傷害（上限值：10次5400），一定次數以上再賦予敵方全體特殊效果//【0次以上】毒（效果值：33000，持續回合數：5）//【5次以上】毒（效果值：99000，持續回合數：5）", { type: "類型次數大魔術" });
+  assert.equal(r.status, "full", r.rest); assert.equal(r.fx[0].cond.catsBelow.n, 5); assert.equal(r.fx[1].value, 99000); assert.deepEqual(r.fx[1].cond, { catsAtLeast: { cats: ["文", "理"], n: 5 } }); assert.equal(r.fx[2].byCounter[0].max, 5400);
+  r = parseSS("無視技能反彈，給予敵方全體水屬性傷害（效果值：100），並依照回答動漫和遊戲、生活常識類別的次數，再加重傷害（上限值：15次為13500），一定次數以上再賦予全體隊友和敵方全體特殊效果//【0次以上】答題技能封印失效（持續回合數：2）//【5次以上】答題技能封印失效，特殊技能封印失效（持續回合數：2）。水屬性弱化（效果值：75，持續回合數：1）//【10次以上】異常狀態失效（持續回合數：2）。水屬性弱化（效果值：150，持續回合數：1）", { type: "類型次數大魔術" });
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx.filter((f) => f.type === "sealImmune").map((f) => f.what), [["as"], ["as", "ss"]]);
+  r = parseSS("無視技能反彈，給予敵方全體光屬性傷害（效果值：100，並依照回答文科、理科類別的次數，再加重傷害（上限值：10次5400），一定次數以上再賦予全體隊友特殊效果（並不會因使用特殊技能而重置次數）//【3次以上】提昇（傷害：300，會心：10%，自傷：10%，持續回合數：6）//【7次以上】提昇（傷害：650，會心：10%，自傷：10%，持續回合數：6）", { type: "類型次數大魔術" });
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx[1], { type: "atkBuff", value: 300, crit: 10, turns: 6, cond: { catsAtLeast: { cats: ["文", "理"], n: 3 }, catsBelow: { cats: ["文", "理"], n: 7 } } }); assert.equal(r.fx[0].type, "hpDrain");
+  r = parseSS("消耗全體隊友最大HP10%，無視技能反彈解除敵方全體的防禦、阻隔傷害、屬性吸收，並依照回答文科、理科類別的次數，有不同的效果。//【4次以上】額外解除技能反彈//【8次以上】改為消耗全體隊友最大HP5%，並再額外解除屬性結界", { type: "解除效果大魔術" });
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx.map((f) => f.type), ["teamDamagePct", "teamDamagePct", "dispel"]); assert.equal(r.fx[2].extra[1].what, "屬性結界");
+  r = parseSS("無視技能反彈解除敵方全體的防禦、阻隔傷害、屬性吸收，並給予水屬性傷害（效果值：1500），並依照回答文科、理科類別的次數，有不同的效果。//【4次以上】再解除多重反擊、鐵壁防禦，並加重傷害（效果值：700）//【8次以上】再額外解除SS抗性/AS弱化並再加重傷害（效果值：700）", { type: "解除效果大魔術" });
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx[1].extra.map((x) => x.value), [700, 700]);
+  r = parseSS("無視技能反彈，給予敵方全體火屬性傷害（效果值：100），並依照回答動漫和遊戲、生活常識、文科、理科、計算類別的次數，再加重傷害（上限值：15次為20000），一定次數以上再賦予「純屬性：火」的全體隊友AS倍率強化（「純屬性：火」的精靈越多則提升上限)，以及全體隊友提升AS攻擊次數和傷害的效果//【0次以上】AS倍率強化（上限：2.5倍，持續回合數：2；ATK大於25000時，提升上限：3倍，持續回合數：3）。提升AS攻擊次數和傷害（攻擊次數：2、傷害：500、持續回合數：2）//【5次以上】AS倍率強化（「上限：3倍，持續回合數：4；ATK大於25000時，提升上限：3.5倍，持續回合數：4）。提升AS攻擊次數和傷害（攻擊次數：2、傷害：1000、持續回合數：4）//【10次以上】AS倍率強化（提升上限：3.5倍，持續回合數：5；ATK大於25000時，提升上限：4倍，持續回合數：5）。提升AS攻擊次數和傷害（攻擊次數：2、傷害：1500、持續回合數：4）", { type: "類型次數大魔術" });
+  assert.equal(r.status, "full", r.rest); assert.equal(r.fx.filter((f) => f.type === "asMult").length, 3); assert.deepEqual(r.fx[0].alt, { cond: { statUpAtLeast: { atk: 25001 } }, max: 3, turns: 3 }); assert.deepEqual(r.fx[5], { type: "asExtra", who: null, times: 1, eff: 1500, turns: 4, cond: { catsAtLeast: { cats: ["動", "生", "文", "理", "算"], n: 10 } } });
+  r = parseSS("依照回答動漫和遊戲、生活常識類別的次數，提升隊伍中「純屬性：水」全體隊友提升能力數值上限值的效果5回合（效果值：2倍，5次以上：2.5倍，10次以上：3倍）和攻擊力＆HP能力數值在20000以上時賦予AS範圍轉為全體化的效果，且再賦予自己技能充填的效果（效果值：4）", { type: "突破極限" });
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx.filter((f) => f.type === "limitBreak").map((f) => f.mult), [2, 2.5, 3]); assert.deepEqual(r.fx.find((f) => f.type === "asAll").cond, { statUpAtLeast: { atk: 20000, hp: 20000 } });
+  r = parseSS("隊伍中「純屬性：光」精靈越多，賦予「純屬性：光」全體隊友提升能力數值的效果（攻擊力：6000，HP：9000），並依照回答文科、理科類別的次數提升上限值（上限值：9000，7次以上：15000，15次以上：21000）", { type: "統一強化" });
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx[0].extra.map((x) => x.capAdd), [6000, 6000]); assert.equal(r.fx[0].cap, 9000);
+  r = parseSS("賦予增加連鎖數的效果（效果值：4），且隊伍中「純屬性：火」的精靈越多，賦予「純屬性：火」的全體隊友提升能力數值的效果（攻擊力＆HP：8000、上限值：8000）", { type: "統一強化" });
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx[1], { type: "statUp", who: { pure: "火" }, atk: 8000, hp: 8000, scale: "unify", cap: 8000 });
+  // 引擎：catsBelow／catsAtLeast 分段只有一階生效；封印失效擋掉敵方封印
+  const st = team([{}]), u = st.party[0], two = (x) => condOK(st, u, { catsAtLeast: { cats: ["文"], n: 3 }, catsBelow: { cats: ["文"], n: 7 }, ...x });
+  st.counters = { "cat:文": 2 }; assert.equal(two(), false); st.counters["cat:文"] = 3; assert.equal(two(), true); st.counters["cat:文"] = 7; assert.equal(two(), false);
+  const sealed = (fx) => { const s = team([{ ss1: { name: "x", cd: 1, fx } }], [{ pos: "中", attr: "雷", hp: 1e9, cycle: [[{ type: "seal", what: "as", turns: 3 }]] }]); runTurn(s, { ss: fx.length ? [{ pos: 1 }] : [], answer: null }); return s.party[0].sealAS > 0; };
+  assert.equal(sealed([]), true); assert.equal(sealed([{ type: "sealImmune", what: ["as"], turns: 2 }]), false, "答題技能封印失效");
+});
+
+test("k9-將2格問題類型化為…（40連鎖／15色以上時全部）：低一階 cond.not、高一階 cond；引擎只套用符合的一階", () => {
+  const T = "將2格問題類型化為水、光屬性，並賦予增加連鎖數和提升攻擊力的效果2回合（效果值：5、100），40連鎖以上時所有問題類型化為水、光屬性，並賦予增加連鎖數和提升攻擊力的效果3回合（效果值：8、200）";
+  const r = parseSS(T, { type: "變換問題類型" });
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx.map((f) => f.type), ["panelSet", "panelSpecial", "panelSet", "panelSpecial"]);
+  assert.deepEqual(r.fx[0], { type: "panelSet", colors: ["水", "光"], partial: 2, turns: 2, cond: { not: { chainAtLeast: 40 } } }); assert.deepEqual(r.fx[3].c1, { chain: 8, atk: 200 });
+  const panel = (chain) => { const s = team([{ ss1: { name: "x", cd: 1, fx: r.fx } }]); s.chain = chain; runTurn(s, { ss: [{ pos: 1 }], answer: null }); return s.team.panelSpecial; };
+  assert.equal(panel(0).c1.chain, 5); assert.equal(panel(50).c1.chain, 8);
+  const c = parseSS("將2格問題類型化為火、水、雷屬性，並賦予技能充填和提升攻擊力的效果2回合（效果值：1、150），任務中回答的問題類型顏色數量為15種顏色以上時，所有問題化為火、水、雷屬性，並賦予技能充填和提升攻擊力的效果5回合（效果值：3、500）", { type: "變換問題類型" });
+  assert.equal(c.status, "full", c.rest); assert.deepEqual(c.fx[2].cond, { colorsTotalAtLeast: 15 }); assert.deepEqual(c.fx[3].c1, { charge: 3, atk: 500 });
+});
