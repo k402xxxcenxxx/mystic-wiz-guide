@@ -1328,7 +1328,7 @@ function parseAS0(info) {
   take(c, /依照裝備中的潛在結晶減輕全體隊友的全屬性傷害（0個：(\d+)，1個以上：(\d+)）/, (m) => { push({ type: "asPartyReduce", value: { byCrystals: [n(m[1]), n(m[2])] }, stages: 1, cap: Math.max(n(m[1]), n(m[2])) }); });
   take(c, /反轉主、複屬性的次數為(\d+)次以上時減輕全體隊友的全屬性傷害（效果值：(\d+)）/, (m) => { push({ type: "asPartyReduce", value: n(m[2]), stages: 1, cap: n(m[2]), cond: { counterAtLeast: { k: "swaps", n: n(m[1]) } } }); });
   // 「（效果值：A，處於提升基礎能力數值狀態時：B）」B 是總值（同 statBoosted 的連擊寫法：加成＝B−A）
-  take(c, /提升給予敵方單體的傷害（效果值：(\d+)，處於提升基礎能力數值狀態時：(\d+)）/, (m) => { push({ type: "asDamage", target: "single", eff: n(m[1]), extra: [{ cond: { statBoosted: true }, eff: n(m[2]) - n(m[1]) }] }); });
+  take(c, /提升給予敵方單體的傷害（效果值：(\d+)，(?:處於提升基礎能力數值|基礎能力數值在提升)狀態時：(\d+)）/, (m) => { push({ type: "asDamage", target: "single", eff: n(m[1]), extra: [{ cond: { statBoosted: true }, eff: n(m[2]) - n(m[1]) }] }); });
   take(c, /如果問題類型顏色數量為(\d)色以上則提升對敵方的傷害（效果值：(\d+)）/, (m) => { push({ type: "asDamage", target: "single", eff: n(m[2]), cond: { colorsAtLeast: n(m[1]) } }); }); // shortcut: 沒寫對象，當單體
   take(c, /，?自身處於詛咒、異常狀態時又再提升（效果值：(\d+)）/, (m) => { const d = last(fx, "asDamage"); if (!d) return false; (d.extra ||= []).push({ cond: { cursed: true }, eff: n(m[1]) }); }); // shortcut: 異常狀態沒建模，只看詛咒
   // 句子本身就含「N連鎖時」的分段寫法，要在 markConds 抽走條件之前比對
@@ -1962,7 +1962,13 @@ function parseAS0(info) {
   take(c, /，?「純屬性：(.)」時又再提升（效果值：(\d+)）/, (m) => { const b = last(fx, "asTeamBuff"); if (!b) return false; b.subBonus = { pure: m[1], value: n(m[2]) }; });
   take(c, /，?(?:問題類型的顏色(?:數)?增加時|依照問題類型的顏色數量)(?:再|又再|又)?(?:加重傷害|提升|回復更多)（效果值：(\d+)、(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.extra ||= []).push({ cond: { colorsAtLeast: 2 }, eff: n(m[1]) }, { cond: { colorsAtLeast: 3 }, eff: n(m[2]) - n(m[1]) }); });
   take(c, /，?擁有(\d)種顏色時(?:又再提升|追加回復)（效果值：(\d+)）/, (m) => addExtra({ colorsAtLeast: n(m[1]) }, n(m[2])));
+  // 依答題的題目類別（手順標 (文)(理) 等；cond.catIn）：「依照問答類型賦予增加連鎖數的效果（效果值：2，文科、理科：7）」＝該類別時改成 7（總值）
+  take(c, /依照問答類型賦予增加連鎖數的效果（效果值：(\d+)，([^：）]+)：(\d+)）/, (m) => { const cats = catList(m[2]); if (!cats) return false; fx.push({ type: "asChainAdd", value: n(m[1]), cond: { not: { catIn: cats } } }, { type: "asChainAdd", value: n(m[3]), cond: { catIn: cats } }); });
+  // 「連續攻擊敵方單體3次（效果值：100，提升基礎能力數值或強化反轉狀態時：800）」：statBoosted 含強化反轉；800 是總值（加成＝800−100，同上面提升給予敵方單體的傷害那條）
+  take(c, /連續攻擊敵方單體(\d+)次（效果值：(\d+)，(?:提升基礎能力數值或強化反轉|基礎能力數值提升或強化反轉)狀態時：(\d+)）/, (m) => { push({ type: "asDamage", target: "single", eff: n(m[2]), hits: n(m[1]), extra: [{ cond: { statBoosted: true }, eff: n(m[3]) - n(m[2]) }] }); });
+  take(c, /提升給予敵方(?:單體)?的傷害（HP50%以上時：(\d+)，HP75%以上時：(\d+)(?:，HP100%時：(\d+))?）/, (m) => { push({ type: "asDamage", target: "single", eff: 0, extra: [{ cond: { hpAbove: 50 }, eff: n(m[1]) }, { cond: { hpAbove: 75 }, eff: n(m[2]) - n(m[1]) }, ...(m[3] ? [{ cond: { hpAbove: 100 }, eff: n(m[3]) - n(m[2]) }] : [])] }); }); // 階梯：HP 未滿 50% 沒加成
   // s4：其他條件的加成
+  take(c, /[。；，]?(?:剩餘)?HP(\d+)%以下則提升對敵方的傷害（效果值：(\d+)）/, (m) => addExtra({ hpBelow: n(m[1]) }, n(m[2]), "asDamage"));
   take(c, /[，；]?自身處於中毒狀態時再加重傷害（效果值：(\d+)）/, (m) => addExtra({ poisoned: true }, n(m[1]), "asDamage"));
   take(c, /[，；]?(?:剩餘)?HP(\d+)%以下時再加重傷害（效果值：(\d+)）/, (m) => addExtra({ hpBelow: n(m[1]) }, n(m[2]), "asDamage"));
   take(c, /[，；]?連續答對(\d+)題時(?:又)?再(?:加重傷害|提升)（效果值：(\d+)）/, (m) => addExtra({ chainAtLeast: n(m[1]) }, n(m[2]), "asDamage")); // 連續答對≈連鎖（同 condOf）

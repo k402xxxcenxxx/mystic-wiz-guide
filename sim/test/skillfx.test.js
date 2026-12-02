@@ -3302,6 +3302,17 @@ test("k9-將2格問題類型化為…（40連鎖／15色以上時全部）：低
   assert.equal(q.status, "full", q.rest); assert.deepEqual(q.fx[1], { type: "heal", pct: 50, extra: [{ cond: { colorsTotalAtLeast: 15 }, value: 50 }] });
   q = parseSS("無視技能反彈給予敵方全體火、水屬性傷害（效果值：100），並依照回答的問題類型的顏色數量賦予敵方全體中毒效果（效果值：55000，15種顏色以上：165000）（持續回合數：9），再加重傷害（上限值：30色6000）（並不會因使用特殊技能而重置次數）", { type: "大魔術(全體)" });
   assert.equal(q.status, "full", q.rest); assert.equal(q.fx[1].extra[0].value, 110000);
+  // AS：題目類別連鎖、基礎能力提升／強化反轉連擊、HP 階梯、HP 20% 以下
+  q = parseAS("依照連鎖數連續攻擊敵方單體5次（效果值：100，40ch以上：3000，80ch以上：6000）。依照問答類型賦予增加連鎖數的效果（效果值：2，文科、理科：7）");
+  assert.equal(q.status, "full", q.rest); assert.deepEqual(q.fx.slice(1), [{ type: "asChainAdd", value: 2, cond: { not: { catIn: ["文", "理"] } } }, { type: "asChainAdd", value: 7, cond: { catIn: ["文", "理"] } }]);
+  q = parseAS("連續攻擊敵方單體3次（效果值：100，提升基礎能力數值或強化反轉狀態時：800）。提升給予闇屬性以外敵方的特效傷害（效果值：550）");
+  assert.equal(q.status, "full", q.rest); assert.deepEqual(q.fx.find((f) => f.hits === 3).extra, [{ cond: { statBoosted: true }, eff: 700 }]);
+  q = parseAS("依照連鎖數連續攻擊敵方單體3次（效果值：800、10ch以上：1500、20ch以上：2200）。提升給予敵方的傷害（HP50%以上時：1500，HP75%以上時：1850，HP100%時：2200）");
+  assert.equal(q.status, "full", q.rest); assert.deepEqual(q.fx[1].extra.map((x) => [x.cond.hpAbove, x.eff]), [[50, 1500], [75, 350], [100, 350]]);
+  q = parseAS("提升給予敵方單體的傷害（效果值：100，基礎能力數值在提升狀態時：1000）");
+  assert.equal(q.status, "full", q.rest); assert.deepEqual(q.fx[0].extra, [{ cond: { statBoosted: true }, eff: 900 }]);
+  q = parseAS("依照累計承受傷害次數提升給予敵方單體的傷害（上限值：40次1500），80次以上則目標變化為敵方全體，120次以上則進一步僅自己起死回生（效果值：20）。HP20%以下則提升對敵方的傷害（效果值：3000）");
+  assert.equal(q.status, "full", q.rest); assert.deepEqual(q.fx[0].extra, [{ cond: { hpBelow: 20 }, eff: 3000 }]);
   const c = parseSS("將2格問題類型化為火、水、雷屬性，並賦予技能充填和提升攻擊力的效果2回合（效果值：1、150），任務中回答的問題類型顏色數量為15種顏色以上時，所有問題化為火、水、雷屬性，並賦予技能充填和提升攻擊力的效果5回合（效果值：3、500）", { type: "變換問題類型" });
   assert.equal(c.status, "full", c.rest); assert.deepEqual(c.fx[2].cond, { colorsTotalAtLeast: 15 }); assert.deepEqual(c.fx[3].c1, { charge: 3, atk: 500 });
 });
