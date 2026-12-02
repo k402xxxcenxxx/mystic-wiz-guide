@@ -558,7 +558,7 @@ test("引擎：鐵壁‧極讓敵方攻擊 0 傷害；使一位隊友只充右�
   assert.equal(st.party[1].hp, maxHp(st, st.party[1]));
   const s2 = team([{ ss1: { name: "充", cd: 1, fx: parseSS("使一位隊友縮短發動特殊技能回合數3回合").fx } }, { attr: ["水"], ss1: { name: "y", cd: 9, fx: [] } }, { attr: ["水"], ss1: { name: "y", cd: 9, fx: [] } }]);
   s2.party.forEach((u) => { u.charge = 0; }); s2.party[0].charge = 9;
-  runTurn(s2, { ss: [{ pos: 1 }], answer: null });
+  runTurn(s2, { ss: [{ pos: 1, to: 2 }], answer: null }); // 手順 1PSS→2：指定隊友
   assert.ok(s2.party[1].charge >= 3 && s2.party[2].charge < 3);
   const s3 = team([{ ss1: { name: "再", cd: 1, fx: [] } }]);
   s3.party[0].ssReuse = { uses: 1, turns: 3 };
@@ -2556,7 +2556,7 @@ test("k1 解析＋引擎：特殊問題類型時加重傷害／減傷（演藝�
 import { whoMatch } from "../engine.js";
 test("k2 解析：單一隊友中的連鎖強擊（雷屬性寫法也要認出對象）", () => {
   const r = parseSS("單一隊友中雷屬性的精靈於任務中解答給予傷害時，賦予增加連鎖數的效果1回合（效果值：3），此技能效果在1回合內達成增加連鎖數20以上時，持續回合數增加1");
-  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0], { type: "chainOnHit", who: { main: "雷", sub: "any" }, turns: 1, value: 3, extendAt: 20, extendBy: 1 });
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[0], { type: "chainOnHit", who: { main: "雷", sub: "any" }, turns: 1, value: 3, extendAt: 20, extendBy: 1, one: true });
   assert.equal(parseSS("單一隊友中單火屬性的精靈於任務中解答給予傷害時，賦予增加連鎖數的效果1回合（效果值：4），此技能效果在1回合內達成增加連鎖數20以上時，持續回合數增加1").status, "full");
 });
 test("k2 解析＋引擎：將X屬性隊友轉為無屬性（減傷／強化只給被轉的隊友）、單屬性／主複屬性越多再提升攻擊力與回合", () => {
@@ -2853,4 +2853,16 @@ test("k5 解析＋引擎：突破極限賦予 AS 狀態特效（敵人處於指�
     runTurn(st, { ss: [{ pos: 1 }], answer: { color: "闇" } }); return dealt(st);
   };
   assert.ok(run(true) > run(false), "敵人中毒：AS 特效傷害較高");
+});
+test("k6 玩家確認：單一隊友的連鎖強擊只掛在選到的一位（指定 1PSS→3，沒指定＝自己優先、否則最左）", async () => {
+  const T1 = "單一隊友中雷屬性的精靈於任務中解答給予傷害時，賦予增加連鎖數的效果1回合（效果值：3），此技能效果在1回合內達成增加連鎖數20以上時，持續回合數增加1";
+  let r = parseSS(T1.replace("1回合（效果值：3）", "1回合（效果值：2）").replace("於任務中解答給予傷害時，賦予增加連鎖數的效果", "於「任務中解答給予傷害時，賦予增加連鎖數的效果」"));
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "chainOnHit", who: { main: "雷", sub: "any" }, turns: 1, value: 2, extendAt: 20, extendBy: 1, one: true }]);
+  r = parseSS("單一隊友於任務中解答給予傷害時，賦予增加連鎖數的效果2回合（效果值：4），此技能效果在1回合內達成增加連鎖數20以上時，持續回合數增加1");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx, [{ type: "chainOnHit", turns: 2, value: 4, extendAt: 20, extendBy: 1, one: true }]);
+  const mk = () => team([{ attr: ["火"], ss1: { name: "強擊", cd: 1, fx: parseSS(T1).fx.map((f) => ({ ...f, turns: 3 })) } }, { attr: ["雷"] }, { attr: ["雷"] }]);
+  const picked = (to) => { const st = mk(); runTurn(st, { ss: [{ pos: 1, ...(to ? { to } : {}) }], answer: null }); return st.team.chainHits?.[0]?.one?.slot; };
+  assert.equal(picked(), 1, "沒指定：施放者不是雷 → 最左的雷（2P）"); assert.equal(picked(3), 2, "指定 3P"); assert.equal(picked(1), 1, "指定的不符合條件 → 預設");
+  const { parseTurn, formatTurn } = await import("../notation.js");
+  const t = parseTurn("1PSS→3→答水題"); assert.deepEqual(t.ss, [{ pos: 1, to: 3 }]); assert.equal(t.answer.color, "水"); assert.equal(formatTurn(t), "1PSS→3→答水題");
 });

@@ -486,12 +486,12 @@ export function parseSS(info, { type = "" } = {}) {
     (b.byCounter ||= []).push({ counter: ASC[m[1].replace(/[值量]$/, (x) => (m[1].includes("傷害") ? "量" : x))] || ASC[m[1]], cap: n(m[2]) * (m[3] === "次" ? 1 : 1e4), max: n(m[4]) - b.value });
   });
   // 連鎖強擊：指定的隊友答題攻擊給予傷害時，賦予增加連鎖數 N 回合；1 回合內累計增加 K 以上則持續回合 +1
-  // shortcut: 「單一隊友中」（只有一位隊友吃到）不限定人數，符合條件的都算；要精準再讓玩家選／取第一位
-  take(c, R("(?:全體隊友中|單一隊友中)?(單.屬性|(?:AT)屬性|[「＜][^」＞]+[」＞]|擁有複屬性)的(?:精靈|隊友)於任務中解答給予傷害時，賦予增加連鎖數的效果(\\d+)回合（效果值：(\\d+)）(?:，此技能效果在1回合內達成增加連鎖數(\\d+)以上時，持續回合數增加(\\d+))?"), (m) => {
-    const w = m[1], a = attrList(w.replace(/^單/, "").replace(/屬性$/, ""));
-    const who = /^單/.test(w) ? { pure: w[1] } : /^擁有複屬性/.test(w) ? { hasSub: true } : /^[「＜]/.test(w) ? parseWho(w) : a.length === 1 ? { main: a[0], sub: "any" } : { or: a.map((x) => ({ main: x, sub: "any" })) };
-    if (!who) return false;
-    fx.push({ type: "chainOnHit", who, turns: n(m[2]), value: n(m[3]), ...(m[4] ? { extendAt: n(m[4]), extendBy: n(m[5]) } : {}) });
+  // 「單一隊友」（one:true）：施放時選一位符合的隊友（手順 1PSS→3 指定；沒指定＝自己優先，否則最左，玩家確認；引擎 pickOne）。「全體隊友中」＝符合的都吃
+  take(c, R("(全體隊友中|單一隊友中|單一隊友)?(?:(單.屬性|(?:AT)屬性|[「＜][^」＞]+[」＞]|擁有複屬性)的(?:精靈|隊友))?於「?任務中解答給予傷害時，賦予增加連鎖數的效果」?(\\d+)回合（效果值：(\\d+)）(?:，此技能效果在1回合內達成增加連鎖數(\\d+)以上時，持續回合數增加(\\d+))?"), (m) => {
+    const w = m[2], a = w && attrList(w.replace(/^單/, "").replace(/屬性$/, ""));
+    const who = !w ? undefined : /^單/.test(w) ? { pure: w[1] } : /^擁有複屬性/.test(w) ? { hasSub: true } : /^[「＜]/.test(w) ? parseWho(w) : a.length === 1 ? { main: a[0], sub: "any" } : { or: a.map((x) => ({ main: x, sub: "any" })) };
+    if (w && !who) return false;
+    fx.push({ type: "chainOnHit", ...(who ? { who } : {}), turns: n(m[3]), value: n(m[4]), ...(m[5] ? { extendAt: n(m[5]), extendBy: n(m[6]) } : {}), ...(/^單一/.test(m[1] || "") ? { one: true } : {}) });
   });
   // 提升能力數值（全體）：減少某項、提升另一項（上限值）；基本值之後才出現的條件加成（詛咒、HP 低）要先看到句尾的上限值
   take(c, /減少全體隊友(\d+)(HP|攻擊力)，並?提升(?:全體隊友)?(\d+)(HP|攻擊力)（上限值：(\d+)）/, (m) => { fx.push({ type: "statUp", atk: m[2] === "攻擊力" ? -n(m[1]) : n(m[3]), hp: m[2] === "HP" ? -n(m[1]) : n(m[3]), cap: n(m[5]) }); });

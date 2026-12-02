@@ -84,6 +84,8 @@ export function createHandsEditor({ root, textarea, getCtx }) {
         ${u.exas ? `<div class="muted"><b>EX-AS</b>${u.inL ? ` L${u.exLeft != null ? ` 剩 ${u.exLeft} 回合` : "（條件維持中）"}` : ""}</div><div class="muted" title="進 L 條件進度">${esc(u.exProg)}</div></button>`
         : `<div class="muted">充 ${u.charge}${u.inL ? " L" : ""}${u.sealed ? " 封" : ""}</div><div class="muted">SS ${u.need1}${u.need2 != null ? `/${u.need2}` : ""}</div></button>`}`;
     }).join("")}</div>`;
+    // 單體隊友技能：選目標隊友（手順 1PSS→3；沒選＝符合條件中自己優先，否則最左）
+    for (const s of t.ss.filter(isSS)) if (before.allies[s.pos - 1]?.pick?.[s.which === 2 ? 1 : 0]) html += `<div class="chips"><span class="muted">${s.pos}P SS 對象</span>${[0, ...before.allies.map((_, k) => k + 1)].map((k) => `<button data-to="${s.pos}:${k}" class="${(s.to || 0) === k ? "on" : ""}">${k ? k + "P" : "自動"}</button>`).join("")}</div>`;
     const swaps = before.allies.map((u, k) => (u.swapTo || t.ss.some((s) => s.swap && s.pos === k + 1) ? k + 1 : 0)).filter(Boolean);
     if (swaps.length) html += `<div class="chips">${swaps.map((k) => `<button data-swap="${k}" class="${t.ss.some((s) => s.swap && s.pos === k) ? "on" : ""}">${k}P 吃蛋糕 → ${esc(before.allies[k - 1].swapTo || "換人")}</button>`).join("")}</div>`;
     const acts = before.allies.flatMap((u, k) => {
@@ -130,6 +132,7 @@ export function createHandsEditor({ root, textarea, getCtx }) {
     if (d.b != null) { bi = Number(d.b); ti = 0; return render(); }
     if (d.t != null) { ti = Number(d.t); return render(); }
     if (d.foe != null) return edit((t) => { t.answer = { ...t.answer }; if (t.answer.target === d.foe) delete t.answer.target; else t.answer.target = d.foe; });
+    if (d.to != null) return edit((t) => { const [p, k] = d.to.split(":").map(Number), s = t.ss.find((x) => x.pos === p && isSS(x)); if (s) { if (k) s.to = k; else delete s.to; } });
     if (d.swap != null) return edit((t) => { const k = Number(d.swap), i = t.ss.findIndex((s) => s.swap && s.pos === k); if (i >= 0) t.ss.splice(i, 1); else t.ss.unshift({ pos: k, swap: true }); }); // 換人放在這回合最前面
     if (d.asset != null || d.tf != null || d.cleanse != null) return edit((t) => { const k = Number(d.asset ?? d.tf ?? d.cleanse), key = d.asset != null ? "asset" : d.cleanse != null ? "cleanse" : "transform", i = t.ss.findIndex((s) => s[key] && s.pos === k); if (i >= 0) t.ss.splice(i, 1); else t.ss.unshift({ pos: k, [key]: true }); });
     if (d.ally != null) {

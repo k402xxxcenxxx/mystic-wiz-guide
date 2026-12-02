@@ -659,7 +659,7 @@ test("k5 EX-AS：依某主／複屬性（純屬性）精靈名數分段、HP 低
   assert.deepEqual(r.attrTier[1].items, [{ k: "reduce", v: 5 }]); assert.equal(r.attrTier[3].chain, 2); assert.deepEqual(r.attrTier[4].fx, [{ type: "statUp", atk: 200, hp: 200, cap: 4000 }]);
   const st = k4Ex([k4Card(T.replace("達成條件時", "3回合"), { attr: ["雷", "闇"] }), k4Card("", { attr: ["雷", "闇"] }), k4Card("", { attr: ["火"] })], [true, false, false]);
   runTurn(st, k4Ans);
-  assert.equal(st.team.regenPlus?.[0]?.pct, 10, "隊伍中 2 名雷／闇 → 第 2 段（回復 10）"); assert.ok(!st.team.reduces?.length);
+  assert.equal(st.team.regenPlus?.[0]?.pct, 10, "隊伍中 2 名雷／闇 → 第 2 段（回復 10）"); assert.equal(st.team.reduces?.[0]?.value, 5, "累加：第 1 段（減輕 5）也有");
   r = parseExEffect("達成條件時，使全體隊友1500以下的全屬性傷害失效，剩餘HP在25%以下時則使全體隊友2500以下的全屬性傷害失效");
   assert.deepEqual(r.rest, []); assert.deepEqual(r.items, [{ k: "block", v: 1500, low: { pct: 25, v: 2500 } }]);
   r = parseExEffect("達成條件時，貫穿防禦、阻隔傷害，並加重傷害（效果值：2500），剩餘HP在20%以下時再貫穿防護牆");
@@ -668,6 +668,8 @@ test("k5 EX-AS：依某主／複屬性（純屬性）精靈名數分段、HP 低
   assert.deepEqual(r.rest, []); assert.deepEqual(r.items.find((x) => x.k === "cover"), { k: "cover", v: 100 });
   const c = k4Ex([k4Card("【持續回合數：5回合】從隊友受到的傷害變化為固定100傷害（低於100傷害時無變化）")]); runTurn(c, k4Ans);
   assert.equal(c.team.covers[0].value, 100); assert.equal(c.team.covers[0].unit, c.party[0]);
+  const c2 = k4Ex([k4Card("【持續回合數：5回合】從隊友受到的傷害變化為固定100傷害（低於100傷害時無變化）"), k4Card(""), k4Card("")], [true, false, false]); runTurn(c2, k4Ans);
+  assert.deepEqual(c2.team.covers.map((x) => x.unit), c2.party, "沒寫對象＝全體隊友都掩護");
   r = parseExEffect("只有自己對敵方的行動進行反擊3回合（效果值：800）");
   assert.deepEqual(r.rest, []); assert.deepEqual(r.items, [{ k: "counter", self: true, eff: 800 }]);
 });
@@ -678,4 +680,16 @@ test("k5 佩刀結晶：自己受傷 +15%，敵方技能被免疫擋下時敵人
   assert.equal(st.party[0].takenMult, 1.15);
   st.party[0].immune.add("poison"); runTurn(st, { ss: [], answer: null });
   assert.equal(st.enemies[0].weaken["火"], 100, "毒被免疫擋下 → 敵人全屬性弱化 100"); assert.ok(!st.party[0].poison);
+});
+test("k6 玩家確認：HP 低時阻隔升級只看被打的隊員自己的 HP", () => {
+  const st = k4Ex([k4Card("【持續回合數：5回合】使全體隊友1500以下的全屬性傷害失效，剩餘HP在25%以下時則使全體隊友2500以下的全屬性傷害失效"), k4Card("")], [true, false], [{ pos: "中", attr: "雷", hp: 1e9, cycle: [[{ type: "attackAll", dmg: 2000 }]] }]);
+  st.party[1].hp = 1000; // 只有 B 低血
+  const hp0 = st.party[0].hp; runTurn(st, k4Ans);
+  assert.equal(st.party[0].hp, hp0 - 2000, "A 滿血：2000 > 1500 照扣"); assert.equal(st.party[1].hp, 1000, "B 低血：門檻 2500 擋下");
+});
+test("k6 玩家確認：依屬性數分段的 EX-AS 累加（3 種屬性＝1、2、3 段都有）", () => {
+  const T = "【持續回合數：3回合】依照隊伍中持有的屬性賦予全體隊友特殊效果（1種屬性：減輕全屬性傷害「效果值：10」、2種屬性：強化傷害「效果值：150」、3種屬性：阻隔傷害「效果值：1000」、4種屬性：增加連鎖數「效果值：5」）";
+  const st = k4Ex([k4Card(T), k4Card("", { attr: ["水"] }), k4Card("", { attr: ["雷"] })], [true, false, false]);
+  runTurn(st, k4Ans);
+  assert.equal(st.team.reduces[0].value, 10, "第 1 段"); assert.equal(st.team.allyBlock, 1000, "第 3 段"); assert.equal(st.party[0].ex.mods.eff, 150, "第 2 段"); assert.ok(!st.party[0].ex.mods.chainTemp, "第 4 段不到");
 });
