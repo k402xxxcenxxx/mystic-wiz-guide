@@ -1368,7 +1368,7 @@ function ssEffect(st, u, f, ctx, meta) {
     // --- 機制類 ---
     case "asMult": { // AS 倍率強化：上限 R 倍，依同屬性精靈數取 1+(R−1)×比例
       const R = f.alt && condOK(st, u, f.alt.cond) ? f.alt.max : f.max;
-      const mult = 1 + (R - 1) * tier(UNIFY_SCALE, countWho(st, f.who));
+      const mult = f.fixed ? R : 1 + (R - 1) * tier(UNIFY_SCALE, countWho(st, f.who)); // fixed：固定倍率（不看精靈數）
       (st.team.asMults ||= []).push({ who: f.who, mult, turns: f.turns });
       log(st, `　　AS 倍率 ×${mult.toFixed(2)}（${f.turns} 回合）`);
       break;

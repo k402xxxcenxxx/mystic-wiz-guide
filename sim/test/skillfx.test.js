@@ -2882,3 +2882,15 @@ test("k6 爆裂連鎖：最後一擊／單次大傷害增加連鎖數（誰吃�
   const sb = team([{ attr: ["火"], ss1: { name: "強", cd: 1, fx: b.fx } }, { attr: ["雷"] }, { attr: ["雷"] }]); runTurn(sb, { ss: [{ pos: 1, to: 3 }], answer: null });
   assert.deepEqual(sb.team.buffs[0].units, [sb.party[2]], "只有指定的 3P 吃到");
 });
+test("k6 解析：純屬性越多再加重（炸裂大魔術主目標／鄰近各自）、固定 AS 倍率、顏色總數量加重＋條件阻隔", () => {
+  let r = parseSS("無視技能反彈給予敵方單體雷屬性傷害（效果值：5000），並給予鄰近敵人雷屬性傷害（效果值：3300），隊伍中純屬性的精靈越多則再加重傷害（效果值：460、260）（上限：5階段）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.map((f) => f.perCount), [[{ who: { anyPure: true }, eff: 460 }], [{ who: { anyPure: true }, eff: 260 }]]);
+  r = parseSS("增加連鎖數的效果（效果值：15），再將問題類型化為水、光屬性，並賦予提升答題攻擊倍率的效果（效果值：1.3倍）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[2], { type: "asMult", who: null, max: 1.3, fixed: true, turns: 1 });
+  const st = team([{ attr: ["火"], ss1: { name: "倍", cd: 1, fx: [{ ...r.fx[2], turns: 3 }] } }]); runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(st.team.asMults[0].mult, 1.3);
+  r = parseSS("無視技能反彈給予敵方全體水、光屬性傷害（效果值：100），並依照回答的問題類型的顏色總數量加重傷害（上限值：30種顏色3600），並賦予全體隊友阻隔傷害的效果（效果值：900，10種顏色以上：1800）（持續回合數：2）（並不會因使用特殊技能而重置次數）");
+  assert.equal(r.status, "full"); assert.equal(r.fx[0].byCounter[0].counter, "colorsTotal");
+  const blk = (n10) => { const s = team([{ attr: ["火"], ss1: { name: "壁", cd: 1, fx: r.fx.slice(1) } }]); s.counters = { ...s.counters, colorsTotal: n10 }; runTurn(s, { ss: [{ pos: 1 }], answer: null }); return s.team.allyBlock; };
+  assert.equal(blk(3), 900); assert.equal(blk(12), 1800, "10 種顏色以上 → 1800");
+});

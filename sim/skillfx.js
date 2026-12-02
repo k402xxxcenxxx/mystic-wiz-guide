@@ -413,6 +413,7 @@ export function parseSS(info, { type = "" } = {}) {
   // s5：每多一隻（種）加一次效果值，上限 5 階段（引擎 perCountSum）
   take(c, /，?隊伍中持有的屬性越多，則又再提升（效果值：(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; (d.perCount ||= []).push({ attrs: true, eff: n(m[1]) }); });
   take(c, /，?(?:隊伍中)?(?:單屬性|純屬性)的?精靈(?:數)?越多(?:，則|，|則)?(?:又再提升|越提升)(?:特效)?(?:傷害)?（效果值：(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; (d.perCount ||= []).push({ who: { anyPure: true }, eff: n(m[1]) }); });
+  take(c, /，?隊伍中純屬性的精靈越多則再加重傷害（效果值：(\d+)、(\d+)）(?:（上限：\d+階段）)?/, (m) => { const ds = fx.filter((f) => f.type === "damage"); if (ds.length !== 2) return false; ds.forEach((d, i) => (d.perCount ||= []).push({ who: { anyPure: true }, eff: n(m[1 + i]) })); }); // 炸裂大魔術：主目標、鄰近敵人各自加（每隻純屬性精靈一次，上限 5）
   take(c, /，?隊伍中擁有複屬性的精靈越多，越提升傷害（效果值：(\d+)）(?:（上限：\d+階段）)?(?:，亦)?/, (m) => { const d = last(fx, "damage"); if (!d) return false; (d.perCount ||= []).push({ who: { hasSub: true }, eff: n(m[1]) }); });
   // 比例削減
   take(c, /(?:依照特殊技能的使用次數)?減少敵方(單體|全體)的?HP（效果值：(\d+)(?:，(\d+)次以上：(\d+))?）/, (m) => { fx.push({ type: "ratioDamage", target: T(m[1]), pct: m[3] ? { bySsUsed: [[0, n(m[2])], [n(m[3]), n(m[4])]] } : n(m[2]) }); }); // 「依照特殊技能的使用次數…（15次以上：20）」是依 SS 使用次數分段
@@ -660,7 +661,8 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, new RegExp(UNSW.source + "無屬性變化的效果（3名以下減輕全屬性傷害：(\\d+)，加重傷害：(\\d+)，持續回合數：(\\d+)）（4名減輕全屬性傷害：(\\d+)，加重傷害：(\\d+)，持續回合數：(\\d+)）（5名減輕全屬性傷害：(\\d+)，加重傷害：(\\d+)，持續回合數：(\\d+)）"), (m) => unsw(m, (x, i) => [{ type: "teamReduce", value: n(x[i * 3 - 2]), turns: n(x[i * 3]) }, { type: "atkBuff", value: n(x[i * 3 - 1]), turns: n(x[i * 3]) }]));
   // 低 HP 時換成更強的減傷（要在一般減傷之前，免得「則再減輕45%」被當成另一層）
   take(c, /減輕(?:全體隊友)?(\d+)%全屬性傷害(\d+)回合[；，]剩餘HP在(\d+)%以下時則(再)?減輕(\d+)%(?:全屬性傷害)?(?:，並延長(\d+)回合)?/, (m) => { fx.push({ type: "teamReduce", value: n(m[1]), turns: n(m[2]), upgrade: { cond: { hpBelow: n(m[3]) }, value: m[4] ? n(m[1]) + n(m[5]) : n(m[5]), ...(m[6] ? { addTurns: n(m[6]) } : {}) } }); });
-  take(c, /減輕(\d+)點全屬性傷害(\d+)回合/, (m) => { fx.push({ type: "allyBlock", mode: "subtract", value: n(m[1]), turns: n(m[2]) }); });
+  take(c, /，?並?賦予全體隊友阻隔傷害的效果（效果值：(\d+)，(\d+)種顏色以上：(\d+)）（持續回合數：(\d+)）/, (m) => { fx.push({ type: "allyBlock", value: n(m[1]), turns: n(m[4]), mode: "threshold" }, { type: "allyBlock", value: n(m[3]), turns: n(m[4]), mode: "threshold", cond: { colorsTotalAtLeast: n(m[2]) } }); }); // 後一個條件成立時蓋過前一個（同類取大）
+  take(c, /減輕(\d+)點全屬性傷害(\d+)回合/,(m) => { fx.push({ type: "allyBlock", mode: "subtract", value: n(m[1]), turns: n(m[2]) }); });
   take(c, /，?剩餘HP在(\d+)%以下時，縮短發動所需的?蓄力時間(\d+)回合，並完全回復全體隊友的HP/, (m) => { fx.push({ type: "heal", pct: 0, extra: [{ cond: { hpBelow: n(m[1]) }, value: 100 }] }); c.note.push("低 HP 縮短蓄力（蓄力本身未模擬）"); });
   take(c, /，?若剩餘HP在(\d+)%以下，縮短發動所需蓄力時間(\d+)回合，並完全回復全體隊友的HP/, (m) => { fx.push({ type: "heal", pct: 0, extra: [{ cond: { hpBelow: n(m[1]) }, value: 100 }] }); c.note.push("低 HP 縮短蓄力（蓄力本身未模擬）"); });
   take(c, R("減輕(?:全體隊友)?(\\d+)%(全|AT)屬性傷害(?:(\\d+)回合|\\s*\\[持續(\\d+)回合\\]|\\s*\\[持續\\?回合\\])?"), (m) => { if (/持續\?回合/.test(m[0])) c.note.push("持續回合數維基未知（取 1 回合）"); fx.push({ type: "teamReduce", value: n(m[1]), turns: n(m[3] || m[4] || 1), ...(m[2] !== "全" ? { attrs: attrList(m[2]) } : {}) }); });
@@ -750,6 +752,7 @@ export function parseSS(info, { type = "" } = {}) {
     [/依(?:照)?(?:任務中)?(?:發動)?傳奇型態(?:的)?(?:發動)?次數，?(?:再加重傷害|傷害又再提升)（上限值：(\d+)次(\d+)）/, "lCount", 1],
     [/發動的AS數量越多，?(?:又再加重傷害|傷害又再提升|傷害再提升)（上限值：(\d+)個(\d+)）/, "asCount", 1], // 發動 AS 的累計次數（引擎 asCount）
     [/依照任務中回答的問題類型的顏色數量加重傷害（上限值：(\d+)種顏色(\d+)）/, "colorsTotal", 1],
+    [/依照回答的問題類型的顏色總數量加重傷害（上限值：(\d+)種顏色(\d+)）/, "colorsTotal", 1],
     [/依照任務中的解答所給予的傷害次數再加重傷害（上限值：給予傷害(\d+)次(\d+)）/, "asHits", 1],
     [/依照(?:任務中的|隊友)獲得狀態圖示的次數再加重傷害（上限值：(\d+)次(\d+)）/, "statusIcons", 1],
     // shortcut: 模擬器沒有「追加傷害」機制，計數恆為 0（偏低），有追加傷害來源時再補 count(st,"extraDmg")
@@ -860,7 +863,9 @@ export function parseSS(info, { type = "" } = {}) {
     fx.push({ type: "asMult", who: parseWho(m[1]), max: n(m[4]), turns: n(m[2] || m[3]), ...(m[5] && /詛咒/.test(m[5]) ? { alt: { cond: { cursed: true }, max: n(m[6]) } } : {}) });
   });
   take(c, /，?若處於詛咒狀態則提升為(\d+)倍/, (m) => { const a = last(fx, "asMult"); if (!a) return false; a.alt = { cond: { cursed: true }, max: n(m[1]) }; });
-  take(c, /隊伍中擁有複屬性的精靈越多，提升全體隊友的AS攻擊倍率(\d+)回合（上限值：([\d.]+)倍）/, (m) => { fx.push({ type: "asMult", who: { hasSub: true }, max: n(m[2]), turns: n(m[1]) }); });
+  // 變換問題類型後「賦予提升答題攻擊倍率的效果（效果值：N倍）」：固定倍率，原文沒寫回合 shortcut: 當成 1 回合（猜測；問題類型變換的效果通常只管這一輪），要精準再看實測
+  take(c, /，?並?賦予提升答題攻擊倍率的效果（效果值：([\d.]+)倍）/, (m) => { fx.push({ type: "asMult", who: null, max: Number(m[1]), fixed: true, turns: 1 }); });
+  take(c, /隊伍中擁有複屬性的精靈越多，提升全體隊友的AS攻擊倍率(\d+)回合（上限值：([\d.]+)倍）/,(m) => { fx.push({ type: "asMult", who: { hasSub: true }, max: n(m[2]), turns: n(m[1]) }); });
   // 賦予雙重 AS
   take(c, /(?:隊伍中)?((?:[＜「<][^＞」>]+[＞」>])|擁有複屬性的.屬性精靈)(?:精靈)?的?AS攻擊次數\+1效果持續(\d+)回合/, (m) => { fx.push({ type: "asExtra", who: parseWho(m[1]), times: 1, turns: n(m[2]) }); });
   take(c, /(?:隊伍中)?([＜「<][^＞」>]+[＞」>])精靈的AS攻擊次數提升為(\d+)次，持續(\d+)回合/, (m) => { fx.push({ type: "asExtra", who: parseWho(m[1]), times: n(m[2]) - 1, turns: n(m[3]) }); });
