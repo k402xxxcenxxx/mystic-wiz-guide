@@ -1165,17 +1165,24 @@ function useSS(st, u, want) {
   if (st.rules.lCheckInSS) checkL(st, "SS 階段");
 }
 
-// 隨機效果（「隨機賦予…其中之一」）：手順 1PSS(連鎖)／1PSS(中獎連鎖)／1PSS(沒中獎連鎖)／1PSS(連鎖5)（st.ssRnd＝{name, jack?, miss?, value?}）指定抽到哪個；沒指定＝第一個效果、範圍取下限，並警告（玩家確認）
+// 隨機效果（「隨機賦予…其中之一」）：持續 N 回合的每回合各抽一次（K8-7）：手順該回合加 抽(連鎖)／抽(中獎連鎖)／抽(連鎖5)（turn.rnd → st.turnRnd），施放那一回合也可以寫 1PSS(連鎖) 當那回合的抽籤；
+// 沒標的回合＝第一個效果、範圍取下限，並警告（玩家確認）。w＝{name, jack?, miss?, value?}
 const RND_ALIAS = { 減輕: "減傷", 減輕傷害: "減傷", 技能充填: "充填", 特殊技能充填: "充填", 增加連鎖: "連鎖", 增加連鎖數: "連鎖", 連鎖提升: "連鎖", 提升攻擊: "攻擊", 攻擊力: "攻擊", 提升攻擊力: "攻擊", 回復HP: "回復", 回血: "回復" };
-function randPick(st, u, opts) {
-  const w = st.ssRnd, want = w && (RND_ALIAS[w.name] || w.name), o = (want && opts.find((x) => x.name === want)) || opts[0], lo = (v) => (Array.isArray(v) ? v[0] : v), at = `第${st.battle}戰 T${st.turn}：${u.name}`;
-  if (!w) st.warnings.push(`${at} 的 SS 隨機效果未指定，取第一個「${o.name}」（範圍取下限）`);
+function randPick(st, u, opts, w = st.ssRnd) {
+  const want = w && (RND_ALIAS[w.name] || w.name), o = (want && opts.find((x) => x.name === want)) || opts[0], lo = (v) => (Array.isArray(v) ? v[0] : v), at = `第${st.battle}戰 T${st.turn}：${u.name}`;
+  if (!w) st.warnings.push(`${at} 的 SS 隨機效果這回合未指定（手順加 抽(${opts[0].name})），取第一個「${o.name}」（範圍取下限）`);
   else if (o.name !== want) st.warnings.push(`${at} 的 SS 隨機效果「${w.name}」不在選項（${opts.map((x) => x.name).join("、")}）裡，取第一個「${o.name}」`);
   const alt = w?.jack && o.jack != null ? o.jack : w?.miss && o.miss != null ? o.miss : o.v;
   if (w && (w.jack || w.miss) && alt === o.v) st.warnings.push(`${at} 的 SS 沒有中獎／沒中獎的另一組效果值，照一般效果值算`);
   const v = w?.value ?? lo(alt);
   log(st, `　　隨機效果：${o.name} ${v}${w ? "" : "（未指定）"}`);
   return { [o.key]: v };
+}
+
+// 持續型隨機效果：這回合的抽籤（手順 抽(…)，施放那回合沒寫就用 1PSS(…)），沒標＝第一個並警告
+function rollRand(st, sp) {
+  const w = st.turnRnd || sp.pre || null; sp.pre = null;
+  return { ...sp.base, ...randPick(st, sp.caster, sp.rand, w) };
 }
 
 // 把 SS 效果的「效果值」乘上 k（雙重施放的第 2 次）。只動數值欄位：pct（數字／分段表／byCounter 上限）、value、eff、各種額外加成；回合數、連擊數、條件門檻不動
@@ -1261,7 +1268,7 @@ function ssEffect(st, u, f, ctx, meta) {
     }
     case "panelLink":st.team.panelLink = { count: f.count, turns: f.turns }; break; // 生成問題屬性連結：只記錄（連結盤面沒有數值效果）
     case "panelSpecial": { // 隨機效果：f.rand＝[{name,key,v,jack?,miss?}]，抽到哪個由手順指定（st.ssRnd），見 randPick
-      if (f.rand) { const o = randPick(st, u, f.rand); const bo = { ...f.base, ...o }; f = { ...f, c1: bo, c2: bo, c3: bo }; delete f.rand; delete f.base; }
+      if (f.rand) { st.team.panelSpecial = { ...f, pre: st.ssRnd || null, caster: u }; break; } // 每回合答題時各抽一次（見 answer 的盤面特殊效果）；pre＝施放那一回合 1PSS(連鎖) 指定的抽籤
       // unify：「X 的精靈越多又再提升（上限值：N）」＝依 X 精靈數取上限的比例（沿用統一系列 1:10% 2:15% 3:20% 4:25% 5:100%，推測）
       const o = f.unify && { [f.unify.key]: Math.round(f.unify.cap * tier(UNIFY_SCALE, countWho(st, f.unify.who))) };
       st.team.panelSpecial = o ? { ...f, c1: o, c2: o, c3: o } : { ...f };
@@ -1635,7 +1642,7 @@ function answer(st, ans) {
     // fast＝「依據回答時間」的效果：assumeFastAnswer 關掉時（答不快）只付 HP 代價（slowHpCost）
     // byTime：[[秒, 累計效果]…]，取回答秒數以內最好的一段；沒有一段達標＝只付代價
     const tier = sp.byTime && [...sp.byTime].reverse().find(([sec]) => fastOK(st, sec));
-    let t = (sp.fast && !(sp.byTime ? tier : fastOK(st)) ? { hpCost: sp.slowHpCost } : sp.byTime ? tier[1] : colors >= 3 ? sp.c3 : colors >= 2 ? sp.c2 : sp.c1 || sp.c2) || {};
+    let t = (sp.rand ? rollRand(st, sp) : sp.fast && !(sp.byTime ? tier : fastOK(st)) ? { hpCost: sp.slowHpCost } : sp.byTime ? tier[1] : colors >= 3 ? sp.c3 : colors >= 2 ? sp.c2 : sp.c1 || sp.c2) || {};
     // shortcut: 低 HP 判斷取「任一存活隊友 HP 在門檻以下」，之後要更精確再改成隊伍總 HP
     if (sp.alt && alive().some((u) => condOK(st, u, sp.alt.cond))) t = { ...t, ...(sp.alt.reduce != null ? { reduce: sp.alt.reduce } : {}), ...(sp.alt.atk != null ? { atk: sp.alt.atk } : {}) };
     st.team.panelAsMult = t.asMult ? t.asMult - 1 : 0;
@@ -1864,13 +1871,14 @@ function snapshot(st) {
     allies: st.party.map((u) => ({ name: u.name, attrs: u.attrs, swapTo: swapPartner(st, st.party.indexOf(u) + 1)?.name ?? null, hp: Math.round(u.hp), max: maxHp(st, u), atk: atkOf(st, u), charge: u.charge, need1: ssCd(u, u.card.ss1), need2: u.card.ss2 ? ssCd(u, u.card.ss2) : null, inL: u.inL, ...(needsPick(u.card.ss1) || needsPick(u.card.ss2) ? { pick: [needsPick(u.card.ss1), needsPick(u.card.ss2)] } : {}), ...(randOf(u.card.ss1) || randOf(u.card.ss2) ? { rand: [randOf(u.card.ss1), randOf(u.card.ss2)] } : {}), ...(u.achieve ? { asset: assetInfo(st, u) } : {}), ...(manualOf(u) ? { manual: { name: manualOf(u).name, ready: manualReady(u), used: !!u.manualUsed } } : {}),...(canTransform(u) ? { transformed: !!u.transformed, tf: transformState(st, u) } : {}), ...(u.exas ? { exas: true, exLeft: u.ex.in ? u.ex.left : null, exProg: exProg(st, u) } : {}), dead: u.dead, sealed: u.sealed > 0 || u.sealSS > 0 || u.sealAS > 0, poison: u.poison || 0 })),
     enemies: st.enemies.map((e) => ({ pos: e.pos, name: e.name, attr: e.attr, hp: Math.round(e.hp), max: e.maxHp, dead: e.dead, angry: e.angry, ironwall: e.ironwall, barrier: Object.keys(e.barrier || {}).length > 0, next: nextActs(e) })),
     chain: st.chain,
+    rndNow: st.team.panelSpecial?.rand ? { names: st.team.panelSpecial.rand.map((o) => o.name), alt: st.team.panelSpecial.rand.some((o) => o.jack != null) ? "中獎" : st.team.panelSpecial.rand.some((o) => o.miss != null) ? "沒中獎" : null } : null, // 持續中的隨機效果（編輯器每回合出抽籤選項）
     panel: st.panel ? { colors: st.panel.colors, turns: st.panel.turns, cells: st.panel.cells } : null,
   };
 }
 const fastOK = (st, within = 4) => st.rules.assumeFastAnswer !== false && (st.answerTime ?? st.rules.answerTime) <= within;
 
 export function runTurn(st, t) {
-  st.turn++; st.curCat = null;
+  st.turn++; st.curCat = null; st.turnRnd = t.rnd || null; // 這回合持續型隨機效果的抽籤（手順 抽(連鎖)）
   log(st, `T${st.turn}`);
   st.ssTarget = (t.answer?.target && st.enemies.find((e) => e.pos === t.answer.target && !e.dead)) || null; // 手順「集火X」：單體 SS 也打它
   for (const s of t.ss || []) {

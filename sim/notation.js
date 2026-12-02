@@ -101,6 +101,8 @@ export function parseTurn(body) {
     if ((m = seg.match(/^(\d)\s*P\s*(?:解除變身|變身|化龍)$/i))) { turn.ss.push({ pos: Number(m[1]), transform: true }); continue; } // 變身（已變身時＝解除）
     // 隨機效果的 SS：1PSS(連鎖)、1PSS2(中獎連鎖)、1PSS(連鎖5)；括號內＝[中獎|沒中獎]效果簡稱[數值]（減傷／充填／連鎖／攻擊／回復）
     if ((m = seg.match(/^(\d)\s*P\s*SS\s*([12])?\s*(?:[（(]\s*(中獎|沒中獎)?\s*([^\d)）\s]+)\s*(\d+(?:\.\d+)?)?\s*[)）])?$/i))) { turn.ss.push({ pos: Number(m[1]), ...(m[2] ? { which: Number(m[2]) } : {}), ...(m[4] ? { rnd: { name: m[4], ...(m[3] === "中獎" ? { jack: true } : m[3] ? { miss: true } : {}), ...(m[5] ? { value: Number(m[5]) } : {}) } } : {}) }); ssSeg = si; continue; }
+    // 持續型隨機效果每回合的抽籤：抽(連鎖)、抽(中獎連鎖)、抽(連鎖5)（K8-7）
+    if ((m = seg.match(/^抽\s*[（(]\s*(中獎|沒中獎)?\s*([^\d)）\s]+)\s*(\d+(?:\.\d+)?)?\s*[)）]$/))) { turn.rnd = { name: m[2], ...(m[1] === "中獎" ? { jack: true } : m[1] ? { miss: true } : {}), ...(m[3] ? { value: Number(m[3]) } : {}) }; continue; }
     if ([...seg].every((c) => CIRCLED.includes(c))) { for (const c of seg) turn.ss.push({ pos: CIRCLED.indexOf(c) + 1 }); ssSeg = si; continue; }
     let used = false;
     if ((m = seg.match(/SP\s*\+\s*(\d+)/i))) {
@@ -152,9 +154,10 @@ export function formatTurn(t) {
   if (a?.cat) ans = (ans || "答題") + `(${a.cat})`;
   if (a?.time != null) ans = [ans, a.time >= 99 ? "慢答" : `${a.time}秒內`].filter(Boolean).join(" ");
   const tgt = a && a.target ? `集火${a.target}` : "";
+  const draw = t.rnd ? `抽(${t.rnd.jack ? "中獎" : t.rnd.miss ? "沒中獎" : ""}${t.rnd.name}${t.rnd.value ?? ""})` : "";
   const notes = (t.notes || []).filter((n) => !n.startsWith("※")).join("、");
   const tail = (t.notes || []).filter((n) => n.startsWith("※")).join(" ");
-  return [notes, tgt, ss, ans].filter(Boolean).join("→") + (tail ? " " + tail : "");
+  return [notes, draw, tgt, ss, ans].filter(Boolean).join("→") + (tail ? " " + tail : "");
 }
 export { COLORS };
 

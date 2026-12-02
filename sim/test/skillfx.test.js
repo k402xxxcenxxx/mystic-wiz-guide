@@ -2978,21 +2978,23 @@ test("k7-5 隨機效果：手順指定（1PSS(連鎖)、(中獎連鎖)、(連鎖
   assert.deepEqual(a[2].ss, [{ pos: 1, rnd: { name: "連鎖", miss: true } }, { pos: 2, rnd: { name: "連鎖", value: 5 }, to: 3 }]); assert.equal(a[3].ss[0].rnd.value, 10);
   assert.equal(formatTurn(a[1]), "1PSS2(中獎攻擊)"); assert.equal(formatTurn(a[2]), "1PSS(沒中獎連鎖)、2PSS(連鎖5)→3");
   const fx = parseSS("將問題類型化為雷屬性，並隨機賦予問題類型減輕傷害、技能充填、連鎖及提升攻擊力其中之一的效果（效果值：25～35、1～2、2～5、50～150），並有極低機率中獎（效果值：65、5、10、300）").fx;
-  const run = (rnd) => { const st = team([{ ss1: { name: "隨機", cd: 1, fx } }]); runTurn(st, { ss: [{ pos: 1, ...(rnd ? { rnd } : {}) }], answer: null }); return st; };
-  assert.deepEqual(run({ name: "連鎖" }).team.panelSpecial.c1, { chain: 2 }); assert.deepEqual(run({ name: "攻擊", jack: true }).team.panelSpecial.c1, { atk: 300 });
-  assert.deepEqual(run({ name: "充填", value: 4 }).team.panelSpecial.c1, { charge: 4 });
-  const d = run(null); assert.deepEqual(d.team.panelSpecial.c1, { reduce: 25 }); assert.ok(d.warnings.some((w) => /隨機效果未指定/.test(w)), "沒指定要警告");
+  // K8-7：施放那一回合的抽籤＝1PSS(…)（之後每回合各抽一次，見 k8-7 測試）；這裡答一題看這回合抽到什麼
+  const eff = (st) => st.log.filter((l) => /盤面效果/.test(l.msg)).map((l) => l.msg.replace(/^.*盤面效果：/, "")).join("｜");
+  const run = (rnd) => { const st = team([{ ss1: { name: "隨機", cd: 1, fx } }]); runTurn(st, { ss: [{ pos: 1, ...(rnd ? { rnd } : {}) }], answer: { color: "雷" } }); return st; };
+  assert.equal(eff(run({ name: "連鎖" })), "連鎖 +2"); assert.equal(eff(run({ name: "攻擊", jack: true })), "攻擊 +300");
+  assert.equal(eff(run({ name: "充填", value: 4 })), "全員充能 +4");
+  const d = run(null); assert.equal(eff(d), "減傷 25%"); assert.ok(d.warnings.some((w) => /隨機效果這回合未指定/.test(w)), "沒指定要警告");
   assert.ok(!run({ name: "連鎖" }).warnings.some((w) => /隨機效果/.test(w)));
 });
 snapTest("k7-5 隨機效果：固定＋隨機且狀態改組（殺心狂亂／做為船長的資質）、不原諒任何一個人", () => {
   const ssd = W("ss"), g = (k) => parseSS(ssd[k].info, { type: ssd[k].type });
   const r = g("殺心狂亂");
   assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx.filter((f) => f.rand).map((f) => [f.base, f.rand.length, f.cond]), [[{ chain: 5 }, 3, { noSubSeal: true }], [{ chain: 5, atk: 800, asMult: 1.5 }, 2, { subSeal: true }]]);
-  const run = (fx, setup) => { const st = team([{ ss1: { name: "x", cd: 1, fx } }]); setup?.(st); runTurn(st, { ss: [{ pos: 1, rnd: { name: "減傷" } }], answer: null }); return st.team.panelSpecial.c1; };
-  assert.deepEqual(run(r.fx), { chain: 5, reduce: 20 }); assert.deepEqual(run(r.fx, (st) => { st.party[0].subSeal = true; }), { chain: 5, atk: 800, asMult: 1.5, reduce: 20 });
+  const run = (fx, setup) => { const st = team([{ ss1: { name: "x", cd: 1, fx } }]); setup?.(st); runTurn(st, { ss: [{ pos: 1, rnd: { name: "減傷" } }], answer: { color: "雷" } }); return st.log.filter((l) => /盤面效果/.test(l.msg)).map((l) => l.msg.replace(/^.*盤面效果：/, "")).join("｜"); };
+  assert.equal(run(r.fx), "減傷 20%、連鎖 +5"); assert.equal(run(r.fx, (st) => { st.party[0].subSeal = true; }), "減傷 20%、連鎖 +5、攻擊 +800、AS 倍率 ×1.5");
   const c = g("做為船長的資質");
-  assert.equal(c.status, "full", c.rest); assert.deepEqual(run(c.fx), { charge: 2, atk: 800, asMult: 1.5, reduce: 10 });
-  assert.deepEqual(run(c.fx, (st) => { st.party[0].statUp.atk = 100; }), { charge: 3, atk: 1200, asMult: 2, reduce: 15 });
+  assert.equal(c.status, "full", c.rest); assert.equal(run(c.fx), "減傷 10%、全員充能 +2、攻擊 +800、AS 倍率 ×1.5");
+  assert.equal(run(c.fx, (st) => { st.party[0].statUp.atk = 100; }), "減傷 15%、全員充能 +3、攻擊 +1200、AS 倍率 ×2");
   const w = W("ss2")["不原諒任何一個人！"], p = parseSS(w.info, { type: w.type });
   assert.equal(p.status, "full"); assert.deepEqual(p.fx[0].rand.map((o) => [o.name, o.key, o.v]), [["充填", "charge", 1], ["回復", "heal", 10]]);
   const q = W("ss")["傳遞給大家，思念的氣球！"]; assert.equal(parseSS(q.info, { type: q.type }).status, "full");
@@ -3131,4 +3133,21 @@ test("k8-4 無防禦：解析（各種對象／貫穿後加重／複屬性轉換
   assert.ok(run(false, defs).dmg < run(false).dmg * 0.6, "沒無防禦時防禦照吃");
   assert.equal(run(true).dmg < run(true, defs).dmg, true, "敵人有東西可貫穿才加重（沒防禦的敵人不加）");
   assert.ok(run(true).taken > run(false).taken * 1.5, "無防禦期間承受傷害貫穿我方減傷（takenMult 0.5 無效）");
+});
+
+test("k8-7 持續 N 回合的隨機效果：每回合各抽一次（手順 抽(連鎖)；沒標＝第一個效果下限並警告）", async () => {
+  const { parseHands, formatTurn } = await import("../notation.js");
+  const a = parseHands("1.1PSS→答水題\n2.抽(連鎖)→答題\n3.抽(中獎攻擊)\n4.抽(連鎖5)、答題\n5.答題")[0].turns;
+  assert.deepEqual(a[1].rnd, { name: "連鎖" }); assert.deepEqual(a[2].rnd, { name: "攻擊", jack: true }); assert.deepEqual(a[3].rnd, { name: "連鎖", value: 5 }); assert.equal(a[4].rnd, undefined);
+  assert.equal(formatTurn(a[2]), "抽(中獎攻擊)"); assert.equal(formatTurn(a[1]), "抽(連鎖)→答題"); assert.equal(formatTurn(a[3]), "抽(連鎖5)→答題");
+  const fx = parseSS("將問題類型化為雷屬性，並隨機賦予問題類型減輕傷害、技能充填、連鎖及提升攻擊力其中之一的效果3回合（效果值：25～35、1～2、2～5、50～150），並有極低機率中獎（效果值：65、5、10、300）").fx;
+  const st = team([{ ss1: { name: "隨機", cd: 1, fx } }]);
+  const eff = () => st.log.filter((l) => /盤面效果/.test(l.msg)).map((l) => l.msg.replace(/^.*盤面效果：/, ""));
+  const ans = { converted: true }; // 答轉換格（盤面有轉換時特殊效果只在轉換格上）
+  assert.equal(st.team.panelSpecial, null);
+  runTurn(st, { ss: [{ pos: 1, rnd: { name: "連鎖" } }], answer: ans });          // 施放那回合：1PSS(連鎖)
+  runTurn(st, { ss: [], answer: ans, rnd: { name: "攻擊", jack: true } });          // 第 2 回合：抽到中獎攻擊
+  runTurn(st, { ss: [], answer: ans });                                             // 第 3 回合：沒標＝第一個（減傷 25）並警告
+  assert.deepEqual(eff(), ["連鎖 +2", "攻擊 +300", "減傷 25%"]);
+  assert.equal(st.warnings.filter((w) => /這回合未指定/.test(w)).length, 1);
 });
