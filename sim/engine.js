@@ -593,7 +593,8 @@ const needsPick = (ss) => !!ss?.fx?.some((f) => (f.one && ["chainOnHit", "charge
 const drainUnits = (st, u, w) => { const nb = [st.party[u.slot - 1], st.party[u.slot + 1]].filter((x) => x && !x.dead); return w === "one" ? [pickOne(st, u)].filter(Boolean) : w === "selfNeighbors" ? [u, ...nb] : nb; };
 // 無防禦（K8-4）：st.team.noDefs ＝ [{units, turns, pierce:{def,absorb,block,barrier}, plus}]；防禦類（含物理反擊）／屬性吸收／阻隔傷害／多層防護各對應 hitEnemy 的 pierce 旗標，屬性免疫／防護牆敵方沒建模
 const NODEF_KEY = { 防禦: "def", 物理反擊: "def", 多重式物理反擊: "def", 多重物理反擊: "def", 屬性吸收: "absorb", 阻隔傷害: "block", 多層防護: "barrier" };
-const noDefOf = (st, u) => { const l = (st.team.noDefs || []).filter((b) => b.units.includes(u)); return l.length ? { pierce: Object.assign({}, ...l.map((b) => b.pierce)), plus: Math.max(...l.map((b) => b.plus || 0)) } : null; };
+// asOnly＝只管答題攻擊（智慧的引導「答題攻擊貫穿阻隔傷害」，不含承受傷害）；chainPierce＝連鎖達 n 時額外貫穿
+const noDefOf = (st, u, forAs = false) => { const l = (st.team.noDefs || []).filter((b) => b.units.includes(u) && (forAs || !b.asOnly)); return l.length ? { pierce: Object.assign({}, ...l.flatMap((b) => [b.pierce, b.chainPierce && st.chain >= b.chainPierce.n ? b.chainPierce.pierce : {}])), plus: Math.max(...l.map((b) => b.plus || 0)) } : null; };
 const pierceable = (e, attr, p) => (p.def && ((e.defs || []).length > 0)) || (p.absorb && (e.absorbs || []).some((f) => !f.attrs || f.attrs.includes(attr))) || (p.barrier && e.barrier[attr]?.value > 0) || (p.block && e.block > 0); // 「貫穿後」：敵人身上真有被貫穿的東西
 const countWho = (st, who) => st.party.filter((x) => !x.dead && whoMatch(x, who)).length;
 // 自己左右鄰近的「同屬性（主屬性相同）」隊友數
@@ -1276,6 +1277,12 @@ function ssEffect(st, u, f, ctx, meta) {
       st.team.panelSpecial = o ? { ...f, c1: o, c2: o, c3: o } : { ...f };
       break;
     }
+    case "catChain": (st.team.chainHits ||= []).push({ who: null, value: f.value, cats: f.cats, turns: f.turns, gained: 0 }); log(st, `　　智慧的引導領域 ${f.turns} 回合：${f.cats === "any" ? "任意類別" : f.cats.join("、")}答對 → 答題攻擊連鎖 +${f.value}`); break; // 領域內標了指定類別且答對的題（手順 (文)…），每位有打到傷害的隊友每題 +N 連鎖；四選一變二選一不影響模擬
+    case "asPierce": { // 答題攻擊貫穿 what（連鎖 ≥ chainWhat.n 時再貫穿 chainWhat.what），全體隊友 N 回合；承受傷害不變
+      const mk = (w) => { const p = {}; for (const x of w) if (NODEF_KEY[x]) p[NODEF_KEY[x]] = true; return p; };
+      (st.team.noDefs ||= []).push({ units: st.party.filter((x) => !x.dead), turns: f.turns, pierce: mk(f.what), plus: 0, asOnly: true, ...(f.chainWhat ? { chainPierce: { n: f.chainWhat.n, pierce: mk(f.chainWhat.what) } } : {}) });
+      log(st, `　　全體答題攻擊貫穿${f.what.join("、")}${f.chainWhat ? `（連鎖 ≥${f.chainWhat.n} 再貫穿${f.chainWhat.what.join("、")}）` : ""}（${f.turns} 回合）`); break;
+    }
     case "noDef": { // 賦予無防禦：指定隊友 N 回合內 AS 貫穿防禦等、承受傷害貫穿防禦；hpSplit（漩渦穴位破）＝剩餘 HP ≥at% 時消耗全體 HP cost%、加重改成 plus、多貫穿物理反擊，否則全體回復 heal%
       const tg = f.self ? [u] : st.party.filter((x) => !x.dead && whoMatch(x, f.who));
       let what = f.what, plus = f.plus || 0;
@@ -1712,7 +1719,7 @@ function answer(st, ans) {
     const fxs = as.fx.flatMap((f) => (f.type === "asCopyLeft" ? (left && !left.dead ? (asOf(left)?.fx || []).filter((g) => g.type !== "asCopyLeft") : []) : [f]));
     for (let k = 0; k < times; k++) for (const f of fxs) if (f.type !== "asTeamBuff") asEffect(st, u, f, ctx, duelOf(u) || target, mult);
     // 連鎖強擊：符合對象的隊友這次答題攻擊有打到傷害 → 連鎖 +N（shortcut: 每位隊友每題算一次，不論連擊數）；1 回合內累計達標則持續回合 +extendBy（每回合一次）
-    for (const b of st.team.chainHits || []) if (b.units ? b.units.includes(u) : b.one ? b.one === u : whoMatch(u, b.who)) {
+    for (const b of st.team.chainHits || []) if ((b.units ? b.units.includes(u) : b.one ? b.one === u : whoMatch(u, b.who)) && (!b.cats || b.cats === "any" || b.cats.includes(st.curCat))) {
       const cd = (k) => (st.counters?.[k] || 0) - (cnt0[k] || 0), g = ((st.counters?.asHits || 0) > hitsBefore ? b.value : 0) + (b.kill || 0) * cd("asKills") + (b.big ? b.big.v * cd("big" + b.big.min) : 0); // 爆裂連鎖：最後一擊次數＋單次大傷害次數
       if (!g) continue;
       st.chain += g; b.gained += g;
@@ -1820,7 +1827,7 @@ function asEffect(st, u, f, ctx, target, mult) {
       if (f.onlyRace) targets = targets.filter((e) => f.onlyRace.includes(e.race)); // 種族特效 AS 只打符合種族的敵人
       const split = f.target === "spread" ? Math.max(1, targets.length) : 1;
       let tot = 0;
-      const nd = noDefOf(st, u); // 無防禦
+      const nd = noDefOf(st, u, true); // 無防禦（含只管答題攻擊的貫穿）
       for (const e of targets) {
         const sp = (f.perPartyAttr ? f.perPartyAttr * Math.min(5, st.party.filter((x) => !x.dead && x.attrs.includes(e.attr)).length) : 0) + (f.special && f.special.attrs.includes(e.attr) && condOK(st, u, f.special.cond, ctx.colors) ? f.special.eff : 0) + [...(ctx.ex?.specials || []), ...(f.stateSpecial || []), ...(st.team.asStateSp || []).filter((b) => b.units.includes(u)).map((b) => ({ states: b.states, eff: b.eff }))].reduce((a, s) => a + (s.party ? (st.party.some((x) => !x.dead && x.attrs.includes(e.attr)) ? s.eff + s.per * Math.min(5, st.party.filter((x) => !x.dead && x.attrs.includes(e.attr)).length - 1) : 0) : (s.attrs ? s.attrs.includes(e.attr) : enemyHas(e, s.states)) ? s.eff : 0), 0) + [].concat(f.raceSpecial || []).reduce((a, r) => a + (r.races.includes(e.race) !== !!r.except ? r.eff : 0), 0); // raceSpecial 可以是陣列；except＝「X 以外」
         const cp = critOf(st, u, ctx.colors);

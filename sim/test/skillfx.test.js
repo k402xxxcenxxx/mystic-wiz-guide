@@ -3190,3 +3190,30 @@ test("k8-10 佩刀結晶：只有佩刀自己被拆才觸發；拆結晶後裝�
   st = steal(["佩刀", "甲", "乙"], 3);
   assert.equal(st.enemies[0].weaken["火"], 100, "拆 3 顆：3→2→1，佩刀最後也被拆");
 });
+
+test("k8-11 智慧的引導：領域內標了指定類別且答對的題答題攻擊加連鎖；HP 低時起死回生／答題攻擊貫穿阻隔傷害（連鎖 30 以上再貫穿多層防護）", () => {
+  const T = (cat, tail) => `賦予領域內「四選一問答選項變成二選一，若在${cat}中回答正確，則賦予答題攻擊增加連鎖數的效果（效果值：4），此技能發動時，若HP在30％以下，再賦予${tail}」的效果8回合，並賦予自己技能充填的效果（效果值：4）`;
+  let r = parseSS(T("動漫和遊戲，生活常識類別", "全體起死回生的效果（效果值：30）"), { type: "智慧的引導" });
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx, [{ type: "catChain", cats: ["動", "生"], value: 4, turns: 8 }, { type: "guts", pct: 30, turns: 8, cond: { hpBelow: 30 } }, { type: "chargeSelf", value: 4 }]);
+  r = parseSS(T("任意類別", "【我方全體答題攻擊貫穿阻隔傷害，當連鎖30ch以上時額外貫穿多層防禦】").replace("則賦予答題", "則賦予我方全體答題"), { type: "智慧的引導" });
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx.slice(0, 2), [{ type: "catChain", cats: "any", value: 4, turns: 8 }, { type: "asPierce", what: ["阻隔傷害"], chainWhat: { n: 30, what: ["多層防護"] }, turns: 8, cond: { hpBelow: 30 } }]);
+  r = parseSS(T("文科，理科類別", "答題攻擊貫穿阻隔傷害，且連鎖30ch以上時額外貫穿多層防禦的效果"), { type: "智慧的引導" });
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx[0].cats, ["文", "理"]); assert.equal(r.fx[1].type, "asPierce");
+  r = parseSS(T("文科，理科類別", "連鎖數反擊的效果（效果值：10）").replace("30％", "20％"), { type: "智慧的引導" });
+  assert.equal(r.status, "partial"); assert.match(r.rest, /^連鎖數反擊/); assert.equal(r.fx[0].type, "catChain");
+  // 引擎：只有標了指定類別的題加連鎖；任意類別每題都加
+  const chainAfter = (fx, cat) => { const st = team([{ ss1: { name: "智", cd: 1, fx }, ...asOnly }]); runTurn(st, { ss: [{ pos: 1 }], answer: { color: "火", ...(cat ? { cat } : {}) } }); return st.chain; };
+  const base = chainAfter([], null);
+  assert.equal(chainAfter([{ type: "catChain", cats: ["文", "理"], value: 4, turns: 8 }], "文") - base, 4);
+  assert.equal(chainAfter([{ type: "catChain", cats: ["文", "理"], value: 4, turns: 8 }], "動") - base, 0, "類別不符不加");
+  assert.equal(chainAfter([{ type: "catChain", cats: ["文", "理"], value: 4, turns: 8 }], null) - base, 0, "沒標類別不加");
+  assert.equal(chainAfter([{ type: "catChain", cats: "any", value: 4, turns: 8 }], null) - base, 4, "任意類別");
+  // 貫穿：阻隔傷害（HP 30% 以下才賦予）；連鎖 30 以上再貫穿多層防護
+  const hit = (pierce, chain, enemy) => { const st = team([{ ss1: { name: "貫", cd: 1, fx: pierce }, ...asOnly }]); st.party[0].hp = 100; st.chain = chain; enemy(st.enemies[0]); runTurn(st, { ss: [{ pos: 1 }], answer: { color: "火" } }); return 1e9 - st.enemies[0].hp; };
+  const P = [{ type: "asPierce", what: ["阻隔傷害"], chainWhat: { n: 30, what: ["多層防護"] }, turns: 8, cond: { hpBelow: 30 } }];
+  const block = (e) => { e.block = 1e12; }, layers = (e) => { e.barrier = { 火: { value: 99, mode: "layers" }, 水: { value: 99, mode: "layers" }, 雷: { value: 99, mode: "layers" }, 光: { value: 99, mode: "layers" }, 闇: { value: 99, mode: "layers" } }; };
+  assert.equal(hit([], 0, block), 0); assert.ok(hit(P, 0, block) > 0, "貫穿阻隔傷害");
+  assert.equal(hit(P, 0, layers), 0, "連鎖不到 30 不貫穿多層防護"); assert.ok(hit(P, 40, layers) > 0, "連鎖 30 以上額外貫穿多層防護");
+  const hp = team([{ ss1: { name: "貫", cd: 1, fx: P }, ...asOnly }]); runTurn(hp, { ss: [{ pos: 1 }], answer: { color: "火" } });
+  assert.ok(!(hp.team.noDefs || []).length, "HP 沒到 30% 不賦予");
+});
