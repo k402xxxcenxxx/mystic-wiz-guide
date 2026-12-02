@@ -2894,3 +2894,16 @@ test("k6 解析：純屬性越多再加重（炸裂大魔術主目標／鄰近�
   const blk = (n10) => { const s = team([{ attr: ["火"], ss1: { name: "壁", cd: 1, fx: r.fx.slice(1) } }]); s.counters = { ...s.counters, colorsTotal: n10 }; runTurn(s, { ss: [{ pos: 1 }], answer: null }); return s.team.allyBlock; };
   assert.equal(blk(3), 900); assert.equal(blk(12), 1800, "10 種顏色以上 → 1800");
 });
+test("k6 解析＋引擎：AS 次數大魔術的分段（異常狀態失效、弱化升級、虛無之瞳、回復分段）", () => {
+  let r = parseSS("無視技能反彈給予敵方全體火、雷屬性傷害（效果值：100），發動的AS數量越多，傷害又再提升（上限值：120個3600），20個以上再賦予異常狀態失效的效果（持續回合數：2、40個以上：5）（並不會因使用特殊技能而重置次數）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.filter((f) => f.type === "abnImmune"), [{ type: "abnImmune", turns: 2, cond: { counterAtLeast: { k: "asCount", n: 20 }, counterBelow: { k: "asCount", n: 40 } } }, { type: "abnImmune", turns: 5, cond: { counterAtLeast: { k: "asCount", n: 40 } } }]);
+  const st = team([{ attr: ["火"], ss1: { name: "免", cd: 1, fx: [{ type: "abnImmune", turns: 2 }] } }], [{ pos: "中", attr: "雷", hp: 1e9, cycle: [[{ type: "curse", statDown: 5000 }]] }]);
+  runTurn(st, { ss: [{ pos: 1 }], answer: null }); assert.equal(st.party[0].statUp.atk, 0, "詛咒被擋下"); assert.equal(st.team.abnImmune, 1);
+  r = parseSS("無視技能反彈，給予敵方全體水屬性傷害（效果值：100），發動的AS數量越多，傷害又再提升（上限值：120個9500），並賦予全屬性弱化的效果（效果值：15、持續回合數：3），60個以上弱化效果值提升為75，持續回合數提升為5，120個以上再賦予虛無之瞳的效果（回合數：5）");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.filter((f) => f.type === "attrWeaken").map((f) => [f.value, f.turns]), [[15, 3], [75, 5]]); assert.deepEqual(r.fx.find((f) => f.type === "timedKill"), { type: "timedKill", after: 5, all: true, cond: { counterAtLeast: { k: "asCount", n: 120 } } });
+  r = parseSS("無視技能反彈給予敵方全體火、雷屬性傷害（效果值：100），發動的AS數量越多，回復全體隊友的HP又再提升（效果值：50、60個以上：100），並加重傷害（上限值：120個3600）（並不會因使用特殊技能而重置次數）");
+  const sw = team([{ attr: ["火"], ss1: { name: "x", cd: 1, fx: [] } }], [{ pos: "中", attr: "雷", hp: 1e9, cycle: [[{ type: "seal", what: "all", turns: 2 }, { type: "deathClock", turns: 3 }]] }]);
+  sw.party[0].immune.add("ssSeal"); sw.party[0].immune.add("asSeal"); sw.party[0].immune.add("deathTimer"); sw.party[0].card = { ...sw.party[0].card, ss1: { name: "x", cd: 1, fx: [] } };
+  runTurn(sw, { ss: [], answer: null }); assert.ok(!sw.party[0].sealed && !sw.party[0].doom, "封印與死亡秒針被指定敵方技能失效擋下");
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx.filter((f) => f.type === "heal").map((f) => f.pct), [50, 100]); assert.equal(r.fx.find((f) => f.type === "damage").byCounter[0].cap, 120);
+});

@@ -144,7 +144,22 @@ export function parseSS(info, { type = "" } = {}) {
     if (m[3]) fx.push({ type: "enemyPoison", target: "all", value: n(m[4]), turns: n(m[5]), cond: tierCond(u, m[3]) });
   });
   take(c, /[，、]?(\d+)([個次])以上再賦予敵方全體中毒的效果（效果值：(\d+)[、，]持續回合數：(\d+)）/, (m) => { fx.push({ type: "enemyPoison", target: "all", value: n(m[3]), turns: n(m[4]), cond: tierCond(m[2], m[1]) }); });
-  take(c, /[，、]?(\d+)([個次])以上再賦予起死回生的效果（效果值：(\d+)[、，]持續回合數：(\d+)）/, (m) => { fx.push({ type: "guts", pct: n(m[3]), turns: n(m[4]), cond: tierCond(m[2], m[1]) }); });
+  // 異常狀態失效（全體隊友 N 回合不吃詛咒／中毒／封印／恐怖／放電／死亡秒針；引擎 team.abnImmune）：N 個以上、高一階（M 個以上）時回合數另計
+  take(c, /[，、]?(\d+)([個次])以上再賦予(?:異常狀態失效|狀態異常無效)的效果（持續回合數：(\d+)(?:、(\d+)[個次]以上：(\d+))?）/, (m) => {
+    fx.push({ type: "abnImmune", turns: n(m[3]), cond: tierCond(m[2], m[1], m[4]) });
+    if (m[4]) fx.push({ type: "abnImmune", turns: n(m[5]), cond: tierCond(m[2], m[4]) });
+  });
+  take(c, /[，、]?(\d+)([個次])以上再賦予虛無之瞳的效果（回合數：(\d+)）/, (m) => { fx.push({ type: "timedKill", after: n(m[3]), all: true, cond: tierCond(m[2], m[1]) }); }); // 敵方全體（Boss 無效，引擎 timedKill）
+  // 「60個以上弱化效果值提升為75，持續回合數提升為5」：前面那個全屬性弱化改成「未滿 N 個」，另加高一階的
+  take(c, /[，、]?(\d+)([個次])以上弱化效果值提升為(\d+)，持續回合數提升為(\d+)/, (m) => {
+    const w = last(fx, "attrWeaken"); if (!w || w.cond) return false;
+    w.cond = { counterBelow: { k: TK(m[2]), n: n(m[1]) } }; fx.push({ ...w, value: n(m[3]), turns: n(m[4]), cond: tierCond(m[2], m[1]) });
+  });
+  // 發動的AS數量越多，回復全體隊友的HP又再提升（效果值：A、N個以上：B）；後面的「並加重傷害（上限值：M個X）」由 COUNTERS 收
+  take(c, /發動的AS數量越多，回復全體隊友的HP又再提升（效果值：(\d+)、(\d+)個以上：(\d+)）/, (m) => {
+    fx.push({ type: "heal", pct: n(m[1]), cond: { counterBelow: { k: "asCount", n: n(m[2]) } } }, { type: "heal", pct: n(m[3]), cond: tierCond("個", m[2]) });
+  });
+  take(c, /[，、]?(\d+)([個次])以上再賦予起死回生的效果（效果值：(\d+)[、，]持續回合數：(\d+)）/,(m) => { fx.push({ type: "guts", pct: n(m[3]), turns: n(m[4]), cond: tierCond(m[2], m[1]) }); });
   take(c, /[，、]?(\d+)([個次])以上再依照敵人的合計HP賦予敵方全體全屬性弱化的效果（效果值：(\d+)，HP(\d+)萬以上：(\d+)）（持續回合數：(\d+)）/, (m) => {
     fx.push({ type: "attrWeaken", attr: "all", value: n(m[3]), turns: n(m[6]), cond: { ...tierCond(m[2], m[1]), enemyTotalBelow: n(m[4]) * 1e4 } }, { type: "attrWeaken", attr: "all", value: n(m[5]), turns: n(m[6]), cond: { ...tierCond(m[2], m[1]), enemyTotalAtLeast: n(m[4]) * 1e4 } });
   });
@@ -753,6 +768,7 @@ export function parseSS(info, { type = "" } = {}) {
     [/發動的AS數量越多，?(?:又再加重傷害|傷害又再提升|傷害再提升)（上限值：(\d+)個(\d+)）/, "asCount", 1], // 發動 AS 的累計次數（引擎 asCount）
     [/依照任務中回答的問題類型的顏色數量加重傷害（上限值：(\d+)種顏色(\d+)）/, "colorsTotal", 1],
     [/依照回答的問題類型的顏色總數量加重傷害（上限值：(\d+)種顏色(\d+)）/, "colorsTotal", 1],
+    [/加重傷害（上限值：(\d+)個(\d+)）/, "asCount", 1], // 接在「發動的AS數量越多，回復…又再提升」後面
     [/依照任務中的解答所給予的傷害次數再加重傷害（上限值：給予傷害(\d+)次(\d+)）/, "asHits", 1],
     [/依照(?:任務中的|隊友)獲得狀態圖示的次數再加重傷害（上限值：(\d+)次(\d+)）/, "statusIcons", 1],
     // shortcut: 模擬器沒有「追加傷害」機制，計數恆為 0（偏低），有追加傷害來源時再補 count(st,"extraDmg")

@@ -113,7 +113,7 @@ function applyCardStats(u, card, spec, crystals, hp, atk) {
   u.cardHp = hp; u.cardAtk = atk;
 }
 
-// 佩刀結晶：敵方技能被這位的免疫擋下時，賦予發動技能的敵人全屬性弱化（shortcut: 只接在 forceAdvance／技能放電／中毒的免疫，其他敵技沒有「失效」判斷；隊友技能失效那半沒做）
+// 佩刀結晶：敵方技能被這位的免疫擋下時，賦予發動技能的敵人全屬性弱化（shortcut: 接在 forceAdvance／技能放電／中毒／封印／死亡秒針的免疫和異常狀態失效，其他敵技沒有「失效」判斷；隊友技能失效那半沒做）
 function nullHook(st, u, e) {
   for (const f of unitFx(u)) if (f.type === "swordWeak") { for (const a of ["火", "水", "雷", "光", "闇"]) e.weaken[a] = Math.max(e.weaken[a] || 0, f.enemy); log(st, `　　${u.name} 的佩刀：${e.pos} 全屬性弱化 ${f.enemy}%`); }
 }
@@ -685,8 +685,10 @@ function escapeOut(st, e) {
   e.dead = true; e.escaped = true; e.killCounted = true; e.escapeIn = null;
   log(st, `　${e.pos}：逃走了`);
 }
+const ABN = new Set(["seal", "curse", "allyPoison", "fear", "skillDischarge", "deathClock"]); // 「異常狀態失效」擋的敵方技能
 function enemyAction(st, e, a, phase) {
   const alive = st.party.filter((u) => !u.dead);
+  if (st.team.abnImmune > 0 && ABN.has(a.type)) { log(st, `　${e.pos}：${a.type} 被異常狀態失效擋下`); alive.forEach((u) => nullHook(st, u, e)); return; }
   switch (a.type) {
     case "attackAll": case "pierceAttackAll": {
       const extra = a.perDead ? a.perDead * st.enemies.filter((o) => o.dead && !o.escaped).length : 0;
@@ -710,7 +712,8 @@ function enemyAction(st, e, a, phase) {
     }
     case "seal": { // what：all＝封印（SS／AS／EX-AS 全停）、ss＝特殊技能封印、as＝答題技能封印
       const k = a.what === "ss" ? "sealSS" : a.what === "as" ? "sealAS" : "sealed";
-      (a.targets ? aimPick(alive, a, a.targets) : alive).forEach((u) => { u[k] = Math.max(u[k] || 0, a.turns + 1); }); // +1：回合結束會先扣一次
+      const imm = { ss: ["ssSeal"], as: ["asSeal"] }[a.what] || ["ssSeal", "asSeal"]; // EX-AS「指定敵方技能失效」：特殊技能封印／答題技能封印（封印＝兩者都要免疫）
+      (a.targets ? aimPick(alive, a, a.targets) : alive).forEach((u) => { if (imm.every((w) => u.immune.has(w))) nullHook(st, u, e); else u[k] = Math.max(u[k] || 0, a.turns + 1); }); // +1：回合結束會先扣一次
       log(st, `　${e.pos}：${{ ss: "特殊技能封印", as: "答題技能封印" }[a.what] || "封印"} ${a.turns} 回合`); break;
     }
     case "fear": { // 恐怖：依對象屬性、HP 條件封答題技能（as）或特殊技能（ss），直到發動的敵人或該隊友倒下
@@ -728,7 +731,7 @@ function enemyAction(st, e, a, phase) {
       if (ks.includes("answer")) { if (st.panel) st.panel.turns = Math.max(0, st.panel.turns - n); else if (st.team.panelSpecial) st.team.panelSpecial.left = (st.team.panelSpecial.left ?? st.team.panelSpecial.turns ?? 1) - n; } // shortcut: 「解答時間」效果＝盤面變換／特殊盤面的剩餘回合；EX-AS 效果沒有獨立狀態，不處理
       log(st, `　${e.pos}：時間跳躍 ${n}（${ks.join("、")}）`); break;
     }
-    case "deathClock": (a.targets ? alive.slice(0, a.targets) : alive).forEach((u) => { u.doom = a.turns; }); log(st, `　${e.pos}：死亡秒針 ${a.turns} 回合`); break; // shortcut: 設定當回合算第 1 回合，第 N 個回合結束倒下，實際時機要實測
+    case "deathClock": (a.targets ? alive.slice(0, a.targets) : alive).forEach((u) => { if (u.immune.has("deathTimer")) nullHook(st, u, e); else u.doom = a.turns; }); // EX-AS「指定敵方技能失效：死亡秒針」 log(st, `　${e.pos}：死亡秒針 ${a.turns} 回合`); break; // shortcut: 設定當回合算第 1 回合，第 N 個回合結束倒下，實際時機要實測
     case "healReverse": st.team.healRev = { src: e, dead0: st.party.filter((u) => u.dead).length }; log(st, `　${e.pos}：回復反轉`); break;
     case "swapAttr": alive.filter((x) => x.attrs.length > 1 && !x.swap).forEach((x) => { x.swap = { enemy: true, turns: (a.turns || NOTURN) + 1, mult: 1, orig: x.attrs }; x.attrs = [x.attrs[1], x.attrs[0], ...x.attrs.slice(2)]; }); log(st, `　${e.pos}：反轉屬性（單色不受影響）`); break; // 維基沒寫回合數時預設 99（玩家確認）
     case "restart": restartAllies(st); log(st, `　${e.pos}：重新開始（我方回到任務開始的狀態）`); break;
@@ -1400,7 +1403,8 @@ function ssEffect(st, u, f, ctx, meta) {
     case "chargeTeam": (f.one ? drainUnits(st, u, "one") : st.party).filter((x) => !x.dead && attrMatch(f.filter, x) && !inField(st, x)).forEach((x) => addCharge(st, x, f.value)); log(st, `　　充能 +${f.value}`); break;
     case "chargeSelf": addCharge(st, u, f.value); break;
     case "chargeLeft": { const x = st.party[u.slot - 1]; if (x) addCharge(st, x, f.value); break; }
-    case "cleanseFear": st.party.forEach((x) => { x.fearSS = x.fearAS = null; }); st.team.healRev = null; log(st, `　　解除全體隊友的恐怖及回復反轉`); break;
+    case "abnImmune": st.team.abnImmune = Math.max(st.team.abnImmune || 0, f.turns); log(st, `　　全體隊友異常狀態失效 ${f.turns} 回合`); break; // shortcut: 只擋 ABN 那幾種敵方技能（詛咒／中毒／封印／恐怖／放電／死亡秒針），已經掛上的不解除
+    case "cleanseFear":st.party.forEach((x) => { x.fearSS = x.fearAS = null; }); st.team.healRev = null; log(st, `　　解除全體隊友的恐怖及回復反轉`); break;
     case "ssField": { // 領域效果（不是隊員身上的狀態）：施放當下定值；若處於 AS 倍率強化狀態，持續回合延長
       const left = f.turnsIfAsMult && (st.team.asMults || []).some((m) => m.turns > 0) ? f.turnsIfAsMult : f.turns;
       let v = f.value;
@@ -1794,6 +1798,7 @@ export function runTurn(st, t) {
   if (!won && st.team.limitBreak > 0) st.team.limitBreak--;
   if (!won && st.team.adversity > 0) st.team.adversity--;
   if (!won && st.team.allyBlockTurns > 0) st.team.allyBlockTurns--;
+  if (!won && st.team.abnImmune > 0) st.team.abnImmune--;
   if (!won && st.team.chainProtTurns > 0) st.team.chainProtTurns--;
   if (!(st.team.chainProtTurns > 0)) st.team.chainGuard = null;
   for (const b of won ? [] : st.team.statExp || []) if (--b.left <= 0) { b.u.statUp.atk = Math.max(0, b.u.statUp.atk - b.atk); b.u.statUp.hp = Math.max(0, b.u.statUp.hp - b.hp); b.u.hp = Math.min(b.u.hp, maxHp(st, b.u)); }
