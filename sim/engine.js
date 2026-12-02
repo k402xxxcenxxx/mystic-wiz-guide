@@ -114,9 +114,11 @@ function applyCardStats(u, card, spec, crystals, hp, atk) {
   u.cardHp = hp; u.cardAtk = atk;
 }
 
-// 佩刀結晶「塗滿弱化的刀」（玩家確認）：裝備者的潛在結晶被無效／被拆時觸發（不是免疫擋下技能）。fxs＝拆之前先收好的 unitFx(holder)
+// 佩刀結晶「塗滿弱化的刀」（玩家確認）：只有佩刀結晶自己被無效／被拆才觸發（不是免疫擋下技能，也不是同一位其他結晶被拆）。fxs＝被拆的那幾顆結晶的 fx
+// 拆結晶的順序是後裝的先拆（裝 1→2 就拆 2→1，三顆 3→2→1；brokenCrystals），佩刀是否被拆依它在第幾格、這次拆幾顆。
 // 敵方技能（強制奪取潛在結晶）→ 弱化發動的那隻敵人；隊友技能（結晶彈、結晶解放強化）→ 弱化發動技能的那位隊友（照原文「賦予目標對象」）。
-// shortcut: 裝備者只要有被拆（不論拆到哪一顆）就觸發；弱化數值取 swordWeak.enemy％（持續回合 ∞）：敵人是全屬性弱化，隊友是受傷 ×(1+N%)（takenMult）
+// shortcut: 弱化數值取 swordWeak.enemy％（持續回合 ∞）：敵人是全屬性弱化，隊友是受傷 ×(1+N%)（takenMult）
+const brokenCrystals = (u, n) => u.crystals.filter((c) => c.active).slice(-n).reverse(); // 後裝的先拆
 function swordTrigger(st, holder, fxs, src) {
   for (const f of fxs) if (f.type === "swordWeak") {
     if (src.enemy) { for (const a of ["火", "水", "雷", "光", "闇"]) src.enemy.weaken[a] = Math.max(src.enemy.weaken[a] || 0, f.enemy); log(st, `　　${holder.name} 的佩刀：${src.enemy.pos} 全屬性弱化 ${f.enemy}%`); }
@@ -819,7 +821,7 @@ function enemyAction(st, e, a, phase) {
         if (a.dmg) hurtAlly(st, u, a.dmg * curseMult(e) * chargeMult(e), "enemy", `${e.pos}${a.type === "ssSteal" ? "盜取" : "奪取結晶"}`, e);
         if (u.dead) continue;
         if (a.type === "ssSteal") u.ssLock = e;
-        else { const fxs = unitFx(u), got = u.crystals.filter((c) => c.active).slice(0, a.count || 1); for (const c of got) { c.active = false; c.stolenBy = e; u.hp = Math.min(u.hp, maxHp(st, u)); } if (got.length) swordTrigger(st, u, fxs, { enemy: e }); }
+        else { const got = brokenCrystals(u, a.count || 1); for (const c of got) { c.active = false; c.stolenBy = e; u.hp = Math.min(u.hp, maxHp(st, u)); } if (got.length) swordTrigger(st, u, got.flatMap((c) => c.fx), { enemy: e }); }
       }
       log(st, `　${e.pos}：${a.type === "ssSteal" ? "盜取 SS" : "奪取結晶"} → ${tg.map((u) => u.name).join("、")}`); break;
     }
@@ -1530,7 +1532,7 @@ function ssEffect(st, u, f, ctx, meta) {
     case "selfSeal": (f.team ? st.party : [u]).forEach((x) => { x.sealed = f.turns; }); break;
     case "crystalNullify": { // 結晶解放強化：使全體隊友裝備中的潛在結晶在該場戰鬥中無效化（f.max＝每位精靈最多幾個），依無效化的數量給符合的隊友基礎能力數值提升（攻擊力＆HP 各 per×數量）。被無效的人有佩刀就弱化發動的我（隊友技能）
       let k = 0;
-      for (const x of st.party) { const fxs = unitFx(x), got = x.crystals.filter((c) => c.active).slice(0, f.max); for (const c of got) { c.active = false; c.releasedThisBattle = true; } if (got.length) { k += got.length; x.hp = Math.min(x.hp, maxHp(st, x)); swordTrigger(st, x, fxs, { ally: u }); } }
+      for (const x of st.party) { const got = brokenCrystals(x, f.max); for (const c of got) { c.active = false; c.releasedThisBattle = true; } if (got.length) { k += got.length; x.hp = Math.min(x.hp, maxHp(st, x)); swordTrigger(st, x, got.flatMap((c) => c.fx), { ally: u }); } }
       log(st, `　　無效化隊友的潛在結晶 ${k} 個`);
       if (k) ssEffect(st, u, { type: "statUp", atk: f.per * k, hp: f.per * k, who: f.who }, ctx, meta);
       break;
@@ -1541,9 +1543,9 @@ function ssEffect(st, u, f, ctx, meta) {
         let n = 0;
         for (const x of st.party) {
           if (x.dead) continue;
-          const c = x.crystals.find((c) => c.active && c.releasable);
+          const c = x.crystals.filter((c) => c.active && c.releasable).at(-1); // 後裝的先拆
           if (!c) continue;
-          const fxs = unitFx(x); c.active = false; c.releasedThisBattle = true; n++; swordTrigger(st, x, fxs, { ally: u });
+          c.active = false; c.releasedThisBattle = true; n++; swordTrigger(st, x, c.fx, { ally: u });
           const hpBefore = maxHp(st, x);
           log(st, `　　解放 ${x.name} 的【${c.name}】`);
           for (const g of c.fx) if (g.type === "onRelease") for (const h of g.fx) if (h.type === "enemyPoison") { const t = alive[0]; if (t) t.poison = (t.poison || 0) + h.value; }

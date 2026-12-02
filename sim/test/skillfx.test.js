@@ -3170,3 +3170,23 @@ test("k8-8/9 題目類別 11 種（動生文理算演國運時英特）、關卡
   q.curCat = null; q.team.panelSpecial = { turns: 1 }; assert.equal(condOK(q, q.party[0], { specialQuestion: true }), true);
   assert.equal(condOK(q, q.party[0], { catIn: ["特"] }), true);
 });
+
+test("k8-10 佩刀結晶：只有佩刀自己被拆才觸發；拆結晶後裝的先拆（裝 1→2 拆 2→1）", () => {
+  const sword = [{ type: "dmgTakenMult", value: 1.15 }, { type: "swordWeak", enemy: 100 }];
+  const mk = (crystals, a) => {
+    const d = { cards: {}, crystals: { 佩刀: { fx: sword }, 甲: { fx: [] }, 乙: { fx: [] } } };
+    d.cards[1] = { id: 1, name: "卡1", short: "卡1", attr: ["火"], race: "戰士", base: { hp: 10000, atk: 10000 }, potentials: [] };
+    const st = buildParty({ team: [{ card: 1, pots: 0, mana: 0, crystals }] }, d);
+    startBattle(st, { name: "t", enemies: [{ pos: "中", attr: "雷", hp: 1e9, cycle: [[{ type: "crystalSteal", count: a }]] }] }, 1); return st;
+  };
+  const steal = (crystals, count) => { const st = mk(crystals, count); runTurn(st, { ss: [], answer: { color: "雷" } }); return st; };
+  const act = (st) => st.party[0].crystals.map((c) => c.active);
+  let st = steal(["佩刀", "甲"], 1);
+  assert.deepEqual(act(st), [true, false], "後裝的（甲）先被奪"); assert.ok(!st.enemies[0].weaken["火"], "佩刀沒被拆＝不觸發");
+  st = steal(["甲", "佩刀"], 1);
+  assert.deepEqual(act(st), [true, false], "佩刀在第 2 格＝先被拆"); assert.equal(st.enemies[0].weaken["火"], 100, "佩刀被拆：弱化發動的敵人");
+  st = steal(["佩刀", "甲", "乙"], 2);
+  assert.deepEqual(act(st), [true, false, false]); assert.ok(!st.enemies[0].weaken["火"], "三顆拆 2 顆：乙、甲，佩刀（第 1 格）還在");
+  st = steal(["佩刀", "甲", "乙"], 3);
+  assert.equal(st.enemies[0].weaken["火"], 100, "拆 3 顆：3→2→1，佩刀最後也被拆");
+});
