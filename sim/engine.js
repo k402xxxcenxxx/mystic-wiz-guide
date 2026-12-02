@@ -462,6 +462,7 @@ export function condOK(st, u, cond, colors = 1) {
   if (cond.not && condOK(st, u, cond.not, colors)) return false; // 「未達」：分段效果的低一階（高一階條件的否定）
   if (cond.or && !cond.or.some((x) => condOK(st, u, x, colors))) return false;
   if (cond.subSeal && !u.subSeal) return false; if (cond.noSubSeal && u.subSeal) return false; // 複屬性封印中（施放者）
+  if (cond.statChanged !== undefined && cond.statChanged !== !!((u.swap && !u.swap.enemy) || u.statUp.atk || u.statUp.hp)) return false; // 「提升、降低能力數值狀態」：提升或下降都算有狀態（玩家確認）
   if (cond.noStatBoosted && ((u.swap && !u.swap.enemy) || u.statUp.atk > 0 || u.statUp.hp > 0)) return false;
   if (cond.lawStat && !(st.team.lawRev?.stat > 0)) return false; // 法則反轉【能力數值】中
   if (cond.maxHpOver != null && maxHp(st, u) <= cond.maxHpOver) return false; // 「若HP>N」＝施放者的 HP 上限（玩家確認）

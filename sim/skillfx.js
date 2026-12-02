@@ -284,14 +284,14 @@ export function parseSS(info, { type = "" } = {}) {
   const RNAME = (t) => (/減輕/.test(t) ? ["減傷", "reduce"] : /充填/.test(t) ? ["充填", "charge"] : /連鎖/.test(t) ? ["連鎖", "chain"] : /攻擊/.test(t) ? ["攻擊", "atk"] : ["回復", "heal"]);
   const rvals = (t) => t.split("、").map((x) => { const p = x.split(/[～~]/).map(Number); return p.length > 1 ? p : p[0]; });
   // 固定效果＋隨機效果、並有狀態時改成另一組（殺心狂亂：複屬性封印；做為船長的資質：我方施加的能力數值提升狀態）。固定效果 fixed 與抽到的效果合併（panelSpecial.base）
-  // shortcut: 「我方施加的提升、降低能力數值或是基礎能力數值提升狀態」只看自己有沒有提升的能力數值（statBoosted）；複屬性封印＝u.subSeal
+  // 「我方施加的提升、降低能力數值或是基礎能力數值提升狀態」：提升或下降都算（statChanged）；複屬性封印＝u.subSeal
   const FNAME = (t) => ({ 增加連鎖數: "chain", 技能充填: "charge", 提升攻擊力: "atk", 提升答題攻擊倍率: "asMult", 答題攻擊倍率: "asMult" })[t];
   const FSET = (t, v) => { const ks = t.split(/[、]/).map(FNAME), vs = v.split("、").map(Number); return ks.length === vs.length && ks.every(Boolean) ? Object.fromEntries(ks.map((k, i) => [k, vs[i]])) : null; };
   const RANDSET = (t, v) => { const nm = t.split(/[、及]+/).map(RNAME), vs = v.split("、").map(Number); return nm.length === vs.length ? nm.map((x, i) => ({ name: x[0], key: x[1], v: vs[i] })) : null; };
   take(c, R("(\\d+)回合以內，將所有問題類型化為(全|AT)屬性，並賦予([^，（]+)的效果（效果值：([\\d.、]+)），同時隨機賦予(" + ROPT + "(?:[、及]+" + ROPT + ")*)其中之一的效果（效果值：([\\d.、]+)）；(處於複屬性封印狀態時|若處於我方施加的提升、降低能力數值或是基礎能力數值提升狀態時)，則改為賦予(?:更高的)?([^，（]+?)(?:的效果)?（效果值：([\\d.、]+)），同時隨機賦予(" + ROPT + "(?:[、及]+" + ROPT + ")*)其中之一的效果（效果值：([\\d.、]+)）"), (m) => {
     const b1 = FSET(m[3], m[4]), r1 = RANDSET(m[5], m[6]), b2 = FSET(m[8], m[9]), r2 = RANDSET(m[10], m[11]); if (!b1 || !r1 || !b2 || !r2) return false;
     const seal = /複屬性封印/.test(m[7]), turns = n(m[1]);
-    fx.push({ type: "panelSpecial", base: b1, rand: r1, turns, cond: seal ? { noSubSeal: true } : { noStatBoosted: true } }, { type: "panelSpecial", base: b2, rand: r2, turns, cond: seal ? { subSeal: true } : { statBoosted: true } }, { type: "panelSet", colors: m[2] === "全" ? "ALL" : attrList(m[2]), turns });
+    fx.push({ type: "panelSpecial", base: b1, rand: r1, turns, cond: seal ? { noSubSeal: true } : { statChanged: false } }, { type: "panelSpecial", base: b2, rand: r2, turns, cond: seal ? { subSeal: true } : { statChanged: true } }, { type: "panelSet", colors: m[2] === "全" ? "ALL" : attrList(m[2]), turns });
   });
   // 結晶解放強化：隊友的潛在結晶全部（或每位最多兩個）無效化，依無效化數量給符合的隊友基礎能力數值提升（引擎 crystalNullify）
   take(c, /使全體隊友裝備中的潛在結晶在該場戰鬥中(全部)?無效化(?:（單一精靈單次最多無效化(兩|\d)個）)?，潛在結晶無效化期間，依照(?:本次)?無效化的數量賦予隊伍中((?:「[^」]+」(?:或是?)?)+)全體隊友基礎能力數值提升的效果（攻擊力＆HP：(\d+)×無效化數量）/, (m) => {
@@ -382,7 +382,7 @@ export function parseSS(info, { type = "" } = {}) {
     const o = m[7] && { atk: n(m[7]) };
     fx.push({ type: "panelLink", count: m[4] ? n(m[4]) : "兩三四五".indexOf(m[2]) + 2, turns: n(m[3]), cats, ...(m[1] ? { countIf: { cond: m[1] === "HP" ? { maxHpAtLeast: n(m[5]) } : { atkAtLeast: n(m[5]) }, count: n(m[6]) } } : {}) });
     if (o) fx.push({ type: "panelSpecial", c1: o, c2: o, c3: o, cats, turns: n(m[3]) }); // cats＝只有連到的（標了連結類別的）題吃這個效果
-    if (m[8]) fx.push({ type: "chargeNeighbors", value: n(m[8]), cond: { statBoosted: true } });
+    if (m[8]) fx.push({ type: "chargeNeighbors", value: n(m[8]), cond: { statChanged: true } });
   });
   // 生成問題屬性連結（沒有數值效果）：只有 panelLink（連結數、回合數）
   take(c, /連結(\d+)個同屬性問題(\d+)回合(?:（※[^）]*無效）)?/, (m) => { fx.push({ type: "panelLink", count: n(m[1]), turns: n(m[2]) }); });
@@ -464,9 +464,8 @@ export function parseSS(info, { type = "" } = {}) {
       { type: "chargeSelf", value: n(m[9]), cond: lo }, { type: "statUp", atk: n(m[10]), hp: n(m[11] || 0), cond: lo });
   });
   // 「賦予全體隊友能力數值下降的效果（攻擊力＆HP：5000），本技能發動時，若自己未處於隊友施加的提升、降低能力數值的狀態，再賦予左方相鄰的精靈技能充填的效果（效果值：3）」
-  // shortcut: 「未處於提升、降低狀態」沿用 noStatBoosted（只看提升，不看下降）；要精確再改
   take(c, /，?並賦予全體隊友能力數值下降的效果（攻擊力＆HP：(\d+)），本技能發動時，若自己未處於隊友施加的提升、降低能力數值的狀態，再賦予左方相鄰的精靈技能充填的效果（效果值：(\d+)）/, (m) => {
-    fx.push({ type: "chargeSide", dir: -1, count: 1, value: n(m[2]), cond: { noStatBoosted: true } }, { type: "statUp", atk: -n(m[1]), hp: -n(m[1]) });
+    fx.push({ type: "chargeSide", dir: -1, count: 1, value: n(m[2]), cond: { statChanged: false } }, { type: "statUp", atk: -n(m[1]), hp: -n(m[1]) });
   });
   take(c, /每回合再?消耗(?:全體)?隊友MAXHP的?(\d+)%/, (m) => { fx.push({ type: "hpDrain", pct: n(m[1]) }); });
   take(c, /每回合消耗(?:自己|自身)?MAXHP的(\d+)%/, (m) => { fx.push({ type: "hpDrain", self: true, pct: n(m[1]) }); }); // 自己每回合扣血（持續回合取本技能的效果回合）

@@ -3326,7 +3326,7 @@ test("k9 EX-AS：任務中回答的顏色數量 15 種以上時再貫穿防禦�
 test("k10 解析＋引擎：生成題型連結——連結期間答對一題＝連續答對 N 題（AS／連鎖／充能依題數，盤面附加效果只一次）", () => {
   let r = parseSS("連結指定的三個同類型問題3回合，並且提升每題回答正確時造成的傷害（效果值：50），若處於我方施加的提升、降低能力數值狀態，則賦予相鄰隊友技能充填（效果值：2）（※部分任務中無效）//【連結類別】動漫和遊戲、生活常識");
   assert.equal(r.status, "full", r.rest);
-  assert.deepEqual(r.fx, [{ type: "panelLink", count: 3, turns: 3, cats: ["動", "生"] }, { type: "panelSpecial", c1: { atk: 50 }, c2: { atk: 50 }, c3: { atk: 50 }, cats: ["動", "生"], turns: 3 }, { type: "chargeNeighbors", value: 2, cond: { statBoosted: true } }]);
+  assert.deepEqual(r.fx, [{ type: "panelLink", count: 3, turns: 3, cats: ["動", "生"] }, { type: "panelSpecial", c1: { atk: 50 }, c2: { atk: 50 }, c3: { atk: 50 }, cats: ["動", "生"], turns: 3 }, { type: "chargeNeighbors", value: 2, cond: { statChanged: true } }]);
   r = parseSS("連結指定的兩個同類型問題3回合，且提升每題回答正確時造成的傷害（效果值：50）（※部分任務無效）//【連結類別】動漫和遊戲、生活常識");
   assert.equal(r.fx[0].count, 2);
   r = parseSS("依照HP能力數值連結指定的同類型問題3回合，（連結數：2個，HP20000以上時：3個）（※部分任務無效）//【連結類別】文科、理科");
@@ -3413,4 +3413,10 @@ test("k10 EX-AS：顏色數量多段「再加重傷害」是增量（500／15 �
   assert.equal(s.status, "full", s.rest); assert.deepEqual(s.fx, [{ type: "panelSpecial", c1: { atk: 150 }, c2: { atk: 500 }, c3: { atk: 1000 } }]);
   const s2 = parseSS("賦予問題類型增加連鎖數及提升攻擊力的效果（效果值：1、50），問題類型擁有2種顏色時又再提升（效果值：2、150），問題類型擁有3種顏色時又再提升（效果值：3、200）");
   assert.equal(s2.status, "full", s2.rest); assert.deepEqual(s2.fx[0].c3, { chain: 6, atk: 400 });
+});
+
+test("玩家確認：「提升、降低能力數值狀態」提升或下降都算有狀態（statChanged）", async () => {
+  const { parseSS } = await import("../skillfx.js");
+  const r = parseSS("無視技能反彈，給予敵方全體雷屬性傷害（效果值：2500×精靈數），並賦予全體隊友能力數值下降的效果（攻擊力＆HP：5000），本技能發動時，若自己未處於隊友施加的提升、降低能力數值的狀態，再賦予左方相鄰的精靈技能充填的效果（效果值：3）");
+  assert.ok(r.fx.some((f) => f.type === "chargeSide" && f.cond?.statChanged === false));
 });
