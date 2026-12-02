@@ -261,7 +261,7 @@ function advFor(st, u) {
   return adversityTier(st);
 }
 function ssMult(st, u) {
-  const lb = st.team.limitBreak > 0 && u.statUp.atk >= 20000 && u.statUp.hp >= 20000 && u.attrs.includes("雷");
+  const lb = st.team.limitBreak > 0 && u.statUp.atk >= 20000 && maxHp(st, u) >= 20000 && u.attrs.includes("雷");
   return (lb ? 2 : 1) * advFor(st, u).dealt * u.dmgMult;
 }
 
@@ -464,7 +464,7 @@ export function condOK(st, u, cond, colors = 1) {
   if (cond.lawStat && !(st.team.lawRev?.stat > 0)) return false; // 法則反轉【能力數值】中
   if (cond.maxHpOver != null && maxHp(st, u) <= cond.maxHpOver) return false; // 「若HP>N」＝施放者的 HP 上限（玩家確認）
   if (cond.atkAtLeast != null && atkOf(st, u) < cond.atkAtLeast) return false; // 最終攻擊力（卡面＋潛能＋結晶＋瑪娜＋技能基礎提升）
-  if (cond.statUpAtLeast && !(atkOf(st, u) >= (cond.statUpAtLeast.atk || 0) && u.statUp.hp >= (cond.statUpAtLeast.hp || 0))) return false; // 攻擊力＝最終攻擊力（atkOf，K8 玩家確認）；shortcut: HP 仍看提升量 statUp.hp，玩家只確認過攻擊力，HP 有例子再改
+  if (cond.statUpAtLeast && !(atkOf(st, u) >= (cond.statUpAtLeast.atk || 0) && maxHp(st, u) >= (cond.statUpAtLeast.hp || 0))) return false; // 攻擊力＝最終攻擊力（atkOf，K8 玩家確認）；HP＝最終 HP 上限（maxHp，K9 玩家確認）
   if (cond.cursedOrSealed && !(u.curse > 0 || u.subSeal)) return false; // 複屬性封印＝SS 的 subSeal（封印答題複屬性攻擊）
   if (cond.poisoned && !(u.poison > 0)) return false;
   if (cond.weakened && !u.weakened) return false; // shortcut: 我方沒有屬性弱化狀態（敵方技能沒建模），恆為否；有再補
@@ -624,10 +624,10 @@ function takenMult(st, u, phase, attr, race) {
 // 掩護（玩家確認）：掛在隊員身上，該隊員「我方來源」的 HP 損失（隊友 SS／AS 的 HP 代價、自己技能的 HP 消耗、我方狀態每回合扣血、消耗左右方 HP）每次最多扣 value；敵方造成的傷害不受影響。kind：ss／as（掩護對象「特殊技能發動中」「答題攻擊發動中」；沒寫＝都算；回合結束的扣血沒有 kind，任何掩護都算）
 const ownLoss = (st, x, d, kind) => Math.min(d, ...(st.team.covers || []).filter((c) => c.turns > 0 && c.unit === x && (!c.mode || !kind || c.mode === kind)).map((c) => c.value));
 // 隊友技能的 HP 代價（消耗全體隊友 MAXHP 的 N%）。floor＝扣到最低留 1（AS／盤面）或 0（SS，致死）
-function allyCost(st, pct, kind, floor) {
+function allyCost(st, pct, kind, floor, keep) { // keep＝發動者自己不會死（最低留 1；漩渦穴位破，玩家確認），其他隊友照 floor
   for (const x of st.party.filter((y) => !y.dead)) {
     const t = x, d = ownLoss(st, x, maxHp(st, x) * pct / 100, kind);
-    t.hp = Math.max(floor, t.hp - d); if (t.hp <= 0) t.dead = true;
+    t.hp = Math.max(x === keep ? 1 : floor, t.hp - d); if (t.hp <= 0) t.dead = true;
   }
 }
 function hurtAlly(st, u, raw, phase, why, src, pierce) {
@@ -860,8 +860,12 @@ const lawOn = (st, k) => st.team.lawRev?.[k] > 0;
 // 敵方連鎖技能（連鎖解除／減少連鎖／連鎖數封印）：防禦連鎖（保護連鎖數）期間無效；EX-AS 的防禦連鎖擋下時再加連鎖。法則反轉【連鎖】時防禦連鎖失效（維基）
 function chainSkill(st, e, a, phase) {
   const why = { chainReset: "連鎖解除", chainDown: `減少連鎖 ${a.value}`, chainLock: "連鎖數封印" }[a.type];
+  if (st.team.chainCounterTurns > 0) { // 連鎖數反擊（玩家確認）：該敵技無效，並讓隊友得到反擊（效果值）。shortcut: 反擊回合數沿用預設 1 回合（敵方行動中給的多算 1，撐到下一回合結束），遊戲沒寫，要精準再問
+    for (const x of st.party.filter((y) => !y.dead)) x.counter = { turns: 1 + (phase === "pre" ? 0 : 1), eff: st.team.chainCounterEff };
+    log(st, `　${e.pos}：${why}，被連鎖數反擊無效，隊友得到反擊（${st.team.chainCounterEff}）`); return;
+  }
   if (st.team.chainProtTurns > 0 && !lawOn(st, "chain")) {
-    const g = st.team.chainGuard, o = g?.owner, up = g?.up && (st.colorsNow || 0) >= g.up.colors;
+    const g =st.team.chainGuard, o = g?.owner, up = g?.up && (st.colorsNow || 0) >= g.up.colors;
     const bonus = g && !(o.dead) && (!g.colors || (st.colorsNow || 0) >= g.colors) && (!g.hpFull || o.hp >= maxHp(st, o) - 1e-6) ? (up ? g.up.value : g.bonus) : 0;
     if (bonus) addChain(st, bonus);
     log(st, `　${e.pos}：${why}，被防禦連鎖擋下${bonus ? `，連鎖 +${bonus}` : ""}`); return;
@@ -884,7 +888,7 @@ function advanceUnits(st, n) { // 隊友身上的效果：異常狀態、毒、�
 }
 function advanceTeam(st, n) { // 領域（全隊）效果
   const t = st.team;
-  for (const k of ["limitBreak", "adversity", "allyBlockTurns", "chainProtTurns", "panic", "chainLock"]) if (t[k] > 0) t[k] = Math.max(0, t[k] - n);
+  for (const k of ["limitBreak", "adversity", "allyBlockTurns", "chainProtTurns", "chainCounterTurns", "panic", "chainLock"]) if (t[k] > 0) t[k] = Math.max(0, t[k] - n);
   if (t.allyWeak) t.allyWeak = t.allyWeak.filter((b) => (b.turns -= n) > 0);
   if (t.allyDots) t.allyDots = t.allyDots.filter((b) => (b.left -= n) > 0);
   for (const k of ["stat", "chain"]) if (t.lawRev?.[k] > 0) t.lawRev[k] = Math.max(0, t.lawRev[k] - n);
@@ -1286,7 +1290,7 @@ function ssEffect(st, u, f, ctx, meta) {
     case "noDef": { // 賦予無防禦：指定隊友 N 回合內 AS 貫穿防禦等、承受傷害貫穿防禦；hpSplit（漩渦穴位破）＝剩餘 HP ≥at% 時消耗全體 HP cost%、加重改成 plus、多貫穿物理反擊，否則全體回復 heal%
       const tg = f.self ? [u] : st.party.filter((x) => !x.dead && whoMatch(x, f.who));
       let what = f.what, plus = f.plus || 0;
-      if (f.hpSplit) { if (condOK(st, u, { hpAbove: f.hpSplit.at })) { plus = f.hpSplit.plus; what = [...what, "物理反擊"]; allyCost(st, f.hpSplit.cost, "ss", 0); } else st.party.filter((x) => !x.dead).forEach((x) => healUnit(st, x, maxHp(st, x) * f.hpSplit.heal / 100)); } // shortcut: 消耗 HP 沿用 teamDamagePct（可致死），要精準再問
+      if (f.hpSplit) { if (condOK(st, u, { hpAbove: f.hpSplit.at })) { plus = f.hpSplit.plus; what = [...what, "物理反擊"]; allyCost(st, f.hpSplit.cost, "ss", 0, u); } else st.party.filter((x) => !x.dead).forEach((x) => healUnit(st, x, maxHp(st, x) * f.hpSplit.heal / 100)); } // 發動者自己最低留 1 HP（玩家確認）；其他隊友 HP 太低照樣會死。一般「消耗全體HP」是否同規則待問玩家
       const pierce = {}; for (const w of what) if (NODEF_KEY[w]) pierce[NODEF_KEY[w]] = true;
       if (tg.length) (st.team.noDefs ||= []).push({ units: tg, turns: f.turns, pierce, plus });
       log(st, `　　無防禦 ${f.turns} 回合：${tg.map((x) => x.name).join("、")}（AS 貫穿${what.join("、")}${plus ? `，貫穿後 +${plus}` : ""}）`); break;
@@ -1404,7 +1408,8 @@ function ssEffect(st, u, f, ctx, meta) {
     case "hpDrain": st.team.drain = { pct: pick(f.pct, ctxOf(st, u)), flat: f.flat, ...(f.self ? { self: u } : {}), ...(f.who ? { units: drainUnits(st, u, f.who) } : {}), turns: Math.max(...(meta.ss.fx.filter((g) => g.turns).map((g) => g.turns)), 1) }; break;
     case "chargeUp": st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的 SS 要蓄力 ${f.turns} 回合（模擬器先當作立刻發動）`); break;
     case "chainAdd": addChain(st, f.value); break;
-    case "chainProtect": st.team.chainProtTurns = Math.max(st.team.chainProtTurns || 0, f.turns); if (f.bonus) st.team.chainGuard = { owner: u, bonus: f.bonus, colors: f.colors, hpFull: f.hpFull, up: f.up }; log(st, `　　保護連鎖數 ${f.turns} 回合`); break; // 打倒敵人潛能：答錯不歸零
+    case "chainCounter": st.team.chainCounterTurns = f.turns; st.team.chainCounterEff = f.eff; log(st, `　　連鎖數反擊 ${f.turns} 回合（敵方減少／封印連鎖無效並反擊 ${f.eff}）`); break;
+    case "chainProtect":st.team.chainProtTurns = Math.max(st.team.chainProtTurns || 0, f.turns); if (f.bonus) st.team.chainGuard = { owner: u, bonus: f.bonus, colors: f.colors, hpFull: f.hpFull, up: f.up }; log(st, `　　保護連鎖數 ${f.turns} 回合`); break; // 打倒敵人潛能：答錯不歸零
     case "teamHpCost": st.party.filter((x) => !x.dead).forEach((x) => { x.hp = Math.max(1, x.hp - ownLoss(st, x, maxHp(st, x) * f.pct / 100, "ss")); }); log(st, `　　隊友 MAXHP 消耗 ${f.pct}%`); break; // shortcut: 扣現有 HP，最低留 1
     case "chainOnHit": { // 連鎖強擊／爆裂連鎖：答題攻擊打到敵人（或最後一擊、單次大傷害）時加連鎖（見 answer）
       const wm = (x) => whoMatch(x, f.who), pickIt = f.one || f.scope === "one", one = pickIt ? pickOne(st, u, wm) : null;
@@ -1915,6 +1920,7 @@ export function runTurn(st, t) {
   if (!won && st.team.allyBlockTurns > 0) st.team.allyBlockTurns--;
   if (!won && st.team.abnImmune > 0) st.team.abnImmune--;
   if (!won && st.team.chainProtTurns > 0) st.team.chainProtTurns--;
+  if (!won && st.team.chainCounterTurns > 0) st.team.chainCounterTurns--;
   if (!(st.team.chainProtTurns > 0)) st.team.chainGuard = null;
   for (const b of won ? [] : st.team.statExp || []) if (--b.left <= 0) { b.u.statUp.atk = Math.max(0, b.u.statUp.atk - b.atk); b.u.statUp.hp = Math.max(0, b.u.statUp.hp - b.hp); b.u.hp = Math.min(b.u.hp, maxHp(st, b.u)); }
   if (st.team.statExp) st.team.statExp = st.team.statExp.filter((b) => b.left > 0);

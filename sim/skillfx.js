@@ -165,10 +165,11 @@ export function parseSS(info, { type = "" } = {}) {
     });
   });
   // 智慧的引導（K8-11，玩家確認）：領域 N 回合內，標了指定類別（手順 (文)(理)…）且答對的題，答題攻擊額外加連鎖 N（任意類別＝每題都加；引擎 chainHits.cats）；四選一變二選一不影響模擬；
-  // 施放時 HP 在 N% 以下再賦予全體起死回生（guts）／答題攻擊貫穿阻隔傷害，且連鎖 30ch 以上額外貫穿多層防禦（asPierce）。「連鎖數反擊（效果值：10）」意義不明，留 rest
-  take(c, /賦予領域內「四選一問答選項變成二選一，若在(.+?)(?:類別)?中回答正確，則賦予(?:我方全體)?答題攻擊增加連鎖數的效果（效果值：(\d+)），此技能發動時，若HP在(\d+)%以下，再賦予(?:(?:全體起死回生的效果（效果值：(\d+)）|【?(?:我方全體)?答題攻擊貫穿阻隔傷害，(?:當|且)連鎖(\d+)ch以上時額外貫穿多層防[禦護]】?(?:的效果)?)」的效果(\d+)回合|(?=連鎖數反擊的效果（效果值：\d+）」的效果(\d+)回合))/, (m) => {
+  // 施放時 HP 在 N% 以下再賦予全體起死回生（guts）／答題攻擊貫穿阻隔傷害，且連鎖 30ch 以上額外貫穿多層防禦（asPierce）；「連鎖數反擊（效果值：10）」＝chainCounter
+  take(c, /賦予領域內「四選一問答選項變成二選一，若在(.+?)(?:類別)?中回答正確，則賦予(?:我方全體)?答題攻擊增加連鎖數的效果（效果值：(\d+)），此技能發動時，若HP在(\d+)%以下，再賦予(?:(?:全體起死回生的效果（效果值：(\d+)）|【?(?:我方全體)?答題攻擊貫穿阻隔傷害，(?:當|且)連鎖(\d+)ch以上時額外貫穿多層防[禦護]】?(?:的效果)?)」的效果(\d+)回合|連鎖數反擊的效果（效果值：(\d+)）」的效果(\d+)回合)/, (m) => {
     const cats = m[1] === "任意" ? "any" : catList(m[1]); if (!cats) return false;
-    const turns = n(m[6] || m[7]);
+    const turns = n(m[6] || m[8]);
+    if (m[7]) { fx.push({ type: "catChain", cats, value: n(m[2]), turns }, { type: "chainCounter", eff: n(m[7]), turns, cond: { hpBelow: n(m[3]) } }); return; } // 連鎖數反擊（玩家確認）：期間敵方減少／封印連鎖的敵技無效，並讓隊友得到反擊（效果值）；引擎 chainCounter
     fx.push({ type: "catChain", cats, value: n(m[2]), turns });
     if (m[4]) fx.push({ type: "guts", pct: n(m[4]), turns, cond: { hpBelow: n(m[3]) } });
     else if (m[5]) fx.push({ type: "asPierce", what: ["阻隔傷害"], chainWhat: { n: n(m[5]), what: ["多層防護"] }, turns, cond: { hpBelow: n(m[3]) } });

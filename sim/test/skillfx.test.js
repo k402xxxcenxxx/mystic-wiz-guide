@@ -2770,7 +2770,7 @@ test("k3 解析＋引擎：突破極限（AS 全體化）、分段追加（AS �
   (st.counters ||= {}).asCount = 70; runTurn(st, { ss: [{ pos: 1 }], answer: null });
   assert.equal(st.enemies[0].weaken["雷"], 100, "70 個：第二階弱化"); assert.ok(!st.team.guts, "未滿 90 個沒有起死回生");
   assert.equal(parseAS("提升給予敵方單體的傷害（效果值：100），敵方處於中毒、屬性弱化、咒印狀態時則又再提升特效傷害（效果值：4000）").status, "full");
-  const t2 = team([{}]); assert.equal(condOK(t2, t2.party[0], { statUpAtLeast: { hp: 1 } }), false, "提升的 HP 不夠就不給掩護"); assert.equal(condOK(t2, t2.party[0], { statUpAtLeast: { atk: 1e9 } }), false);
+  const t2 = team([{}]); assert.equal(condOK(t2, t2.party[0], { statUpAtLeast: { hp: 1e9 } }), false, "HP 上限不夠就不給掩護"); assert.equal(condOK(t2, t2.party[0], { statUpAtLeast: { atk: 1e9 } }), false);
 });
 test("k3 解析＋引擎：強化複屬性封印——有時效的基礎能力數值、答題傷害／SS 效果值、封印答題複屬性攻擊", () => {
   const T = "提升全體隊友攻擊力與HP的基礎能力數值2回合（效果值：5000、3000），並提升攻擊特殊技能與以任務中的解答攻擊時給予的傷害效果值（效果值：1000、1500），再封印任務中的答題複屬性攻擊（提升基礎能力數值的效果不受詛咒影響，亦不重複）";
@@ -3200,7 +3200,7 @@ test("k8-11 智慧的引導：領域內標了指定類別且答對的題答題�
   r = parseSS(T("文科，理科類別", "答題攻擊貫穿阻隔傷害，且連鎖30ch以上時額外貫穿多層防禦的效果"), { type: "智慧的引導" });
   assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx[0].cats, ["文", "理"]); assert.equal(r.fx[1].type, "asPierce");
   r = parseSS(T("文科，理科類別", "連鎖數反擊的效果（效果值：10）").replace("30％", "20％"), { type: "智慧的引導" });
-  assert.equal(r.status, "partial"); assert.match(r.rest, /^連鎖數反擊/); assert.equal(r.fx[0].type, "catChain");
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx.slice(0, 2), [{ type: "catChain", cats: ["文", "理"], value: 4, turns: 8 }, { type: "chainCounter", eff: 10, turns: 8, cond: { hpBelow: 20 } }]); // K9-1
   // 引擎：只有標了指定類別的題加連鎖；任意類別每題都加
   const chainAfter = (fx, cat) => { const st = team([{ ss1: { name: "智", cd: 1, fx }, ...asOnly }]); runTurn(st, { ss: [{ pos: 1 }], answer: { color: "火", ...(cat ? { cat } : {}) } }); return st.chain; };
   const base = chainAfter([], null);
@@ -3231,4 +3231,22 @@ test("k8-12 抽籤 [一般/中獎/大中獎, …]（大海原連神都能夠吞�
   assert.equal(eff(run({ name: "連鎖", big: true })), "連鎖 +50"); assert.equal(eff(run({ name: "連鎖", jack: true })), "連鎖 +25"); assert.equal(eff(run({ name: "連鎖" })), "連鎖 +1");
   assert.equal(eff(run({ name: "攻擊", big: true })), "攻擊 +2000");
   const fixed = run({ name: "充填", big: true }); assert.equal(eff(fixed), "全員充能 +50"); assert.ok(fixed.warnings.some((w) => /沒有中獎／沒中獎的另一組效果值/.test(w)), "沒有大中獎值的效果警告後照一般值算");
+});
+
+test("k9-1 連鎖數反擊：解析＋引擎（敵方減少／封印連鎖無效、隊友得到反擊）", () => {
+  const T = "賦予領域內「四選一問答選項變成二選一，若在文科，理科類別中回答正確，則賦予答題攻擊增加連鎖數的效果（效果值：4），此技能發動時，若HP在20％以下，再賦予連鎖數反擊的效果（效果值：10）」的效果8回合，並賦予自己技能充填的效果（效果值：4）";
+  const r = parseSS(T, { type: "智慧的引導" });
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx[1], { type: "chainCounter", eff: 10, turns: 8, cond: { hpBelow: 20 } });
+  const run = (hpPct) => { const st = team([{ ss1: { name: "x", cd: 1, fx: [{ type: "chainCounter", eff: 10, turns: 3, cond: { hpBelow: 20 } }] } }], [{ pos: "中", attr: "雷", hp: 1e9, cycle: [[{ type: "chainDown", value: 5 }]] }]); st.chain = 20; st.party[0].hp = maxHp(st, st.party[0]) * hpPct / 100; runTurn(st, { ss: [{ pos: 1 }], answer: null }); return st; };
+  assert.equal(run(10).chain, 20, "連鎖數反擊期間減少連鎖無效"); assert.ok(run(10).party[0].counter?.turns > 0 && run(10).party[0].counter.eff === 10, "隊友得到反擊");
+  assert.equal(run(90).chain, 15, "HP 沒到 20% 不賦予");
+});
+
+test("k9-3 漩渦穴位破消耗 HP：發動者最低留 1，其他隊友照死；k9-5 突破極限 HP 門檻看 maxHp", () => {
+  const fx = [{ type: "noDef", self: true, turns: 3, what: ["防禦"], hpSplit: { at: 10, cost: 90, plus: 1700, heal: 20 } }];
+  const st = team([{ ss1: { name: "漩", cd: 1, fx } }, {}]);
+  st.party[0].hp = maxHp(st, st.party[0]) / 2; st.party[1].hp = 100; runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(st.party[0].dead, false); assert.equal(st.party[0].hp, 1, "發動者最低留 1"); assert.equal(st.party[1].dead, true, "其他隊友 HP 太低照樣死");
+  const t = team([{}]), u = t.party[0], m = maxHp(t, u);
+  assert.equal(condOK(t, u, { statUpAtLeast: { hp: m } }), true); assert.equal(condOK(t, u, { statUpAtLeast: { hp: m + 1 } }), false);
 });
