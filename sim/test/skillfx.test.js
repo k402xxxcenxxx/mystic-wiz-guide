@@ -3073,7 +3073,7 @@ test("k8-1 突破極限「攻擊力能力數值在N以上」＝最終攻擊力�
 test("k8-2/3 攻擊特殊技能＝維基攻擊型類型表；連續發動第 2 次算一次 SS 發動（計數）", async () => {
   const { setAtkSsTypes, isAtkSS } = await import("../engine.js");
   const types = JSON.parse(fs.readFileSync(path.join(SIM_ROOT, "data/atk-ss-types.json"), "utf8"));
-  assert.ok(types.includes("毒") && types.includes("大魔術(全體)") && types.length === 81);
+  assert.ok(types.includes("毒") && types.includes("大魔術(全體)") && types.length === 112, "81 類攻擊型＋K9 補上有傷害 fx 的類型（類型次數／解除效果大魔術等 31 類）");
   setAtkSsTypes(types);
   try {
     assert.equal(isAtkSS({ type: "毒", fx: [] }), true, "表內類型：沒有傷害 fx 也算");
