@@ -3151,3 +3151,22 @@ test("k8-7 持續 N 回合的隨機效果：每回合各抽一次（手順 抽(�
   assert.deepEqual(eff(), ["連鎖 +2", "攻擊 +300", "減傷 25%"]);
   assert.equal(st.warnings.filter((w) => /這回合未指定/.test(w)).length, 1);
 });
+
+test("k8-8/9 題目類別 11 種（動生文理算演國運時英特）、關卡題目類別選項（最多 6）、特殊問題類型＝手順 (特) 或盤面有特殊效果", async () => {
+  const { parseHands, formatTurn, CATS } = await import("../notation.js");
+  assert.equal(Object.keys(CATS).length >= 11, true);
+  const a = parseHands("1.答水題(國)\n2.答題(運動)\n3.1P(時)\n4.答(英語)\n5.答題(特殊問題類型（活動）)\n6.答題(特)")[0].turns;
+  assert.deepEqual(a.map((t) => t.answer.cat), ["國", "運", "時", "英", "特", "特"]); assert.equal(formatTurn(a[0]), "答水題(國)");
+  assert.deepEqual(parseAS("依照回答國語、運動類別的次數，回復光屬性全體隊友（效果值：10，3次以上：21）").fx[0].pct.byCats.cats, ["國", "運"]);
+  // 關卡選項：questOf 帶出 cats；手順標了不在選項內的類別要警告
+  assert.deepEqual(questOf({ id: "x", name: "x", quests: { q: ["b"] }, battles: { b: { name: "b", enemies: [] } }, cats: ["文", "理"] }, "q").cats, ["文", "理"]);
+  const st = team([{}]); st.cats = ["文", "理"];
+  runTurn(st, { ss: [], answer: { color: "雷", cat: "文" } }); assert.equal(st.warnings.filter((w) => /題目類別/.test(w)).length, 0);
+  runTurn(st, { ss: [], answer: { color: "雷", cat: "國" } }); assert.equal(st.warnings.filter((w) => /題目類別 .*國|\(國\)/.test(w)).length, 1);
+  const free = team([{}]); runTurn(free, { ss: [], answer: { color: "雷", cat: "國" } }); assert.equal(free.warnings.filter((w) => /題目類別/.test(w)).length, 0, "沒設選項＝不限制");
+  // 特殊問題類型：手順標 (特) 或盤面有特殊效果，兩者任一
+  const q = team([{}]); assert.equal(condOK(q, q.party[0], { specialQuestion: true }), false);
+  q.curCat = "特"; assert.equal(condOK(q, q.party[0], { specialQuestion: true }), true);
+  q.curCat = null; q.team.panelSpecial = { turns: 1 }; assert.equal(condOK(q, q.party[0], { specialQuestion: true }), true);
+  assert.equal(condOK(q, q.party[0], { catIn: ["特"] }), true);
+});

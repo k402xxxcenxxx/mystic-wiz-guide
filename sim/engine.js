@@ -472,7 +472,7 @@ export function condOK(st, u, cond, colors = 1) {
   if (cond.colorsAtLeast != null && colors < cond.colorsAtLeast) return false;
   if (cond.colorsTotalAtLeast != null && (st.counters?.colorsTotal || 0) < cond.colorsTotalAtLeast) return false; // 任務中回答過的顏色累計（每題最多算 5）
   if (cond.hitsTakenAtLeast != null && (st.hitsTaken || 0) < cond.hitsTakenAtLeast) return false;
-  if (cond.specialQuestion && !st.team.panelSpecial) return false; // 「若為特殊問題類型時」：盤面有特殊效果（shortcut: 不分這題是不是轉換格）
+  if (cond.specialQuestion && !st.team.panelSpecial && st.curCat !== "特") return false; // 「若為特殊問題類型時」：盤面有特殊效果（shortcut: 不分這題是不是轉換格）
   if (cond.fastAnswer && !fastOK(st, cond.within)) return false; // 「若回答快則…」：預設假設都答得快
   if (cond.ssUsedAtLeast != null && (st.ssUsedTotal || 0) < cond.ssUsedAtLeast) return false;
   if (cond.counterAtLeast && (st.counters?.[cond.counterAtLeast.k] || 0) < cond.counterAtLeast.n) return false; // asCount＝已發動 AS 次數；swaps＝主複屬性反轉次數
@@ -1657,6 +1657,7 @@ function answer(st, ans) {
   if (pn && onConv && pn.turns <= 0 && --pn.cells <= 0) { st.panel = null; st.team.panelSpecial = null; } else if (pn && onConv && pn.turns <= 0) pn.partial = pn.cells;
   if (!kd) { st.answers++; addChain(st, 1); exCount(st, colors); }
   st.curCat = ans.cat || null;
+  if (ans.cat && st.cats && !st.cats.includes(ans.cat)) st.warnings.push(`第${st.battle}戰 T${st.turn}：手順標了題目類別 (${ans.cat})，但關卡的題目類別選項是 ${st.cats.join("／")}`); // 進關卡前最多自選 6 種類別（stage.cats／run.cats）
   if (ans.cat && !ans.wrong) { count(st, "cat:" + ans.cat, 1); catStat(st, ans.cat); }
   st.team.asEffDown = 0;
   const sps = st.team.asSpecial; // AS 特殊變化：依回答秒數（答得比該秒數慢才中）
@@ -1983,6 +1984,8 @@ export function simulate(run, db, quest, hands, opts = {}) {
   const result = { battles: [], st };
   st.adRank = quest.adRank || null; // 活動關的 AD 計量表段位（B／A／S）：AD 減傷／失效類潛能結晶依此套用
   if (st.adRank) for (const u of st.party) for (const f of unitFx(u)) if (f.type === "immune" && f.ad && procOK(st, { p: f.ad[st.adRank] || 0 })) f.what.forEach((w) => u.immune.add(w)); // shortcut: 機率型失效當成「≥50% 且 luckyProc」才算，變身後不重算
+  st.cats = quest.cats || run.cats || null; // 題目類別選項（最多 6 種，簡稱動／生／文…；沒設＝不限制）
+  if (st.cats?.length > 6) st.warnings.push(`題目類別選項最多 6 種，目前選了 ${st.cats.length} 種`);
   st.knowledgeDrive = !!quest.knowledgeDrive; // 知識驅動關卡：答錯 AS 照放、連鎖不變、只是不充能；一般關卡答錯連鎖減半、AS 不發動
   quest.battles.forEach((b, i) => {
     if (opts.onlyBattle && opts.onlyBattle !== i + 1) return;
@@ -2041,5 +2044,5 @@ export function applyStart(st, s) {
 export function questOf(stage, key) {
   const ids = stage.quests[key];
   if (!ids) throw new Error(`關卡 ${stage.id} 沒有任務 ${key}（有：${Object.keys(stage.quests).join("、")}）`);
-  return { name: `${stage.name} ${key}`, battles: ids.map((b) => stage.battles[b]), knowledgeDrive: !!stage.knowledgeDrive, adRank: stage.adRank || null };
+  return { name: `${stage.name} ${key}`, battles: ids.map((b) => stage.battles[b]), knowledgeDrive: !!stage.knowledgeDrive, adRank: stage.adRank || null, cats: stage.cats || null };
 }

@@ -1199,8 +1199,8 @@ export function parseSS(info, { type = "" } = {}) {
 }
 
 // ---------- AS ----------
-// 回答類別（動漫和遊戲／生活常識／文科／理科／計算／演藝／特殊問題類型）→ 手順 (動／生／文／理／算／演／特)；引擎 st.counters["cat:文"] 任務累計，不因 SS 重置（玩家確認）
-const CAT = { 動漫和遊戲: "動", 生活常識: "生", 文科: "文", 理科: "理", 計算: "算", 演藝: "演", 特殊問題類型: "特" };
+// 回答類別（動漫和遊戲／生活常識／文科／理科／計算／演藝／國語／運動／時事／英語／特殊問題類型（活動））→ 手順 (動／生／文／理／算／演／國／運／時／英／特)；引擎 st.counters["cat:文"] 任務累計，不因 SS 重置（玩家確認）
+const CAT = { 動漫和遊戲: "動", 生活常識: "生", 文科: "文", 理科: "理", 計算: "算", 演藝: "演", 國語: "國", 運動: "運", 時事: "時", 英語: "英", 特殊問題類型: "特", "特殊問題類型（活動）": "特", 活動: "特" };
 const catList = (s) => { const l = s.split(/[、，,・‧]/).map((x) => CAT[x.trim()]); return l.length && l.every(Boolean) ? l : null; };
 const catConv = (x, cats) => (Array.isArray(x) ? x.map((y) => catConv(y, cats)) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, v]) => (k === "byChain" ? ["byCats", { cats, tiers: v }] : k === "chainAtLeast" ? ["catsAtLeast", { cats, n: v }] : [k, catConv(v, cats)]))) : x);
 // AS 的「依照回答X、Y類別的次數…（效果值：A，N次以上：B…）」句：改寫成「依照連鎖數…（Nch以上）」交給原本的連鎖分段規則解析，再把連鎖分段換成類別次數（byCats／catsAtLeast）。
