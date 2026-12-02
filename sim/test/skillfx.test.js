@@ -3009,3 +3009,20 @@ snapTest("k7-6 起死回生（單體）：1PSS→3 指定、只有那位有、�
   const dflt = mk(); runTurn(dflt, { ss: [{ pos: 1 }], answer: null });
   assert.deepEqual(dflt.party.map((u) => u.dead), [false, true, true], "沒指定＝施放者自己"); assert.ok(dflt.warnings.some((w) => /沒指定對象/.test(w)));
 });
+test("k7-7 佩刀結晶：隊友技能拆結晶（結晶彈、結晶解放強化）→ 弱化發動技能的那位隊友；解析結晶解放強化", () => {
+  const r = parseSS("使全體隊友裝備中的潛在結晶在該場戰鬥中全部無效化，潛在結晶無效化期間，依照無效化的數量賦予隊伍中「主屬性：火、複屬性：闇」或是「主屬性：闇、複屬性：火」全體隊友基礎能力數值提升的效果（攻擊力＆HP：600×無效化數量）", { type: "結晶解放強化" });
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx, [{ type: "crystalNullify", max: 99, who: { or: [{ main: "火", sub: "闇" }, { main: "闇", sub: "火" }] }, per: 600 }]);
+  assert.equal(parseSS("使全體隊友裝備中的潛在結晶在該場戰鬥中無效化（單一精靈單次最多無效化兩個），潛在結晶無效化期間，依照本次無效化的數量賦予隊伍中「主屬性：水、複屬性：闇」或是「主屬性：闇、複屬性：水」全體隊友基礎能力數值提升的效果（攻擊力＆HP：1000×無效化數量）").fx[0].max, 2);
+  const sword = [{ type: "dmgTakenMult", value: 1.15 }, { type: "swordWeak", enemy: 100 }];
+  const mk = (cards) => { const d = { cards: {}, crystals: { 佩刀: { fx: sword }, 普通: { fx: [] } } };
+    cards.forEach((c, i) => { d.cards[i + 1] = { id: i + 1, name: "卡" + (i + 1), short: "卡" + (i + 1), attr: ["火", "闇"], race: "戰士", base: { hp: 10000, atk: 10000 }, potentials: [], ...c.card }; });
+    const st = buildParty({ team: cards.map((c, i) => ({ card: i + 1, pots: 0, mana: 0, crystals: c.crystals || [] })) }, d); startBattle(st, { name: "t", enemies: [{ pos: "中", attr: "雷", hp: 1e9 }] }, 1); st.party.forEach((u) => { u.charge = 9; }); return st; };
+  const nul = { ss1: { name: "解放", cd: 1, fx: r.fx } };
+  const st = mk([{ card: nul }, { card: {}, crystals: ["佩刀"] }, { card: {}, crystals: ["普通"] }]);
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(st.party[0].takenMult, 2.0, "發動拆結晶技能的 1P 被弱化 100（受傷 ×2）"); assert.equal(st.party[1].takenMult, 1.15, "佩刀持有者自己的 15% 保留");
+  assert.ok(st.party.every((u) => u.crystals.every((c) => !c.active)), "結晶都被無效化"); assert.equal(st.party[0].statUp.atk, 1200, "無效化 2 個 × 600");
+  const bomb = mk([{ card: { ss1: { name: "彈", cd: 1, fx: [{ type: "crystalBomb", attr: "闇", base: 100, teamThreshold: 1, teamPct: 300 }] } }, crystals: [] }, { card: {}, crystals: ["佩刀"] }]);
+  runTurn(bomb, { ss: [{ pos: 1 }], answer: null });
+  assert.equal(bomb.party[0].takenMult, 2.0, "結晶彈解放隊友的佩刀結晶 → 弱化發動的 1P");
+});

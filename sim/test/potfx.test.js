@@ -673,13 +673,16 @@ test("k5 EX-AS：依某主／複屬性（純屬性）精靈名數分段、HP 低
   r = parseExEffect("只有自己對敵方的行動進行反擊3回合（效果值：800）");
   assert.deepEqual(r.rest, []); assert.deepEqual(r.items, [{ k: "counter", self: true, eff: 800 }]);
 });
-test("k5 佩刀結晶：自己受傷 +15%，敵方技能被免疫擋下時敵人全屬性弱化", () => {
+test("k5 佩刀結晶：自己受傷 +15%（K7：弱化敵人的條件改成結晶被拆，不再是免疫擋下技能）", () => {
   const r = p2P("佩刀結晶【這把可是塗滿弱化的刀】：賦予裝備的精靈全屬性弱化效果（效果值：15，持續回合數：∞），因敵方技能或隊友技能而使技能效果失效時，賦予敵方單體全屬性弱化效果（效果值：100，持續回合數：∞）（不會因潛在能力、潛在結晶以及回復異常結晶的效果而失效）/【敵方技能】賦予發動技能的敵人/【隊友技能】賦予目標對象");
   assert.equal(r.applied, "partial"); assert.deepEqual(r.fx, [{ type: "dmgTakenMult", value: 1.15 }, { type: "swordWeak", enemy: 100 }]);
   const st = p2team([{ fx: r.fx }], [{ pos: "中", attr: "雷", hp: 1e9, cycle: [[{ type: "allyPoison", value: 100, turns: 2 }]] }]);
   assert.equal(st.party[0].takenMult, 1.15);
   st.party[0].immune.add("poison"); runTurn(st, { ss: [], answer: null });
-  assert.equal(st.enemies[0].weaken["火"], 100, "毒被免疫擋下 → 敵人全屬性弱化 100"); assert.ok(!st.party[0].poison);
+  assert.ok(!st.enemies[0].weaken["火"], "毒被免疫擋下不再觸發佩刀"); assert.ok(!st.party[0].poison);
+  const st2 = p2team([{ fx: r.fx }], [{ pos: "中", attr: "雷", hp: 1e9, cycle: [[{ type: "crystalSteal", dmg: 100, count: 1 }]] }]);
+  runTurn(st2, { ss: [], answer: null });
+  assert.equal(st2.enemies[0].weaken["火"], 100, "強制奪取潛在結晶（結晶被拆）→ 對發動的敵人全屬性弱化 100"); assert.equal(st2.enemies[0].weaken["闇"], 100);
 });
 test("k6 玩家確認：HP 低時阻隔升級只看被打的隊員自己的 HP", () => {
   const st = k4Ex([k4Card("【持續回合數：5回合】使全體隊友1500以下的全屬性傷害失效，剩餘HP在25%以下時則使全體隊友2500以下的全屬性傷害失效"), k4Card("")], [true, false], [{ pos: "中", attr: "雷", hp: 1e9, cycle: [[{ type: "attackAll", dmg: 2000 }]] }]);

@@ -113,9 +113,14 @@ function applyCardStats(u, card, spec, crystals, hp, atk) {
   u.cardHp = hp; u.cardAtk = atk;
 }
 
-// 佩刀結晶：敵方技能被這位的免疫擋下時，賦予發動技能的敵人全屬性弱化（shortcut: 接在 forceAdvance／技能放電／中毒／封印／死亡秒針的免疫和異常狀態失效，其他敵技沒有「失效」判斷；隊友技能失效那半沒做）
-function nullHook(st, u, e) {
-  for (const f of unitFx(u)) if (f.type === "swordWeak") { for (const a of ["火", "水", "雷", "光", "闇"]) e.weaken[a] = Math.max(e.weaken[a] || 0, f.enemy); log(st, `　　${u.name} 的佩刀：${e.pos} 全屬性弱化 ${f.enemy}%`); }
+// 佩刀結晶「塗滿弱化的刀」（玩家確認）：裝備者的潛在結晶被無效／被拆時觸發（不是免疫擋下技能）。fxs＝拆之前先收好的 unitFx(holder)
+// 敵方技能（強制奪取潛在結晶）→ 弱化發動的那隻敵人；隊友技能（結晶彈、結晶解放強化）→ 弱化發動技能的那位隊友（照原文「賦予目標對象」）。
+// shortcut: 裝備者只要有被拆（不論拆到哪一顆）就觸發；弱化數值取 swordWeak.enemy％（持續回合 ∞）：敵人是全屬性弱化，隊友是受傷 ×(1+N%)（takenMult）
+function swordTrigger(st, holder, fxs, src) {
+  for (const f of fxs) if (f.type === "swordWeak") {
+    if (src.enemy) { for (const a of ["火", "水", "雷", "光", "闇"]) src.enemy.weaken[a] = Math.max(src.enemy.weaken[a] || 0, f.enemy); log(st, `　　${holder.name} 的佩刀：${src.enemy.pos} 全屬性弱化 ${f.enemy}%`); }
+    else if (src.ally) { src.ally.takenMult *= 1 + f.enemy / 100; log(st, `　　${holder.name} 的佩刀：${src.ally.name} 全屬性弱化 ${f.enemy}%（受傷 ×${1 + f.enemy / 100}）`); }
+  }
 }
 const unitFx = (u) => [...openPots(u.card, u.spec), ...u.crystals.filter((c) => c.active)].flatMap((x) => x.fx); // 潛能＋結晶的所有 fx
 const META0 = (st) => ({ wasLB: false, totalBefore: enemyTotal(st), ss: { fx: [] } }); // 潛能觸發效果走 ssEffect 時用的空 meta
@@ -695,7 +700,7 @@ function escapeOut(st, e) {
 const ABN = new Set(["seal", "curse", "allyPoison", "fear", "skillDischarge", "deathClock"]); // 「異常狀態失效」擋的敵方技能
 function enemyAction(st, e, a, phase) {
   const alive = st.party.filter((u) => !u.dead);
-  if (st.team.abnImmune > 0 && ABN.has(a.type)) { log(st, `　${e.pos}：${a.type} 被異常狀態失效擋下`); alive.forEach((u) => nullHook(st, u, e)); return; }
+  if (st.team.abnImmune > 0 && ABN.has(a.type)) { log(st, `　${e.pos}：${a.type} 被異常狀態失效擋下`); return; }
   switch (a.type) {
     case "attackAll": case "pierceAttackAll": {
       const extra = a.perDead ? a.perDead * st.enemies.filter((o) => o.dead && !o.escaped).length : 0;
@@ -720,7 +725,7 @@ function enemyAction(st, e, a, phase) {
     case "seal": { // what：all＝封印（SS／AS／EX-AS 全停）、ss＝特殊技能封印、as＝答題技能封印
       const k = a.what === "ss" ? "sealSS" : a.what === "as" ? "sealAS" : "sealed";
       const imm = { ss: ["ssSeal"], as: ["asSeal"] }[a.what] || ["ssSeal", "asSeal"]; // EX-AS「指定敵方技能失效」：特殊技能封印／答題技能封印（封印＝兩者都要免疫）
-      (a.targets ? aimPick(alive, a, a.targets) : alive).forEach((u) => { if (imm.every((w) => u.immune.has(w))) nullHook(st, u, e); else u[k] = Math.max(u[k] || 0, a.turns + 1); }); // +1：回合結束會先扣一次
+      (a.targets ? aimPick(alive, a, a.targets) : alive).forEach((u) => { if (!imm.every((w) => u.immune.has(w))) u[k] = Math.max(u[k] || 0, a.turns + 1); }); // +1：回合結束會先扣一次
       log(st, `　${e.pos}：${{ ss: "特殊技能封印", as: "答題技能封印" }[a.what] || "封印"} ${a.turns} 回合`); break;
     }
     case "fear": { // 恐怖：依對象屬性、HP 條件封答題技能（as）或特殊技能（ss），直到發動的敵人或該隊友倒下
@@ -729,7 +734,7 @@ function enemyAction(st, e, a, phase) {
       hit.forEach((u) => { u[k] = e; });
       log(st, `　${e.pos}：恐怖 → ${hit.map((u) => u.name).join("、") || "無對象"} 的${a.seal === "ss" ? "特殊技能" : "答題技能"}被封`); break;
     }
-    case "forceAdvance": if (alive.some((u) => u.immune.has("forceAdvance"))) { alive.filter((u) => u.immune.has("forceAdvance")).forEach((u) => nullHook(st, u, e)); log(st, `　${e.pos}：強制前進，被結晶「使強制前進失效」擋下`); break; } advanceUnits(st, a.turns || 1); advanceTeam(st, a.turns || 1); alive.forEach((u) => addCharge(st, u, a.turns || 1)); log(st, `　${e.pos}：強制前進 ${a.turns || 1} 回合（我方效果前進、SS 充能 +${a.turns || 1}）`); break;
+    case "forceAdvance": if (alive.some((u) => u.immune.has("forceAdvance"))) { log(st, `　${e.pos}：強制前進，被結晶「使強制前進失效」擋下`); break; } advanceUnits(st, a.turns || 1); advanceTeam(st, a.turns || 1); alive.forEach((u) => addCharge(st, u, a.turns || 1)); log(st, `　${e.pos}：強制前進 ${a.turns || 1} 回合（我方效果前進、SS 充能 +${a.turns || 1}）`); break;
     case "timeJump": { // 推進最多 5 種回合效果：敵人・隊友・EX-AS・領域・解答時間
       const n = a.turns || 1, ks = a.targets || ["enemy", "ally", "exas", "field", "answer"];
       if (ks.includes("enemy")) advanceEnemies(st, n);
@@ -738,7 +743,7 @@ function enemyAction(st, e, a, phase) {
       if (ks.includes("answer")) { if (st.panel) st.panel.turns = Math.max(0, st.panel.turns - n); else if (st.team.panelSpecial) st.team.panelSpecial.left = (st.team.panelSpecial.left ?? st.team.panelSpecial.turns ?? 1) - n; } // shortcut: 「解答時間」效果＝盤面變換／特殊盤面的剩餘回合；EX-AS 效果沒有獨立狀態，不處理
       log(st, `　${e.pos}：時間跳躍 ${n}（${ks.join("、")}）`); break;
     }
-    case "deathClock": (a.targets ? alive.slice(0, a.targets) : alive).forEach((u) => { if (u.immune.has("deathTimer")) nullHook(st, u, e); else u.doom = a.turns; }); // EX-AS「指定敵方技能失效：死亡秒針」 log(st, `　${e.pos}：死亡秒針 ${a.turns} 回合`); break; // shortcut: 設定當回合算第 1 回合，第 N 個回合結束倒下，實際時機要實測
+    case "deathClock": (a.targets ? alive.slice(0, a.targets) : alive).forEach((u) => { if (!u.immune.has("deathTimer")) u.doom = a.turns; }); // EX-AS「指定敵方技能失效：死亡秒針」 log(st, `　${e.pos}：死亡秒針 ${a.turns} 回合`); break; // shortcut: 設定當回合算第 1 回合，第 N 個回合結束倒下，實際時機要實測
     case "healReverse": st.team.healRev = { src: e, dead0: st.party.filter((u) => u.dead).length }; log(st, `　${e.pos}：回復反轉`); break;
     case "swapAttr": alive.filter((x) => x.attrs.length > 1 && !x.swap).forEach((x) => { x.swap = { enemy: true, turns: (a.turns || NOTURN) + 1, mult: 1, orig: x.attrs }; x.attrs = [x.attrs[1], x.attrs[0], ...x.attrs.slice(2)]; }); log(st, `　${e.pos}：反轉屬性（單色不受影響）`); break; // 維基沒寫回合數時預設 99（玩家確認）
     case "restart": restartAllies(st); log(st, `　${e.pos}：重新開始（我方回到任務開始的狀態）`); break;
@@ -778,7 +783,7 @@ function enemyAction(st, e, a, phase) {
     case "hpUp": e.baseHp = e.maxHp; e.maxHp += a.value; e.hp += a.value; break;
     case "ssTaken": st.enemies.forEach((o) => { o.ssTaken = a.mult; o.asTaken = a.asMult ?? o.asTaken; }); break;
     case "chargeAllies": alive.filter((u) => !a.attrs || u.attrs.some((x) => a.attrs.includes(x))).forEach((u) => addCharge(st, u, a.value, "怒的加速")); log(st, `　${e.pos}：給我方加速 +${a.value}`); break;
-    case "skillDischarge": alive.forEach((u) => { if (u.immune.has("skillDischarge")) nullHook(st, u, e); else if (!inField(st, u)) { u.charge = a.value ? Math.max(0, u.charge - a.value) : 0; u.inL = false; } }); log(st, `　${e.pos}：技能放電（有免疫潛能的不受影響）`); break; // value：技能釋放 N（扣 N）；沒寫＝全部放電
+    case "skillDischarge": alive.forEach((u) => { if (!u.immune.has("skillDischarge") && !inField(st, u)) { u.charge = a.value ? Math.max(0, u.charge - a.value) : 0; u.inL = false; } }); log(st, `　${e.pos}：技能放電（有免疫潛能的不受影響）`); break; // value：技能釋放 N（扣 N）；沒寫＝全部放電
       log(st, `　★ ${e.pos}：詛咒！我方全效果解除、攻擊／HP −${fmt(a.statDown)}`); break;
     case "curse": { // mode：stat＝詛咒【能力數值】只降能力值、dispel＝詛咒【解除效果】只解除效果、沒寫＝兩者都有
       const dispel = a.mode !== "stat", down = a.mode !== "dispel" ? a.statDown || 0 : 0;
@@ -787,7 +792,7 @@ function enemyAction(st, e, a, phase) {
       alive.filter((u) => { if (!u.guard) return true; u.guard = null; return false; }).forEach((u) => { const keep = (k) => unitFx(u).some((f) => f.type === "curseProof" && f.stats.includes(k) && (!f.attr || u.attrs.includes(f.attr))); if (dispel) u.statUp = { hp: keep("hp") ? u.statUp.hp : 0, atk: keep("atk") ? u.statUp.atk : 0 }; if (a.mode !== "dispel") u.curse = down; u.hp = Math.min(u.hp, maxHp(st, u)); });
       log(st, `　★ ${e.pos}：詛咒！${dispel ? "我方全效果解除" : ""}${dispel && down ? "、" : ""}${down ? `攻擊／HP −${fmt(down)}` : ""}`); break;
     }
-    case "allyPoison": alive.forEach((u) => { if (!u.immune.has("poison")) { u.poison = a.value; u.poisonTurns = a.turns ?? null; } else nullHook(st, u, e); }); break;
+    case "allyPoison": alive.forEach((u) => { if (!u.immune.has("poison")) { u.poison = a.value; u.poisonTurns = a.turns ?? null; } }); break;
     case "split": { // 分裂：在沒用過的位置（原位置＋「分」）生出同行動循環的第 2 隻，HP＝分裂源目前 HP（或 a.hp）。shortcut: 每隻只分裂一次、分裂體不再分裂；分裂體當回合不行動；位置名不是真的空位
       if (e.isSplit || st.enemies.some((o) => o.splitOf === e.pos)) break;
       const hp = a.hp ?? e.hp;
@@ -801,7 +806,7 @@ function enemyAction(st, e, a, phase) {
         if (a.dmg) hurtAlly(st, u, a.dmg * curseMult(e) * chargeMult(e), "enemy", `${e.pos}${a.type === "ssSteal" ? "盜取" : "奪取結晶"}`, e);
         if (u.dead) continue;
         if (a.type === "ssSteal") u.ssLock = e;
-        else for (const c of u.crystals.filter((c) => c.active).slice(0, a.count || 1)) { c.active = false; c.stolenBy = e; u.hp = Math.min(u.hp, maxHp(st, u)); }
+        else { const fxs = unitFx(u), got = u.crystals.filter((c) => c.active).slice(0, a.count || 1); for (const c of got) { c.active = false; c.stolenBy = e; u.hp = Math.min(u.hp, maxHp(st, u)); } if (got.length) swordTrigger(st, u, fxs, { enemy: e }); }
       }
       log(st, `　${e.pos}：${a.type === "ssSteal" ? "盜取 SS" : "奪取結晶"} → ${tg.map((u) => u.name).join("、")}`); break;
     }
@@ -1493,6 +1498,13 @@ function ssEffect(st, u, f, ctx, meta) {
     case "revive": st.party.filter((x) => x.dead && attrMatch(f.filter, x)).forEach((x) => { x.dead = false; x.hp = maxHp(st, x) * pick(f.pct, ctx) / 100; log(st, `　　${x.name} 復活`); }); break;
     case "delay": { const tn = pick(f.turns, ctx); for (const e of f.one ? [first1(st, alive, u)].filter(Boolean) : alive) e.delay = (e.delay || 0) + tn; log(st, `　　敵人攻擊延遲 ${tn} 回合`); break; }
     case "selfSeal": (f.team ? st.party : [u]).forEach((x) => { x.sealed = f.turns; }); break;
+    case "crystalNullify": { // 結晶解放強化：使全體隊友裝備中的潛在結晶在該場戰鬥中無效化（f.max＝每位精靈最多幾個），依無效化的數量給符合的隊友基礎能力數值提升（攻擊力＆HP 各 per×數量）。被無效的人有佩刀就弱化發動的我（隊友技能）
+      let k = 0;
+      for (const x of st.party) { const fxs = unitFx(x), got = x.crystals.filter((c) => c.active).slice(0, f.max); for (const c of got) { c.active = false; c.releasedThisBattle = true; } if (got.length) { k += got.length; x.hp = Math.min(x.hp, maxHp(st, x)); swordTrigger(st, x, fxs, { ally: u }); } }
+      log(st, `　　無效化隊友的潛在結晶 ${k} 個`);
+      if (k) ssEffect(st, u, { type: "statUp", atk: f.per * k, hp: f.per * k, who: f.who }, ctx, meta);
+      break;
+    }
     case "crystalBomb": {
       let pct = f.base;
       if (meta.totalBefore >= f.teamThreshold) {
@@ -1501,7 +1513,7 @@ function ssEffect(st, u, f, ctx, meta) {
           if (x.dead) continue;
           const c = x.crystals.find((c) => c.active && c.releasable);
           if (!c) continue;
-          c.active = false; c.releasedThisBattle = true; n++;
+          const fxs = unitFx(x); c.active = false; c.releasedThisBattle = true; n++; swordTrigger(st, x, fxs, { ally: u });
           const hpBefore = maxHp(st, x);
           log(st, `　　解放 ${x.name} 的【${c.name}】`);
           for (const g of c.fx) if (g.type === "onRelease") for (const h of g.fx) if (h.type === "enemyPoison") { const t = alive[0]; if (t) t.poison = (t.poison || 0) + h.value; }

@@ -267,8 +267,8 @@ function parseTrigger(desc) {
     const g = { type: "engrave", kind: m[1], turns: Number(m[4]), ...(eff ? { eff: Number(eff[1]) } : {}), ...(m[5] ? { races: splitList(m[5]) } : {}) };
     return out([{ type: "onBossEnter", fx: [g] }], `刻印「${m[1]}」${m[2] === "賦予自己" ? "自己" : "目標種族隊友"} ${m[4]} 回合（進頭目戰時）`, "partial");
   }
-  // 佩刀結晶：自己全屬性弱化（受傷 +N%，永續）；敵方技能被這位的免疫擋下時，弱化發動技能的敵人（引擎 nullHook，只接部分敵技）
-  if ((m = desc.match(/^賦予裝備的精靈全屬性弱化效果（效果值：(\d+)，持續回合數：∞），因敵方技能或隊友技能而使技能效果失效時，賦予敵方單體全屬性弱化效果（效果值：(\d+)，持續回合數：∞）/))) return out([{ type: "dmgTakenMult", value: 1 + Number(m[1]) / 100 }, { type: "swordWeak", enemy: Number(m[2]) }], `自己受傷 +${m[1]}%；敵方技能被免疫擋下時敵人全屬性弱化 ${m[2]}%（shortcut: 只接強制前進／技能放電／中毒，隊友技能失效沒做）`, "partial");
+  // 佩刀結晶：自己全屬性弱化（受傷 +N%，永續）；這位的潛在結晶被無效／被拆時（玩家確認，不是免疫擋下技能）：敵方技能（強制奪取潛在結晶）→弱化發動的敵人，隊友技能（結晶彈、結晶解放強化）→弱化發動技能的那位隊友（引擎 swordTrigger）
+  if ((m = desc.match(/^賦予裝備的精靈全屬性弱化效果（效果值：(\d+)，持續回合數：∞），因敵方技能或隊友技能而使技能效果失效時，賦予敵方單體全屬性弱化效果（效果值：(\d+)，持續回合數：∞）/))) return out([{ type: "dmgTakenMult", value: 1 + Number(m[1]) / 100 }, { type: "swordWeak", enemy: Number(m[2]) }], `自己受傷 +${m[1]}%；結晶被拆時弱化發動的敵人／隊友 ${m[2]}%（shortcut: 只接強制奪取潛在結晶、結晶彈、結晶解放強化）`, "partial");
   if (/^傳奇型態時可任意變身，並使能力變化/.test(desc)) return out([{ type: "transform" }], "傳奇型態時可變身（手順「NP變身」換成 form2）"); // 變身／化龍：換成維基「<id>-2」頁的卡片（card.form2）
   // 傳奇型態時（發動當下）：弱化／延遲／虛無／AS 次數／回復／減傷／連鎖／阻隔。每段都認得才收（否則交給舊規則）
   if ((m = desc.match(/^傳奇型態時[，、]?(.+?)。?$/))) {

@@ -232,6 +232,11 @@ export function parseSS(info, { type = "" } = {}) {
     const seal = /複屬性封印/.test(m[7]), turns = n(m[1]);
     fx.push({ type: "panelSpecial", base: b1, rand: r1, turns, cond: seal ? { noSubSeal: true } : { noStatBoosted: true } }, { type: "panelSpecial", base: b2, rand: r2, turns, cond: seal ? { subSeal: true } : { statBoosted: true } }, { type: "panelSet", colors: m[2] === "全" ? "ALL" : attrList(m[2]), turns });
   });
+  // 結晶解放強化：隊友的潛在結晶全部（或每位最多兩個）無效化，依無效化數量給符合的隊友基礎能力數值提升（引擎 crystalNullify）
+  take(c, /使全體隊友裝備中的潛在結晶在該場戰鬥中(全部)?無效化(?:（單一精靈單次最多無效化(兩|\d)個）)?，潛在結晶無效化期間，依照(?:本次)?無效化的數量賦予隊伍中((?:「[^」]+」(?:或是?)?)+)全體隊友基礎能力數值提升的效果（攻擊力＆HP：(\d+)×無效化數量）/, (m) => {
+    const who = parseWho(m[3]); if (!who) return false;
+    fx.push({ type: "crystalNullify", max: m[1] ? 99 : m[2] === "兩" ? 2 : n(m[2] || 99), who, per: n(m[4]) });
+  });
   // --- 盤面特殊效果（要比一般的「增加連鎖數」先比對）---
   take(c, /賦予(?:問題類型)?(增加連鎖數|提升攻擊力|技能充填)的效果（效果值：(\d+)(?:，處於詛咒或異常狀態時：\d+)?）(?:，問題類型擁有2種顏色以上時又再提升（效果值：(\d+)）)?(?:，(?:問題類型擁有)?3種顏色以上時又再提升（效果值：(\d+)）)?/, (m) => {
     if (!/問題類型/.test(text)) return false;
