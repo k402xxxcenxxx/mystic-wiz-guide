@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseSS, parseAS } from "../skillfx.js";
 import { parsePotential } from "../potfx.js";
-import { buildParty, startBattle, runTurn, maxHp, condOK } from "../engine.js";
+import { buildParty, startBattle, runTurn, maxHp, condOK, atkOf } from "../engine.js";
 import { loadDb, SIM_ROOT } from "../load-node.js";
 
 const db = loadDb();
@@ -2770,7 +2770,7 @@ test("k3 解析＋引擎：突破極限（AS 全體化）、分段追加（AS �
   (st.counters ||= {}).asCount = 70; runTurn(st, { ss: [{ pos: 1 }], answer: null });
   assert.equal(st.enemies[0].weaken["雷"], 100, "70 個：第二階弱化"); assert.ok(!st.team.guts, "未滿 90 個沒有起死回生");
   assert.equal(parseAS("提升給予敵方單體的傷害（效果值：100），敵方處於中毒、屬性弱化、咒印狀態時則又再提升特效傷害（效果值：4000）").status, "full");
-  const t2 = team([{}]); assert.equal(condOK(t2, t2.party[0], { statUpAtLeast: { atk: 1 } }), false, "提升的能力數值不夠就不給掩護");
+  const t2 = team([{}]); assert.equal(condOK(t2, t2.party[0], { statUpAtLeast: { hp: 1 } }), false, "提升的 HP 不夠就不給掩護"); assert.equal(condOK(t2, t2.party[0], { statUpAtLeast: { atk: 1e9 } }), false);
 });
 test("k3 解析＋引擎：強化複屬性封印——有時效的基礎能力數值、答題傷害／SS 效果值、封印答題複屬性攻擊", () => {
   const T = "提升全體隊友攻擊力與HP的基礎能力數值2回合（效果值：5000、3000），並提升攻擊特殊技能與以任務中的解答攻擊時給予的傷害效果值（效果值：1000、1500），再封印任務中的答題複屬性攻擊（提升基礎能力數值的效果不受詛咒影響，亦不重複）";
@@ -3059,4 +3059,51 @@ test("k7-8 回答類別：手順 (文) 標記、引擎累計（任務中、不�
   runTurn(e, { ss: [], answer: { color: "火", cat: "文" } }); assert.equal(e.party[1].statUp.atk, 0, "文科不算");
   runTurn(e, { ss: [], answer: { color: "火", cat: "演" } }); assert.equal(e.party[1].statUp.atk, 2000);
   for (let i = 0; i < 9; i++) runTurn(e, { ss: [], answer: { color: "火", cat: "動" } }); assert.equal(e.party[1].statUp.atk, 12000, "上限 12000");
+});
+
+test("k8-1 突破極限「攻擊力能力數值在N以上」＝最終攻擊力（atkOf）", () => {
+  const t = team([{}]), u = t.party[0], a = atkOf(t, u);
+  assert.ok(a > 1 && u.statUp.atk === 0);
+  assert.equal(condOK(t, u, { statUpAtLeast: { atk: a } }), true, "卡面攻擊力已達標，不需技能提升");
+  assert.equal(condOK(t, u, { statUpAtLeast: { atk: a + 1 } }), false);
+});
+
+test("k8-2/3 攻擊特殊技能＝維基攻擊型類型表；連續發動第 2 次算一次 SS 發動（計數）", async () => {
+  const { setAtkSsTypes, isAtkSS } = await import("../engine.js");
+  const types = JSON.parse(fs.readFileSync(path.join(SIM_ROOT, "data/atk-ss-types.json"), "utf8"));
+  assert.ok(types.includes("毒") && types.includes("大魔術(全體)") && types.length === 81);
+  setAtkSsTypes(types);
+  try {
+    assert.equal(isAtkSS({ type: "毒", fx: [] }), true, "表內類型：沒有傷害 fx 也算");
+    assert.equal(isAtkSS({ type: "回復", fx: [{ type: "damage" }] }), false, "表外類型：有傷害 fx 也不算");
+    assert.equal(isAtkSS({ fx: [{ type: "damage" }] }), true, "沒有 type：退回有傷害 fx");
+    const hit = { name: "斬", type: "大魔術(單體)", cd: 1, fx: [{ type: "damage", target: "single", attrs: ["self"], pct: 100, hits: 1 }] };
+    const tw = { name: "雙", cd: 1, fx: [{ type: "ssTwice", turns: 4, mult: 0.5 }] };
+    const run = (twice) => { const st = team([{ attr: ["雷"], ss1: hit }, { attr: ["火"], ss1: tw }, { attr: ["水"] }], [{ pos: "中", attr: "光", hp: 1e9 }]); st.party.forEach((u) => (u.charge = 9)); runTurn(st, { ss: twice ? [{ pos: 2 }, { pos: 1 }] : [{ pos: 1 }], answer: null }); return st; };
+    const a = run(false), b = run(true);
+    assert.equal(b.ssUsedTotal - a.ssUsedTotal, 2, "多放一次雙重施放，加上第 2 次");
+    assert.equal(b.counters["ss:大魔術"] - a.counters["ss:大魔術"], 1, "SS 類型計數：第 2 次也算（多 1）");
+    assert.equal(b.party[0].ssCount, 2);
+    assert.equal(b.party[2].allyAtkSS, 2, "隊友放過攻擊 SS：第 2 次也算");
+    assert.equal(b.party[0].charge, 0, "充能只歸零一次");
+    // 表外類型的 SS 不會被雙重施放
+    const st = team([{ attr: ["雷"], ss1: { ...hit, type: "回復" } }, { attr: ["火"], ss1: tw }], [{ pos: "中", attr: "光", hp: 1e9 }]);
+    st.party.forEach((u) => (u.charge = 9)); runTurn(st, { ss: [{ pos: 2 }, { pos: 1 }], answer: null });
+    assert.equal(st.party[0].ssCount, 1);
+  } finally { setAtkSsTypes(null); }
+});
+test("k8-3 「AS與攻擊特殊技能狀態特效」解析＋攻擊 SS 也吃特效傷害", async () => {
+  const T = "提升隊伍中「純屬性：闇」全體隊友提升能力數值上限值的效果3回合（效果值：2倍），攻擊力能力數值達到25000以上時賦予AS與攻擊特殊技能狀態特效的效果（效果值：3000，對象：狀態異常），並賦予自己技能充填的效果（效果值：4）";
+  const r = parseSS(T, { type: "突破極限‧闇" });
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx[2], { type: "asStateSp", value: 3000, states: ["狀態異常"], ss: true, turns: 3, attr: "闇", cond: { statUpAtLeast: { atk: 25000, hp: 0 } } });
+  const r2 = parseSS("在8回合之內，自己提升能力數值上限值的效果提升（效果值：2.5倍）和攻擊力能力數值在25000以上時賦予AS與攻擊特殊技能狀態特效的效果（效果值：8000、對象：異常狀態），並賦予自身技能充填的效果（效果值：2）（攻擊特殊技能為技能列表的攻擊「單體」、攻擊「全體」，比例傷害、在敵方行動後造成的傷害則不列為對象）", { type: "突破極限‧闇" });
+  assert.equal(r2.status, "full", r2.rest);
+  const hit = { name: "斬", cd: 1, fx: [{ type: "damage", target: "single", attrs: ["self"], pct: 100, hits: 1 }] };
+  const run = (poison) => {
+    const st = team([{ attr: ["闇"], ss1: hit }], [{ pos: "中", attr: "光", hp: 1e9 }]);
+    st.team.asStateSp = [{ units: [st.party[0]], states: ["異常狀態"], eff: 300, turns: 3, ss: true }];
+    if (poison) st.enemies[0].poison = 1; st.party[0].charge = 9;
+    runTurn(st, { ss: [{ pos: 1 }], answer: null }); return 1e9 - st.enemies[0].hp;
+  };
+  assert.ok(run(true) > run(false) * 1.5, "敵人中毒：攻擊 SS 倍率 +300%");
 });

@@ -1,5 +1,5 @@
 // 網頁編輯器：資料用 fetch 讀，引擎與 node 版共用。
-import { simulate, questOf, DEFAULT_RULES } from "../engine.js";
+import { simulate, questOf, DEFAULT_RULES, setAtkSsTypes } from "../engine.js";
 import { parseStrategy, selectSections, matchCard, matchCrystal, formatTurn } from "../notation.js";
 import { summaryText, logText, teamText } from "../report.js";
 import { createTeamBuilder } from "./team.js";
@@ -13,6 +13,7 @@ const $ = (id) => document.getElementById(id);
 const getJson = (p) => fetch(p, { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error(p + " " + r.status); return r.json(); });
 const db = { cards: await getJson("../data/cards.json"), crystals: await getJson("../data/crystals.json") };
 setAssetMagic(await getJson("../data/asset-magic.json"));
+setAtkSsTypes(await getJson("../data/atk-ss-types.json"));
 const stages = await getJson("../data/stages/index.json");
 const stageCache = {};
 const W = (n) => (n >= 1e4 ? (n / 1e4).toFixed(n >= 1e6 ? 0 : 1) + "萬" : String(Math.round(n)));

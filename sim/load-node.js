@@ -2,10 +2,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { setAtkSsTypes } from "./engine.js";
 export const SIM_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const read = (p) => JSON.parse(fs.readFileSync(path.resolve(SIM_ROOT, p), "utf8"));
 // 卡片：手建（data/cards.json，已實測）優先，其次是 sim/tools/wiki-card.js 從維基建好的（data/wiki/cards/）
 export const loadDb = () => {
+  setAtkSsTypes(read("data/atk-ss-types.json")); // 「攻擊特殊技能」類型表
   const cards = {};
   const dir = path.resolve(SIM_ROOT, "data/wiki/cards");
   if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir)) if (f.endsWith(".json")) { const c = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")); cards[c.id] = c; }

@@ -233,6 +233,10 @@ function teamStat(st, u, stat) {
   return v;
 }
 export function maxHp(st, u) { return u.cardHp * (u.swap?.mult ?? 1) + teamStat(st, u, "hp") + u.statUp.hp - u.curse; } // swap＝強化反轉：基礎能力數值倍率
+// 「攻擊特殊技能」＝維基「分類:特殊技能/攻擊型」的技能類型（data/atk-ss-types.json，玩家確認）；沒載入表或手建卡沒有 type 時退回「有傷害 fx」
+let ATK_SS = null;
+export const setAtkSsTypes = (l) => { ATK_SS = l?.length ? new Set(l) : null; };
+export const isAtkSS = (ss) => ATK_SS && ss?.type ? ATK_SS.has(ss.type) : !!ss?.fx?.some((g) => (g.type === "damage" && !g.atTurnEnd) || g.type === "multiAttrDamage"); // shortcut: 沒有 type 的卡（手建）只能看有沒有傷害 fx，要精準就補 type
 export function atkOf(st, u) { return u.cardAtk * (u.swap?.mult ?? 1) + teamStat(st, u, "atk") + u.statUp.atk - u.curse; }
 function maxCd(u) { return Math.max(ssCd(u, u.card.ss1), ssCd(u, u.card.ss2)); }
 function ssCd(u, ss) {
@@ -440,7 +444,7 @@ function describeCond(c) {
 
 // ---------- 條件（技能說明裡的「N連鎖以上時」「剩餘HP…」等）----------
 // 敵人身上有（其中之一）狀態：特效傷害（EX-AS／AS）的條件。沒建模的狀態（盜取、挑釁、咒印…）不收，由解析端留在 rest
-const enemyHas = (e, states) => states.some((k) => (k === "異常狀態" ? e.poison > 0 || e.curse?.turns > 0 || e.delay > 0 || Object.values(e.weaken || {}).some((v) => v > 0) : k === "中毒" ? e.poison > 0 : k === "阻隔傷害" ? e.block > 0 : k === "防禦" ? (e.defs || []).length > 0 : k === "咒印" ? e.curse?.turns > 0 : k === "延遲" ? e.delay > 0 : k === "提升能力數值" ? e.riotAtk > 0 : Object.values(e.weaken || {}).some((v) => v > 0))); // 咒印＝我方 SS 的 enemyCurse（e.curse）；提升能力數值＝敵方暴亂的攻擊上升
+const enemyHas = (e, states) => states.some((k) => (k === "異常狀態" || k === "狀態異常" ? e.poison > 0 || e.curse?.turns > 0 || e.delay > 0 || Object.values(e.weaken || {}).some((v) => v > 0) : k === "中毒" ? e.poison > 0 : k === "阻隔傷害" ? e.block > 0 : k === "防禦" ? (e.defs || []).length > 0 : k === "咒印" ? e.curse?.turns > 0 : k === "延遲" ? e.delay > 0 : k === "提升能力數值" ? e.riotAtk > 0 : Object.values(e.weaken || {}).some((v) => v > 0))); // 咒印＝我方 SS 的 enemyCurse（e.curse）；提升能力數值＝敵方暴亂的攻擊上升
 export function condOK(st, u, cond, colors = 1) {
   if (!cond) return true;
   const hpPct = (u.hp / maxHp(st, u)) * 100;
@@ -458,7 +462,7 @@ export function condOK(st, u, cond, colors = 1) {
   if (cond.lawStat && !(st.team.lawRev?.stat > 0)) return false; // 法則反轉【能力數值】中
   if (cond.maxHpOver != null && maxHp(st, u) <= cond.maxHpOver) return false; // 「若HP>N」＝施放者的 HP 上限（玩家確認）
   if (cond.atkAtLeast != null && atkOf(st, u) < cond.atkAtLeast) return false; // 最終攻擊力（卡面＋潛能＋結晶＋瑪娜＋技能基礎提升）
-  if (cond.statUpAtLeast && !(u.statUp.atk >= (cond.statUpAtLeast.atk || 0) && u.statUp.hp >= (cond.statUpAtLeast.hp || 0))) return false; // 提升的能力數值（statUp）夠高
+  if (cond.statUpAtLeast && !(atkOf(st, u) >= (cond.statUpAtLeast.atk || 0) && u.statUp.hp >= (cond.statUpAtLeast.hp || 0))) return false; // 攻擊力＝最終攻擊力（atkOf，K8 玩家確認）；shortcut: HP 仍看提升量 statUp.hp，玩家只確認過攻擊力，HP 有例子再改
   if (cond.cursedOrSealed && !(u.curse > 0 || u.subSeal)) return false; // 複屬性封印＝SS 的 subSeal（封印答題複屬性攻擊）
   if (cond.poisoned && !(u.poison > 0)) return false;
   if (cond.weakened && !u.weakened) return false; // shortcut: 我方沒有屬性弱化狀態（敵方技能沒建模），恆為否；有再補
@@ -1130,9 +1134,11 @@ function useSS(st, u, want) {
   // 結晶「SS「X」的效果之外，再賦予…」：同一次 SS 多加的效果
   for (const f of [...openPots(u.card, u.spec), ...u.crystals.filter((c) => c.active)].flatMap((c) => c.fx).filter((g) => g.type === "ssAddFx" && g.skills.some((k) => base(k) === base(ss.type))).flatMap((g) => g.fx)) ssEffect(st, u, f, ctx, { wasLB, totalBefore, ss });
   // 雙重施放：期間符合的隊友放攻擊 SS（shortcut: fx 有傷害＝攻擊 SS，不含回合結束後傷害）→ 自動再發動一次，所有 fx 的效果值 ×mult（取最大者），目標重新挑（ssEffect 每次重算）
-  const twin = ss.fx.some((g) => g.type === "damage" && !g.atTurnEnd) ? Math.max(0, ...(st.team.ssTwices || []).filter((x) => attrMatch(x.filter, u)).map((x) => x.mult)) : 0;
+  const atkSS = isAtkSS(ss), twin = atkSS ? Math.max(0, ...(st.team.ssTwices || []).filter((x) => attrMatch(x.filter, u)).map((x) => x.mult)) : 0;
   if (twin) {
     log(st, `　　${u.name}：${ss.name}（連續發動第 2 次，效果值 ×${twin}）`);
+    // 第 2 次也算一次 SS 發動（使用次數、類型計數；充能只歸零一次；玩家確認）。shortcut: 「僅限N次」ssLimit 不多扣
+    u.ssCount++; st.ssUsedInBattle++; st.ssUsedTotal++; count(st, "ss:" + (ss.type || "").replace(/\([^)]*\)/g, ""), 1);
     const again = [...(bs.length ? ss.fx.flatMap((f) => boostSS(f, bs)) : ss.fx), ...[...openPots(u.card, u.spec), ...u.crystals.filter((c) => c.active)].flatMap((c) => c.fx).filter((g) => g.type === "ssAddFx" && g.skills.some((k) => base(k) === base(ss.type))).flatMap((g) => g.fx)];
     for (const f of again) if (f.type !== "ssTwice") ssEffect(st, u, scaleFx(f, twin), ctx, { wasLB, totalBefore, ss });
   }
@@ -1145,8 +1151,7 @@ function useSS(st, u, want) {
     if (kills > 0) { st.party.filter((x) => !x.dead && (!f.self || x === u)).forEach((x) => addCharge(st, x, f.value * kills)); log(st, `　　擊殺 ${kills} 隻 → 全員充能 +${f.value * kills}`); }
   }
   (u.ssBase ||= {})[ss.name] = { ...st.counters }; // 累積型計數放完這個 SS 就歸零重算
-  // shortcut: 只要 fx 裡有傷害就算「攻擊特殊技能」，之後要精準再依技能類型名單判斷
-  if (ss.fx.some((g) => g.type === "damage" || g.type === "multiAttrDamage")) st.party.forEach((x) => { if (x !== u) x.allyAtkSS = (x.allyAtkSS || 0) + 1; });
+  if (atkSS) st.party.forEach((x) => { if (x !== u) x.allyAtkSS = (x.allyAtkSS || 0) + (twin ? 2 : 1); }); // 連續發動的第 2 次也算一次
   if (ss.cdGrows) u.k = Math.min(ss.cdMax, (u.k ?? ss.cd) + 1);
   if (!ss.fx.some((g) => g.type === "copySkill")) st.lastSS = { u, ss }; // 給「技能複製」用
   afterDamage(st, "ss");
@@ -1246,7 +1251,7 @@ function ssEffect(st, u, f, ctx, meta) {
     case "reservePanels": if (st.panel) st.panel.turns = Math.max(st.panel.turns, f.turns); else setPanel(st, "ALL", f.turns, "保留盤面", f.partial); if (!f.needAttrs || ctx.attrCount >= f.needAttrs) addCharge(st, u, f.selfCharge || 0); break;
     case "asStateSp": { // 賦予 AS 狀態特效：敵人處於指定狀態時，該隊員答題攻擊（AS）的特效傷害 +效果值（對象同突破極限；條件＝各隊員自己提升的能力數值）
       const tg = (lbUnits(st, u, f) || st.party.filter((x) => pureOf(x, f.attr))).filter((x) => !x.dead && condOK(st, x, f.cond));
-      if (tg.length) (st.team.asStateSp ||= []).push({ units: tg, states: f.states, eff: f.value, turns: f.turns });
+      if (tg.length) (st.team.asStateSp ||= []).push({ units: tg, states: f.states, eff: f.value, turns: f.turns, ss: f.ss });
       break;
     }
     case "panelLink":st.team.panelLink = { count: f.count, turns: f.turns }; break; // 生成問題屬性連結：只記錄（連結盤面沒有數值效果）
@@ -1318,7 +1323,8 @@ function ssEffect(st, u, f, ctx, meta) {
         if (e.reflect && f.ignoreReflect === false && !reflectOK) { st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的 SS 會被 ${e.pos} 反彈（沒有無視技能反彈）`); if (e.reflectAct) { log(st, `　　${e.pos} 反彈 ${u.name} 的 SS`); enemyAction(st, e, e.reflectAct, "enemy"); } continue; } // shortcut: 反彈行動打前排，不一定是出手的精靈
         // 特效：對符合屬性的敵人 +效果值，且倍率另加 100（維基實測）
         const sp = f.special && (!f.special.fast || fastOK(st)) && (f.special.except ? !f.special.attrs.includes(e.attr) : f.special.attrs.includes(e.attr)) ? pick(f.special.alt && condOK(st, u, f.special.alt.cond) ? f.special.alt.eff : f.special.eff, ctx) : 0;
-        const p = pct + sp + (f.plus100 ? 100 : 0);
+        const spS = !f.atTurnEnd && isAtkSS(meta.ss) ? (st.team.asStateSp || []).filter((b) => b.ss && b.units.includes(u) && enemyHas(e, b.states)).reduce((a, b) => a + b.eff, 0) : 0; // 「AS與攻擊特殊技能狀態特效」：攻擊 SS 也吃（比例削減等不在攻擊型表內的另算）
+        const p = pct + sp + spS + (f.plus100 ? 100 : 0);
         attrs.forEach((at, ai) => {
           // 統一大魔術：每個屬性依「持有該屬性的隊友數」各自取上限的比例
           const pu = f.extraByUnify ? f.extraByUnify.caps[ai] * tier(UNIFY_SCALE, st.party.filter((x) => !x.dead && x.attrs.includes(at)).length) : 0;

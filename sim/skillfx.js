@@ -958,10 +958,11 @@ export function parseSS(info, { type = "" } = {}) {
     fx.push({ type: "cover", value: n(m[4]), turns: lb.turns, attr: lb.attr, ...(m[5] ? { mode: m[5][0] === "答" ? "as" : "ss" } : {}), cond: { statUpAtLeast: { ...(m[1] ? { atk: n(m[1]) } : {}), hp: n(m[2] || m[3] || 0) } } });
   });
   // 賦予 AS 狀態特效（對象：敵人處於這些狀態）：突破極限同一批對象、條件是各隊員提升的能力數值；引擎 asStateSp。shortcut: 「在敵方行動後造成的傷害則不列為對象」沒區分；只有 AS（「AS與攻擊特殊技能」那種 SS 側沒做，留 rest）
-  take(c, /[，；和]?(?:(?:若)?攻擊力能力數值(?:在(\d+)以上|達到(\d+)以上)(?:且HP能力數值在(\d+)以上)?時?|(?:若)?HP能力數值(?:在(\d+)以上|超過(\d+))時?，?則?)賦予AS狀態特效(?:的效果)?（效果值：(\d+)[，、]對象：([^）]+)）(?:（在敵方行動後造成的傷害則不列為對象）)?/, (m) => {
+  take(c, /[，；和]?(?:(?:若)?攻擊力能力數值(?:在(\d+)以上|達到(\d+)以上)(?:且HP能力數值在(\d+)以上)?時?|(?:若)?HP能力數值(?:在(\d+)以上|超過(\d+))時?，?則?)賦予AS(?:與攻擊特殊技能)?狀態特效(?:的效果)?（效果值：(\d+)[，、]對象：([^）]+)）(?:（在敵方行動後造成的傷害則不列為對象）|（攻擊特殊技能為技能列表的攻擊「單體」、攻擊「全體」，比例傷害、在敵方行動後造成的傷害則不列為對象）)?/, (m) => {
     const lb = last(fx, "limitBreak"); if (!lb) return false;
-    fx.push({ type: "asStateSp", value: n(m[6]), states: m[7].split("、"), turns: lb.turns, attr: lb.attr, ...(lb.self ? { self: true } : lb.adj ? { adj: true } : {}), cond: { statUpAtLeast: { ...(m[1] || m[2] ? { atk: n(m[1] || m[2]) } : {}), hp: n(m[3] || m[4] || m[5] || 0) } } });
+    fx.push({ type: "asStateSp", value: n(m[6]), states: m[7].split("、"), ...(/與攻擊特殊技能/.test(m[0]) ? { ss: true } : {}), turns: lb.turns, attr: lb.attr, ...(lb.self ? { self: true } : lb.adj ? { adj: true } : {}), cond: { statUpAtLeast: { ...(m[1] || m[2] ? { atk: n(m[1] || m[2]) } : {}), hp: n(m[3] || m[4] || m[5] || 0) } } });
   });
+  take(c, /（攻擊特殊技能為技能列表的攻擊「單體」、攻擊「全體」，比例傷害、在敵方行動後造成的傷害則不列為對象）/, () => { if (!fx.some((f) => f.type === "asStateSp" && f.ss)) return false; }); // 攻擊 SS＝類型表（引擎 isAtkSS）
   take(c, /（在敵方行動後造成的傷害則不列為對象）/, () => { if (!fx.some((f) => f.type === "asStateSp")) return false; }); // shortcut: AS 狀態特效不區分是不是敵方行動後造成的傷害
   take(c, /[，和]?(?:賦予)?提升(?:傷害|攻擊力)的效果（效果值：(\d+)）(?:，剩餘HP在(\d+)%以上時又再提升（效果值：(\d+)）)?/, (m) => { const lb = last(fx, "limitBreak"); if (!lb) return false; fx.push({ type: "atkBuff", value: n(m[1]), turns: lb.turns, ...(m[2] ? { extra: [{ cond: { hpAbove: n(m[2]) }, value: n(m[3]) }] } : {}) }); });
   take(c, /，?(?:並)?(?:給予|對)(左|右)方相鄰的?(?:單一|(\d+)名)?隊友(?:賦予|給予)?技能充填(?:的)?效果（效果值：(\d+)）/, (m) => { fx.push({ type: "chargeSide", dir: m[1] === "左" ? -1 : 1, count: m[2] ? n(m[2]) : 1, value: n(m[3]) }); });
