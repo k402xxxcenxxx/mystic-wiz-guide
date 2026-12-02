@@ -3316,3 +3316,9 @@ test("k9-將2格問題類型化為…（40連鎖／15色以上時全部）：低
   const c = parseSS("將2格問題類型化為火、水、雷屬性，並賦予技能充填和提升攻擊力的效果2回合（效果值：1、150），任務中回答的問題類型顏色數量為15種顏色以上時，所有問題化為火、水、雷屬性，並賦予技能充填和提升攻擊力的效果5回合（效果值：3、500）", { type: "變換問題類型" });
   assert.equal(c.status, "full", c.rest); assert.deepEqual(c.fx[2].cond, { colorsTotalAtLeast: 15 }); assert.deepEqual(c.fx[3].c1, { charge: 3, atk: 500 });
 });
+
+test("k9 EX-AS：任務中回答的顏色數量 15 種以上時再貫穿防禦・阻隔傷害＝條件式貫穿（不是無條件）", async () => {
+  const { parseExEffect } = await import("../potfx.js");
+  const r = parseExEffect("達成條件時，AS範圍轉為全體化，依照任務中回答的問題類型的顏色數量加重傷害（上限值：30種顏色3000），任務中回答的問題類型的顏色數量為15種顏色以上時再貫穿防禦・阻隔傷害");
+  assert.deepEqual(r.rest, []); assert.deepEqual(r.mods.when, [{ cond: { colorsTotalAtLeast: 15 }, pierce: { def: true, block: true, absorb: false } }]); assert.equal(r.mods.pierce, undefined, "不是無條件貫穿");
+});

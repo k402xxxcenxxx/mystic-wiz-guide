@@ -414,6 +414,8 @@ export function parseExEffect(text) {
       return "，";
     });
   }
+  // 「任務中回答的問題類型的顏色數量為15種顏色以上時再貫穿防禦・阻隔傷害」（只有貫穿；後面帶「加重傷害（效果值）」的總值／增量不明，留 rest）＝條件式貫穿（mods.when，同上 whenParse）；要比下面無條件的「貫穿X」先取走
+  take(new RegExp(`，?(?:任務中)?回答的問題類型(?:的)?顏色(?:總)?數量為(\\d+)種顏色以上時再?貫穿((?:${PNAME})(?:[、・及](?:${PNAME}))*)(?![、・及，]*[防阻屬鐵多])(?!，加重傷害)`), (a) => { (out.mods.when ||= []).push({ cond: { colorsTotalAtLeast: Number(a[1]) }, pierce: pierceOf(a[2]) }); });
   take(/依照裝備中的潛在結晶數(?:提升|加重)傷害（0個：(\d+)[、，]1個(以上)?：(\d+)(?:[、，]2個(以上)?：(\d+))?）/, (a) => { out.mods.effV = { byCrystals: a[5] != null ? [Number(a[1]), Number(a[3]), Number(a[5])] : [Number(a[1]), Number(a[3])] }; });
   // 「加重傷害（效果值：A，條件時：B）」＝條件成立時總值 B（加成＝B−A）
   take(/(?:加重|提升)傷害（效果值：(\d+)[，、](處於提升基礎能力數值狀態時|陷入特殊技能封印狀態時|HP(\d+)%(以上|以下)時)：(\d+)）/, (a) => {
