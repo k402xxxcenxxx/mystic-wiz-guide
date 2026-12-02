@@ -2886,7 +2886,7 @@ test("k6 解析：純屬性越多再加重（炸裂大魔術主目標／鄰近�
   let r = parseSS("無視技能反彈給予敵方單體雷屬性傷害（效果值：5000），並給予鄰近敵人雷屬性傷害（效果值：3300），隊伍中純屬性的精靈越多則再加重傷害（效果值：460、260）（上限：5階段）");
   assert.equal(r.status, "full"); assert.deepEqual(r.fx.map((f) => f.perCount), [[{ who: { anyPure: true }, eff: 460 }], [{ who: { anyPure: true }, eff: 260 }]]);
   r = parseSS("增加連鎖數的效果（效果值：15），再將問題類型化為水、光屬性，並賦予提升答題攻擊倍率的效果（效果值：1.3倍）");
-  assert.equal(r.status, "full"); assert.deepEqual(r.fx[2], { type: "asMult", who: null, max: 1.3, fixed: true, turns: 1 });
+  assert.equal(r.status, "full"); assert.deepEqual(r.fx[2], { type: "asMult", who: null, max: 1.3, fixed: true, once: true, turns: 1 });
   const st = team([{ attr: ["火"], ss1: { name: "倍", cd: 1, fx: [{ ...r.fx[2], turns: 3 }] } }]); runTurn(st, { ss: [{ pos: 1 }], answer: null });
   assert.equal(st.team.asMults[0].mult, 1.3);
   r = parseSS("無視技能反彈給予敵方全體水、光屬性傷害（效果值：100），並依照回答的問題類型的顏色總數量加重傷害（上限值：30種顏色3600），並賦予全體隊友阻隔傷害的效果（效果值：900，10種顏色以上：1800）（持續回合數：2）（並不會因使用特殊技能而重置次數）");
@@ -2906,4 +2906,59 @@ test("k6 解析＋引擎：AS 次數大魔術的分段（異常狀態失效、�
   sw.party[0].immune.add("ssSeal"); sw.party[0].immune.add("asSeal"); sw.party[0].immune.add("deathTimer"); sw.party[0].card = { ...sw.party[0].card, ss1: { name: "x", cd: 1, fx: [] } };
   runTurn(sw, { ss: [], answer: null }); assert.ok(!sw.party[0].sealed && !sw.party[0].doom, "封印與死亡秒針被指定敵方技能失效擋下");
   assert.equal(r.status, "full"); assert.deepEqual(r.fx.filter((f) => f.type === "heal").map((f) => f.pct), [50, 100]); assert.equal(r.fx.find((f) => f.type === "damage").byCounter[0].cap, 120);
+});
+test("k7-0 引擎：轉換問題後的固定答題攻擊倍率只套用那一題（用掉就沒）", () => {
+  const mk = (once) => team([{ ...asOnly, ss1: { name: "倍", cd: 1, fx: [{ type: "asMult", who: null, max: 2, fixed: true, turns: 5, ...(once ? { once: true } : {}) }] } }]);
+  const a = mk(true), b = mk(false);
+  runTurn(a, { ss: [{ pos: 1 }], answer: { color: "火" } }); runTurn(b, { ss: [{ pos: 1 }], answer: { color: "火" } });
+  assert.equal(dealt(a), dealt(b)); assert.equal((a.team.asMults || []).length, 0, "once 用掉就移除"); assert.equal(b.team.asMults.length, 1);
+});
+test("k7-1 爆裂連鎖：20／40 連鎖附加段（放 SS 當下判斷、兩段疊加），主屬性水‧火＝水或火", () => {
+  const r = parseSS("在3回合之內，賦予隊伍中「主屬性：水‧火、複屬性：闇」的全體隊友「在任務中解答給予敵方最後一擊的次數（每達一次+6），或一次給予20萬以上傷害的次數（每達一次+3）」增加連鎖數的效果，本技能發動時，20連鎖以上再提升增加連鎖數的數值（效果值：5、5），40連鎖時又再提升增加連鎖數的數值（效果值：5、5）");
+  assert.equal(r.status, "full", r.rest);
+  assert.deepEqual(r.fx[0].who, { or: [{ main: "水", sub: "闇" }, { main: "火", sub: "闇" }] });
+  assert.deepEqual(r.fx[0].riders, [{ cond: { chainAtLeast: 20 }, kill: 5, big: 5 }, { cond: { chainAtLeast: 40 }, kill: 5, big: 5 }]);
+  const got = (chain) => { const st = team([{ ss1: { name: "爆", cd: 1, fx: r.fx } }]); st.chain = chain; runTurn(st, { ss: [{ pos: 1 }], answer: null }); const b = st.team.chainHits[0]; return [b.kill, b.big.v]; };
+  assert.deepEqual(got(10), [6, 3]); assert.deepEqual(got(25), [11, 8]); assert.deepEqual(got(45), [16, 13]);
+});
+test("k7-2 若攻擊力能力數值在N以上：用最終攻擊力（放 SS 當下）", () => {
+  const r = parseSS("在7回合之內，賦予自己「依照在答題攻擊給予敵方最後一擊的次數（每達一次+10），或一次給予15萬以上傷害的次數（每達一次+5）增加連鎖數」的效果，並回復全體隊友的HP（效果值：25），本技能發動時，若攻擊力能力數值在30000以上，會再提升增加連鎖數的數值（效果值：5、5）", { type: "爆裂連鎖(自身)" });
+  assert.equal(r.status, "full", r.rest);
+  assert.deepEqual(r.fx[0].riders, [{ cond: { atkAtLeast: 30000 }, kill: 5, big: 5 }]);
+  const got = (atk) => { const st = team([{ base: { hp: 10000, atk }, ss1: { name: "爆", cd: 1, fx: r.fx } }]); runTurn(st, { ss: [{ pos: 1 }], answer: null }); const b = st.team.chainHits[0]; return [b.kill, b.big.v]; };
+  assert.deepEqual(got(10000), [10, 5]); assert.deepEqual(got(31000), [15, 10]);
+});
+snapTest("k7-3 AS次數大魔術的分段 AS倍率強化（純屬性光越多上限越高、若HP>30000＝施放者 HP 上限）", () => {
+  const w = W("ss2"), r = parseSS(w["這裡可以下水喔～"].info, { type: w["這裡可以下水喔～"].type });
+  assert.equal(r.status, "partial"); assert.match(r.rest, /^\/\/【60次以上】/, "只剩 60 次以上的無防禦沒建模");
+  const am = r.fx.filter((f) => f.type === "asMult");
+  assert.deepEqual(am.map((f) => [f.max, f.turns, f.alt.max, f.alt.turns]), [[1.5, 2, 1.75, 3], [2, 2, 2.5, 3]]);
+  assert.equal(r.fx.filter((f) => f.type === "chargeSide").length, 2, "相鄰＝左右各一");
+  assert.equal(r.fx.find((f) => f.type === "damage").byCounter[0].noReset, true);
+  const run = (asCount, hp) => {
+    const st = team([{ attr: ["光"], base: { hp, atk: 10000 }, ss1: { name: "x", cd: 1, fx: r.fx.filter((f) => f.type !== "damage") } }, { attr: ["光"], ss1: { name: "y", cd: 5, fx: [] } }]);
+    st.counters = { ...st.counters, asCount }; st.party[1].charge = 0; runTurn(st, { ss: [{ pos: 1 }], answer: null });
+    return [st.team.asMults?.[0]?.mult, st.team.asMults?.[0]?.turns, st.party[1].charge];
+  };
+  const ratio = (cnt) => 1 + 0.5 * 0.15; // 2 隻純屬性光＝15%（UNIFY_SCALE）：1.5 倍上限 → 1+0.5×0.15
+  assert.deepEqual(run(0, 10000), [ratio(), 1, 1]); // （turns 已在回合結束扣 1）0～29：低 HP 上限 1.5 倍／2 回合，鄰居充能 +1
+  assert.ok(Math.abs(run(0, 40000)[0] - (1 + 0.75 * 0.15)) < 1e-9); assert.equal(run(0, 40000)[1], 2, "HP 上限 40000 > 30000 → 1.75 倍／3 回合");
+  assert.ok(Math.abs(run(35, 40000)[0] - (1 + 1.5 * 0.15)) < 1e-9); assert.equal(run(35, 10000)[2], 0, "30 次以上沒有充能");
+});
+test("k7-4 雙重施放：攻擊 SS 連續發動 2 次（第 2 次效果值×0.5、重新選目標、附帶效果全部再觸發）", () => {
+  let r = parseSS("若隊伍中持有5種屬性，賦予雷屬性全體隊友攻擊特殊技能連續發動2次的效果4回合（※第2次的效果值為原本的技能效果值0.5倍）", { type: "雙重施放" });
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx, [{ type: "ssTwice", turns: 4, mult: 0.5, filter: { attrs: ["雷"] }, cond: { attrsAtLeast: 5 } }]);
+  r = parseSS("在反轉領域【能力數值】或法則反轉【能力數值】下，賦予水屬性全體隊友攻擊特殊技能連續發動2次的效果4回合（※第2次的效果值為原本的技能效果值0.5倍，本技能發動時，剩餘HP在20%以下時1倍）", { type: "雙重施放" });
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx[0].alt, { cond: { hpBelow: 20 }, mult: 1 }); assert.deepEqual(r.fx[0].cond, { lawStat: true });
+  r = parseSS("若隊伍中持有5種屬性，賦予全體隊友攻擊特殊技能連續發動2次的效果5回合（※第2次的效果值為原本的技能效果值0.8倍）", { type: "雙重施放" });
+  assert.equal(r.status, "full"); assert.equal(r.fx[0].mult, 0.8); assert.equal(r.fx[0].filter, undefined);
+  const hit = { name: "斬", cd: 1, fx: [{ type: "damage", target: "single", attrs: ["self"], pct: 100, hits: 1, ignoreReflect: true }, { type: "selfDamagePct", pct: 10 }, { type: "chargeTeam", value: 2 }] };
+  const mk = (twice) => { const st = team([{ attr: ["雷"], ss1: hit }, { attr: ["火"], ss1: { name: "雙", cd: 1, fx: [{ type: "ssTwice", turns: 4, mult: 0.5, filter: { attrs: ["雷"] } }] } }], [{ pos: "中", attr: "光", hp: 1e9 }]); st.party.forEach((u) => (u.charge = 9)); runTurn(st, { ss: twice ? [{ pos: 2 }, { pos: 1 }] : [{ pos: 1 }], answer: null }); return st; };
+  const a = mk(false), b = mk(true);
+  assert.ok(Math.abs(dealt(b) / dealt(a) - 1.5) < 1e-9, "第 2 次 ×0.5");
+  const M = maxHp(a, a.party[0]); assert.ok(Math.abs((M - b.party[0].hp) / (M - a.party[0].hp) - 1.5) < 1e-6, "自傷也再觸發一次（×0.5）");
+  // 重新選目標：第 1 次打死前面那隻，第 2 次換下一隻
+  const st = team([{ attr: ["雷"], ss1: hit }, { attr: ["火"], ss1: { name: "雙", cd: 1, fx: [{ type: "ssTwice", turns: 4, mult: 1 }] } }], [{ pos: "中", attr: "光", hp: 1 }, { pos: "左下", attr: "光", hp: 1e9 }]);
+  st.party.forEach((u) => (u.charge = 9)); runTurn(st, { ss: [{ pos: 2 }, { pos: 1 }], answer: null });
+  assert.ok(st.enemies[0].dead && st.enemies[1].hp < 1e9, "第 2 次打到另一隻");
 });

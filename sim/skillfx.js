@@ -19,7 +19,7 @@ export const UNIFY_SCALE = [[1, 0.1], [2, 0.15], [3, 0.2], [4, 0.25], [5, 1]];
 // 「對象」：＜主屬性：水、複屬性：闇＞／「主屬性：火、複屬性：雷」或「主屬性：雷、複屬性：火」／「純屬性：光」／單水屬性
 export function parseWho(s) {
   // 「・」＝或：主屬性：光・闇／複屬性：光・闇 展開成多組
-  const combos = [...s.matchAll(/[＜「<]主屬性：([^、＞」>]+)、複屬性：([^＞」>]+)[＞」>]/g)].flatMap((m) => m[1].split("・").flatMap((a) => m[2].split("・").map((b) => ({ main: a, sub: b === "不限" ? "any" : b }))));
+  const combos = [...s.matchAll(/[＜「<]主屬性：([^、＞」>]+)、複屬性：([^＞」>]+)[＞」>]/g)].flatMap((m) => m[1].split(/[・‧]/).flatMap((a) => m[2].split(/[・‧]/).map((b) => ({ main: a, sub: b === "不限" ? "any" : b }))));
   if (combos.length) return combos.length === 1 ? combos[0] : { or: combos };
   let m;
   if ((m = s.match(/[「＜]純屬性：(.)[」＞]/)) || (m = s.match(/單(.)屬性/))) return { pure: m[1] };
@@ -150,6 +150,20 @@ export function parseSS(info, { type = "" } = {}) {
     if (m[4]) fx.push({ type: "abnImmune", turns: n(m[5]), cond: tierCond(m[2], m[4]) });
   });
   take(c, /[，、]?(\d+)([個次])以上再賦予虛無之瞳的效果（回合數：(\d+)）/, (m) => { fx.push({ type: "timedKill", after: n(m[3]), all: true, cond: tierCond(m[2], m[1]) }); }); // 敵方全體（Boss 無效，引擎 timedKill）
+  // 「一定次數以上再賦予「純屬性：光」隊友AS倍率強化（…精靈越多則提升上限）…//【0次以上】AS倍率強化效果（上限值：A倍，持續回合數：T），再賦予相鄰隊友技能充填的效果（效果值：V），若HP>H，增強AS倍率強化效果（上限值：A2倍，持續回合數：T2）//【30次以上】…」
+  // 「若HP>N」＝施放者的 HP 上限（玩家確認，cond maxHpOver）；相鄰＝左右各 1 名；【60次以上】的無防禦／提昇效果沒建模（留 rest，partial）
+  const TIER_AM = "AS倍率強化效果（上限值：([\\d.]+)倍，持續回合數：(\\d+)）(?:，再賦予相鄰隊友技能充填的效果（效果值：(\\d+)）)?(?:，若HP>(\\d+)，增強AS倍率強化效果（上限值：([\\d.]+)倍，持續回合數：(\\d+)）)?";
+  let amWho = null; // 前半句留下「（並不會因使用特殊技能而重置次數）」給下面的 noReset 規則
+  take(c, /一定次數以上再賦予(「[^」]+」)隊友AS倍率強化（「[^」]+」的精靈越多則提升上限）以及(?:無防禦|提昇)效果。(?=（並不會因使用特殊技能而重置次數）\/\/【\d+次以上】AS倍率強化效果)/, (m) => { amWho = parseWho(m[1]); if (!amWho) return false; });
+  take(c, new RegExp("//【(\\d+)次以上】" + TIER_AM + "//【(\\d+)次以上】" + TIER_AM), (m) => {
+    const who = amWho; if (!who) return false;
+    const tiers = [{ lo: n(m[1]), a: m.slice(2, 8) }, { lo: n(m[8]), a: m.slice(9, 15) }];
+    tiers.forEach((t, i) => {
+      const cond = tierCond("個", t.lo, tiers[i + 1]?.lo);
+      fx.push({ type: "asMult", who, max: Number(t.a[0]), turns: n(t.a[1]), ...(t.a[3] ? { alt: { cond: { maxHpOver: n(t.a[3]) }, max: Number(t.a[4]), turns: n(t.a[5]) } } : {}), cond });
+      if (t.a[2]) for (const dir of [-1, 1]) fx.push({ type: "chargeSide", dir, count: 1, value: n(t.a[2]), cond });
+    });
+  });
   // 「60個以上弱化效果值提升為75，持續回合數提升為5」：前面那個全屬性弱化改成「未滿 N 個」，另加高一階的
   take(c, /[，、]?(\d+)([個次])以上弱化效果值提升為(\d+)，持續回合數提升為(\d+)/, (m) => {
     const w = last(fx, "attrWeaken"); if (!w || w.cond) return false;
@@ -511,12 +525,13 @@ export function parseSS(info, { type = "" } = {}) {
   });
   // 爆裂連鎖：答題攻擊給予敵方最後一擊（每次 +K）、一次給予 X 萬以上傷害（每次 +M）→ 增加連鎖數。沿用 chainOnHit（value 0），引擎看 asKills／big 計數的差；X 只有 10／15／20／25 萬有計數
   // shortcut: 「處於詛咒或異常狀態則為 Y 萬以上」用 bigAbn；「本技能發動時…會再提升增加連鎖數的數值」等附加段沒做（留 rest，partial）；每題算一次增量，不看是哪一擊
-  take(c, R("在(\\d+)回合之內，(?:僅)?賦予(?:隊伍中(「[^」]+」)的(全體|單一)隊友|隊伍中的(單一)隊友|自己與鄰近(「[^」]+」)?隊友|(自己)|(「[^」]+」)的左方相鄰隊友)(?:依照)?「?(?:依照)?(?:在)?(?:任務中)?(?:解答|答題攻擊)?給予敵方最後一擊的次數（每達一次\\+(\\d+)），(?:或|以及)一次給予(\\d+)萬以上傷害的次數(?:（本技能發動時處於詛咒或異常狀態則為(\\d+)萬以上傷害）)?（每達一次\\+(\\d+)）」?增加連鎖數」?(?:的)?效果(?:，此技能效果在1回合內達成增加連鎖數(\\d+)以上時，持續回合數增加(\\d+))?(?:，本技能發動時，(?:處於HP(\\d+)%以上會再|再依照(?:隊伍中)?(傳奇型態|「[^」]+」)的精靈數)提升增加連鎖數的數值（效果值：(\\d+)、(\\d+)）(?:（上限：(\\d+)階段）)?)?"), (m) => {
+  take(c, R("在(\\d+)回合之內，(?:僅)?賦予(?:隊伍中(「[^」]+」)的(全體|單一)隊友|隊伍中的(單一)隊友|自己與鄰近(「[^」]+」)?隊友|(自己)|(「[^」]+」)的左方相鄰隊友)(?:依照)?「?(?:依照)?(?:在)?(?:任務中)?(?:解答|答題攻擊)?給予敵方最後一擊的次數（每達一次\\+(\\d+)），(?:或|以及)一次給予(\\d+)萬以上傷害的次數(?:（本技能發動時處於詛咒或異常狀態則為(\\d+)萬以上傷害）)?（每達一次\\+(\\d+)）」?增加連鎖數」?(?:的)?效果(?:，此技能效果在1回合內達成增加連鎖數(\\d+)以上時，持續回合數增加(\\d+))?(?:，本技能發動時，(?:處於HP(\\d+)%以上會再|再依照(?:隊伍中)?(傳奇型態|「[^」]+」)的精靈數)提升增加連鎖數的數值（效果值：(\\d+)、(\\d+)）(?:（上限：(\\d+)階段）)?)?(?:，本技能發動時，(\\d+)連鎖以上再提升增加連鎖數的數值（效果值：(\\d+)、(\\d+)），(\\d+)連鎖時又再提升增加連鎖數的數值（效果值：(\\d+)、(\\d+)）)?"), (m) => {
     const wr = m[2] || m[5] || m[7], who = wr ? parseWho(wr) : undefined, ok = (x) => [10, 13, 15, 20, 25].includes(n(x));
     const per = m[15] && (m[15] === "傳奇型態" ? { legend: true } : parseWho(m[15]));
-    if ((wr && (!who || /‧/.test(wr))) || !ok(m[9]) || (m[10] && !ok(m[10])) || (m[15] && (!per || /‧/.test(m[15])))) return false;
-    fx.push({ type: "chainOnHit", ...(who ? { who } : {}), turns: n(m[1]), kill: n(m[8]), big: { min: n(m[9]) * 1e4, v: n(m[11]) }, ...(m[10] ? { bigAbn: n(m[10]) * 1e4 } : {}), ...(m[12] ? { extendAt: n(m[12]), extendBy: n(m[13]) } : {}), ...(m[14] ? { riderHp: { pct: n(m[14]), kill: n(m[16]), big: n(m[17]) } } : per ? { riderPer: { who: per, kill: n(m[16]), big: n(m[17]), max: n(m[18] || 5) } } : {}), scope: m[3] === "全體" ? "team" : m[3] || m[4] ? "one" : m[6] ? "self" : m[7] ? "left" : "selfNeighbors" });
+    if ((wr && !who) || !ok(m[9]) || (m[10] && !ok(m[10])) || (m[15] && (!per || /‧/.test(m[15])))) return false;
+    fx.push({ type: "chainOnHit", ...(who ? { who } : {}), turns: n(m[1]), kill: n(m[8]), big: { min: n(m[9]) * 1e4, v: n(m[11]) }, ...(m[10] ? { bigAbn: n(m[10]) * 1e4 } : {}), ...(m[12] ? { extendAt: n(m[12]), extendBy: n(m[13]) } : {}), ...(m[14] ? { riderHp: { pct: n(m[14]), kill: n(m[16]), big: n(m[17]) } } : per ? { riderPer: { who: per, kill: n(m[16]), big: n(m[17]), max: n(m[18] || 5) } } : {}), ...(m[19] ? { riders: [{ cond: { chainAtLeast: n(m[19]) }, kill: n(m[20]), big: n(m[21]) }, { cond: { chainAtLeast: n(m[22]) }, kill: n(m[23]), big: n(m[24]) }] } : {}), scope: m[3] === "全體" ? "team" : m[3] || m[4] ? "one" : m[6] ? "self" : m[7] ? "left" : "selfNeighbors" });
   });
+  take(c, /，?本技能發動時，若攻擊力能力數值在(\d+)以上，會再提升增加連鎖數的數值（效果值：(\d+)、(\d+)）/, (m) => { const b = last(fx, "chainOnHit"); if (!b) return false; (b.riders ||= []).push({ cond: { atkAtLeast: n(m[1]) }, kill: n(m[2]), big: n(m[3]) }); });
   // 提升能力數值（全體）：減少某項、提升另一項（上限值）；基本值之後才出現的條件加成（詛咒、HP 低）要先看到句尾的上限值
   take(c, /減少全體隊友(\d+)(HP|攻擊力)，並?提升(?:全體隊友)?(\d+)(HP|攻擊力)（上限值：(\d+)）/, (m) => { fx.push({ type: "statUp", atk: m[2] === "攻擊力" ? -n(m[1]) : n(m[3]), hp: m[2] === "HP" ? -n(m[1]) : n(m[3]), cap: n(m[5]) }); });
   take(c, R("(?:賦予|給予)(?:(AT)屬性)?全體隊友攻擊力(?:能力數值)?(?:提升|下降)(?:與|和)?HP(?:能力數值)?(?:提升|下降)的效果（攻擊力：(-?\\d+)，HP：(-?\\d+)，上限值：(\\d+)）(?:（詛咒狀態時：(-?\\d+)，(-?\\d+)，(\\d+)）)?"), (m) => {
@@ -874,13 +889,18 @@ export function parseSS(info, { type = "" } = {}) {
 
   // --- 機制類（2026-11-30）---
   take(c, /發動隊友前一次發動的特殊技能/, () => { fx.push({ type: "copySkill" }); });
+  // 雙重施放：期間符合的隊友放攻擊 SS 時自動再發動一次（第 2 次效果值×mult，重新選目標、附帶效果全部再觸發；玩家確認）。條件：隊伍 5 屬性／法則反轉【能力數值】
+  // shortcut: 「反轉領域【能力數值】」引擎沒有這個狀態，只認法則反轉【能力數值】（lawStat）；有再補
+  take(c, /(?:(若隊伍中持有5種屬性)|在反轉領域【能力數值】或法則反轉【能力數值】下)，賦予(?:(.)屬性)?全體隊友攻擊特殊技能連續發動2次的效果(\d+)回合（※第2次的效果值為原本的技能效果值([\d.]+)倍(?:，本技能發動時，剩餘HP在(\d+)%以下時([\d.]+)倍)?）/, (m) => {
+    fx.push({ type: "ssTwice", turns: n(m[3]), mult: Number(m[4]), ...(m[2] ? { filter: { attrs: [m[2]] } } : {}), ...(m[5] ? { alt: { cond: { hpBelow: n(m[5]) }, mult: Number(m[6]) } } : {}), cond: m[1] ? { attrsAtLeast: 5 } : { lawStat: true } });
+  });
   // AS 倍率強化：依同屬性精靈數提升（上限 N 倍；詛咒等狀態時上限另計）
   take(c, /(?:隊伍中)?((?:[＜「][^＞」]+[＞」](?:或)?)+)(?:精靈越多，則賦予(?:[＜「][^＞」]+[＞」](?:或)?)+全體隊友提升AS攻擊倍率效果(\d+)回合|精靈的AS攻擊倍率提升(\d+)回合[^（]*?)（上限值：([\d.]+)倍(?:，(處於詛咒狀態時|[^：）]+時)：([\d.]+)倍)?）/, (m) => {
     fx.push({ type: "asMult", who: parseWho(m[1]), max: n(m[4]), turns: n(m[2] || m[3]), ...(m[5] && /詛咒/.test(m[5]) ? { alt: { cond: { cursed: true }, max: n(m[6]) } } : {}) });
   });
   take(c, /，?若處於詛咒狀態則提升為(\d+)倍/, (m) => { const a = last(fx, "asMult"); if (!a) return false; a.alt = { cond: { cursed: true }, max: n(m[1]) }; });
-  // 變換問題類型後「賦予提升答題攻擊倍率的效果（效果值：N倍）」：固定倍率，原文沒寫回合 shortcut: 當成 1 回合（猜測；問題類型變換的效果通常只管這一輪），要精準再看實測
-  take(c, /，?並?賦予提升答題攻擊倍率的效果（效果值：([\d.]+)倍）/, (m) => { fx.push({ type: "asMult", who: null, max: Number(m[1]), fixed: true, turns: 1 }); });
+  // 變換問題類型後「賦予提升答題攻擊倍率的效果（效果值：N倍）」：固定倍率，只套用在「轉換出來的那一題」的答題攻擊（玩家確認）：once＝用掉一次就沒（引擎答題後移除），turns:1＝沒答題則本回合結束失效
+  take(c, /，?並?賦予提升答題攻擊倍率的效果（效果值：([\d.]+)倍）/, (m) => { fx.push({ type: "asMult", who: null, max: Number(m[1]), fixed: true, once: true, turns: 1 }); });
   take(c, /隊伍中擁有複屬性的精靈越多，提升全體隊友的AS攻擊倍率(\d+)回合（上限值：([\d.]+)倍）/,(m) => { fx.push({ type: "asMult", who: { hasSub: true }, max: n(m[2]), turns: n(m[1]) }); });
   // 賦予雙重 AS
   take(c, /(?:隊伍中)?((?:[＜「<][^＞」>]+[＞」>])|擁有複屬性的.屬性精靈)(?:精靈)?的?AS攻擊次數\+1效果持續(\d+)回合/, (m) => { fx.push({ type: "asExtra", who: parseWho(m[1]), times: 1, turns: n(m[2]) }); });

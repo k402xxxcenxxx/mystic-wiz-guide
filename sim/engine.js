@@ -444,6 +444,9 @@ export function condOK(st, u, cond, colors = 1) {
   if (cond.hpAbove != null && hpPct < cond.hpAbove) return false;
   if (cond.hpOver != null && u.hp <= cond.hpOver) return false; // 「HP>40000」＝現在 HP 的絕對值
   if (cond.cursed && !(u.curse > 0)) return false;
+  if (cond.lawStat && !(st.team.lawRev?.stat > 0)) return false; // 法則反轉【能力數值】中
+  if (cond.maxHpOver != null && maxHp(st, u) <= cond.maxHpOver) return false; // 「若HP>N」＝施放者的 HP 上限（玩家確認）
+  if (cond.atkAtLeast != null && atkOf(st, u) < cond.atkAtLeast) return false; // 最終攻擊力（卡面＋潛能＋結晶＋瑪娜＋技能基礎提升）
   if (cond.statUpAtLeast && !(u.statUp.atk >= (cond.statUpAtLeast.atk || 0) && u.statUp.hp >= (cond.statUpAtLeast.hp || 0))) return false; // 提升的能力數值（statUp）夠高
   if (cond.cursedOrSealed && !(u.curse > 0 || u.subSeal)) return false; // 複屬性封印＝SS 的 subSeal（封印答題複屬性攻擊）
   if (cond.poisoned && !(u.poison > 0)) return false;
@@ -860,7 +863,7 @@ function advanceTeam(st, n) { // 領域（全隊）效果
   if (t.allyWeak) t.allyWeak = t.allyWeak.filter((b) => (b.turns -= n) > 0);
   if (t.allyDots) t.allyDots = t.allyDots.filter((b) => (b.left -= n) > 0);
   for (const k of ["stat", "chain"]) if (t.lawRev?.[k] > 0) t.lawRev[k] = Math.max(0, t.lawRev[k] - n);
-  for (const k of ["buffs", "reduces", "asMults", "asExtras", "chainHits", "fieldChains", "asBoosts", "covers", "asStateSp"]) t[k] = (t[k] || []).filter((b) => (b.turns -= n) > 0);
+  for (const k of ["buffs", "reduces", "asMults", "asExtras", "chainHits", "fieldChains", "asBoosts", "covers", "asStateSp", "ssTwices"]) t[k] = (t[k] || []).filter((b) => (b.turns -= n) > 0);
   for (const r of [t.regen, ...(t.regenPlus || [])]) if (r?.turns > 0) r.turns = Math.max(0, r.turns - n);
   if (t.drain?.turns > 0) t.drain.turns = Math.max(0, t.drain.turns - n);
   if (t.guts && (t.guts.turns -= n) <= 0) t.guts = null;
@@ -1113,6 +1116,13 @@ function useSS(st, u, want) {
   for (const f of bs.length ? ss.fx.flatMap((f) => boostSS(f, bs)) : ss.fx) ssEffect(st, u, f, ctx, { wasLB, totalBefore, ss });
   // 結晶「SS「X」的效果之外，再賦予…」：同一次 SS 多加的效果
   for (const f of [...openPots(u.card, u.spec), ...u.crystals.filter((c) => c.active)].flatMap((c) => c.fx).filter((g) => g.type === "ssAddFx" && g.skills.some((k) => base(k) === base(ss.type))).flatMap((g) => g.fx)) ssEffect(st, u, f, ctx, { wasLB, totalBefore, ss });
+  // 雙重施放：期間符合的隊友放攻擊 SS（shortcut: fx 有傷害＝攻擊 SS，不含回合結束後傷害）→ 自動再發動一次，所有 fx 的效果值 ×mult（取最大者），目標重新挑（ssEffect 每次重算）
+  const twin = ss.fx.some((g) => g.type === "damage" && !g.atTurnEnd) ? Math.max(0, ...(st.team.ssTwices || []).filter((x) => attrMatch(x.filter, u)).map((x) => x.mult)) : 0;
+  if (twin) {
+    log(st, `　　${u.name}：${ss.name}（連續發動第 2 次，效果值 ×${twin}）`);
+    const again = [...(bs.length ? ss.fx.flatMap((f) => boostSS(f, bs)) : ss.fx), ...[...openPots(u.card, u.spec), ...u.crystals.filter((c) => c.active)].flatMap((c) => c.fx).filter((g) => g.type === "ssAddFx" && g.skills.some((k) => base(k) === base(ss.type))).flatMap((g) => g.fx)];
+    for (const f of again) if (f.type !== "ssTwice") ssEffect(st, u, scaleFx(f, twin), ctx, { wasLB, totalBefore, ss });
+  }
   // 強化精靈：持續回合內，被詛咒等解除的效果會在回合結束時補回（玩家說明）
   if (spirit) st.team.spirit = { turns: Math.max(1, ...ss.fx.map((g) => g.turns || 0)), buffs: (st.team.buffs || []).filter((b) => !spirit.buffs.includes(b)), reduces: (st.team.reduces || []).filter((r) => !spirit.reduces.includes(r)), regen: st.team.regen, stat: st.party.map((x, i) => ({ u: x, hp: (x.statUp?.hp || 0) - (spirit.stat[i]?.hp || 0), atk: (x.statUp?.atk || 0) - (spirit.stat[i]?.atk || 0) })) };
   for (const f of ss.fx) if (f.type === "chainPerKill") { const k = Math.min(f.max ?? 99, st.enemies.filter((e) => e.dead).length - dead0); if (k > 0) { st.chain += f.value * k; log(st, `　　擊殺 ${k} 隻 → 連鎖 +${f.value * k}`); } } // 擊殺才加連鎖
@@ -1130,6 +1140,15 @@ function useSS(st, u, want) {
   syncIcons(st);
   for (const e of st.enemies) checkAnger(st, e); // 「本戰第 N 次 SS」
   if (st.rules.lCheckInSS) checkL(st, "SS 階段");
+}
+
+// 把 SS 效果的「效果值」乘上 k（雙重施放的第 2 次）。只動數值欄位：pct（數字／分段表／byCounter 上限）、value、eff、各種額外加成；回合數、連擊數、條件門檻不動
+// shortcut: 欄位名單是猜的（pct／value／eff／atk／hp／cap／max／extra／perCount／alt／special／byCounter），新的效果型別有別的欄位名要補
+function scaleFx(f, k) {
+  const VAL = new Set(["pct", "value", "eff", "atk", "hp", "flat", "max", "kill", "big", "byCrystals", "v"]), TIER = new Set(["bySsUsed", "byChain", "byColorsTotal"]);
+  const SKIP = new Set(["cond", "who", "filter", "turns", "hits", "attrs", "attr", "type", "target", "ignoreReflect", "count", "dir", "min", "counter", "cap"]);
+  const go = (x, key, on) => (typeof x === "number" ? (on ? x * k : x) : Array.isArray(x) ? (TIER.has(key) ? x.map((t) => [t[0], t[1] * k]) : x.map((t) => go(t, key, on))) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([a, v]) => [a, SKIP.has(a) ? v : go(v, a, on || VAL.has(a))])) : x);
+  return go(f, "", false);
 }
 
 // 潛能／結晶的 ssBoost 套到單一 SS 效果上（回傳 fx 陣列：賦予雙重AS 會多出一個攻擊力強化）
@@ -1209,6 +1228,10 @@ function ssEffect(st, u, f, ctx, meta) {
       const o = f.unify && { [f.unify.key]: Math.round(f.unify.cap * tier(UNIFY_SCALE, countWho(st, f.unify.who))) };
       st.team.panelSpecial = o ? { ...f, c1: o, c2: o, c3: o } : { ...f };
       break;
+    }
+    case "ssTwice": { // 賦予攻擊特殊技能連續發動 2 次（見 useSS）；同類狀態重複賦予時舊的被蓋掉
+      const mult = f.alt && condOK(st, u, f.alt.cond) ? f.alt.mult : f.mult;
+      st.team.ssTwices = (st.team.ssTwices || []).filter((x) => x.turns <= 0 || x.filter !== f.filter).concat({ filter: f.filter, mult, turns: f.turns }); log(st, `　　攻擊 SS 連續發動 2 次（第 2 次 ×${mult}，${f.turns} 回合）`); break;
     }
     case "ssAmp": { // 提升鄰近隊友的攻擊特殊技能效果值：同屬性鄰居 1／2 名時換成 byNeighbor 的值
       const k = sameNeighbors(st, u), v = k ? f.byNeighbor[Math.min(k, 2) - 1] : f.value;
@@ -1326,7 +1349,9 @@ function ssEffect(st, u, f, ctx, meta) {
       const units = f.scope === "self" ? [u] : f.scope === "left" ? [st.party[u.slot - 1]].filter((x) => x && !x.dead && wm(x)) : f.scope === "selfNeighbors" ? drainUnits(st, u, "selfNeighbors").filter(wm) : null;
       // 「本技能發動時…再提升增加連鎖數的數值（效果值：a、b）」：HP 夠高（施放者）加一次；依精靈數則每隻加（上限階段）。shortcut: a＝最後一擊、b＝單次大傷害的加成（推測）
       const rp = f.riderPer, rh = f.riderHp && u.hp >= maxHp(st, u) * f.riderHp.pct / 100 ? f.riderHp : null, nr = rp ? Math.min(rp.max, countWho(st, rp.who)) : rh ? 1 : 0, rv = rp || rh || { kill: 0, big: 0 };
-      (st.team.chainHits ||= []).push({ one, units, who: f.who, value: f.value || 0, kill: f.kill && f.kill + nr * rv.kill, big: f.big && { min: f.bigAbn && condOK(st, u, { abnormal: true }) ? f.bigAbn : f.big.min, v: f.big.v + nr * rv.big }, turns: f.turns, extendAt: f.extendAt, extendBy: f.extendBy, gained: 0 }); break;
+      const rc = (f.riders || []).filter((r) => condOK(st, u, r.cond)); // 「20連鎖以上再提升…，40連鎖時又再提升…」：放 SS 當下判斷一次，兩段疊加；「若攻擊力能力數值在N以上」＝施放者放 SS 當下的最終攻擊力（atkOf，玩家確認）
+      const rk = rc.reduce((a, r) => a + r.kill, 0), rb = rc.reduce((a, r) => a + r.big, 0);
+      (st.team.chainHits ||= []).push({ one, units, who: f.who, value: f.value || 0, kill: f.kill && f.kill + nr * rv.kill + rk, big: f.big && { min: f.bigAbn && condOK(st, u, { abnormal: true }) ? f.bigAbn : f.big.min, v: f.big.v + nr * rv.big + rb }, turns: f.turns, extendAt: f.extendAt, extendBy: f.extendBy, gained: 0 }); break;
     }
     case "chainByTargets": { const k = alive.length; st.chain += f.list[Math.min(k, f.list.length) - 1] || 0; break; } // 一閃斬擊
     case "chainPerKill": break; // 由 damage 結算
@@ -1370,10 +1395,10 @@ function ssEffect(st, u, f, ctx, meta) {
     }
     // --- 機制類 ---
     case "asMult": { // AS 倍率強化：上限 R 倍，依同屬性精靈數取 1+(R−1)×比例
-      const R = f.alt && condOK(st, u, f.alt.cond) ? f.alt.max : f.max;
+      const alt = f.alt && condOK(st, u, f.alt.cond) ? f.alt : null, R = alt ? alt.max : f.max;
       const mult = f.fixed ? R : 1 + (R - 1) * tier(UNIFY_SCALE, countWho(st, f.who)); // fixed：固定倍率（不看精靈數）
-      (st.team.asMults ||= []).push({ who: f.who, mult, turns: f.turns });
-      log(st, `　　AS 倍率 ×${mult.toFixed(2)}（${f.turns} 回合）`);
+      const tn = alt?.turns ?? f.turns; (st.team.asMults ||= []).push({ who: f.who, mult, turns: tn, ...(f.once ? { once: true } : {}) });
+      log(st, `　　AS 倍率 ×${mult.toFixed(2)}（${tn} 回合）`);
       break;
     }
     case "asExtra": (st.team.asExtras ||= []).push({ who: f.self ? { unit: u } : f.who, times: f.times, eff: f.eff || 0, turns: f.turns }); log(st, `　　AS 多發動 ${f.times} 次（${f.turns} 回合）`); break;
@@ -1598,6 +1623,7 @@ function answer(st, ans) {
     const mults = (st.team.asMults || []).filter((m) => !u.inL || m.exas).filter((m) => whoMatch(u, m.who));
     const pm = st.team.panelAsMult || 0; // 盤面特殊效果的 AS 倍率強化，一樣「相加再減 1」
     if (mults.length || pm) mult *= 1 + mults.reduce((a, m) => a + (m.mult - 1), 0) + pm;
+    if (mults.some((m) => m.once)) st.team.asMults = st.team.asMults.filter((m) => !(m.once && mults.includes(m))); // 「轉換出來的那一題」專用倍率：答一題就用掉
     // 賦予雙重 AS：多發動幾次，並加傷害
     const extras = (st.team.asExtras || []).filter((x) => !u.inL || x.exas).filter((x) => whoMatch(u, x.who));
     const times = (ex?.times || 1) + extras.reduce((a, x) => a + x.times, 0); // 連續化：「發動 N 次 AS」＝AS 一共發動 N 次
@@ -1839,7 +1865,7 @@ export function runTurn(st, t) {
   for (const r of [st.team.regen, ...(st.team.regenPlus || [])]) if (r?.turns > 0) { alive.filter((u) => (!u.inL || r.exas) && (!r.units || r.units.includes(u))).forEach((u) => { const h = maxHp(st, u) * r.pct / 100 * advFor(st, u).heal; if (healRevOn(st, u)) hurtHeal(st, u, h); else u.hp = Math.min(maxHp(st, u), u.hp + h); }); if (!won) r.turns--; }
   if (st.team.drain?.turns > 0) { const d = st.team.drain; (d.self ? alive.filter((x) => x === d.self) : d.units ? alive.filter((x) => d.units.includes(x)) : alive).forEach((u) => { u.hp = Math.max(1, u.hp - ownLoss(st, u, d.flat ?? maxHp(st, u) * d.pct / 100)); }); st.team.drain.turns--; }
   for (const b of st.team.buffs || []) if (b.drain) st.chain = Math.max(0, st.chain - b.drain); // 犧牲連鎖強化：每回合扣連鎖
-  if (!won) for (const k of ["buffs", "reduces", "asMults", "asExtras", "chainHits", "fieldChains", "asBoosts", "covers", "asStateSp"]) st.team[k] = (st.team[k] || []).filter((b) => --b.turns > 0);
+  if (!won) for (const k of ["buffs", "reduces", "asMults", "asExtras", "chainHits", "fieldChains", "asBoosts", "covers", "asStateSp", "ssTwices"]) st.team[k] = (st.team[k] || []).filter((b) => --b.turns > 0);
   for (const b of st.team.chainHits || []) { b.gained = 0; b.extended = false; }
   if (!won) st.party.forEach((u) => { if (u.counter && --u.counter.turns <= 0) u.counter = null; if (u.invul > 0) u.invul--; if (u.asAll > 0) u.asAll--; });
   if (!won) for (const u of st.party) if (u.exas && u.ex.in && u.ex.left != null && --u.ex.left <= 0) { u.inL = false; exLeave(st, u, "持續回合結束"); } // EX-AS 的 L：持續回合到就離開（條件式的靠 exLeaveCheck）
