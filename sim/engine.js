@@ -1383,7 +1383,7 @@ function ssEffect0(st, u, f, ctx, meta) {
       break;
     }
     case "adversity": st.team.adversity = f.turns; break;
-    case "reservePanels": if (st.panel && !st.panel.selfDmg) st.panel.turns = Math.max(st.panel.turns, f.turns); else setPanel(st, "ALL", f.turns, "保留盤面", f.partial); if (!f.needAttrs || ctx.attrCount >= f.needAttrs) addCharge(st, u, f.selfCharge || 0); break;
+    case "reservePanels": if (st.panel && !st.panel.selfDmg) st.panel.turns = Math.max(st.panel.turns, f.turns); else setPanel(st, "ALL", f.turns, "保留盤面", f.partial); if (f.selfCharge && (!f.needAttrs || ctx.attrCount >= f.needAttrs)) st.panel.chargeAll = f.selfCharge; break; // 「再賦予技能充填的效果」＝轉換格上的 SP+N：答那格全員 +N（5-2 T1／T2 實測），不是放的人自己充能
     case "asStateSp": { // 賦予 AS 狀態特效：敵人處於指定狀態時，該隊員答題攻擊（AS）的特效傷害 +效果值（對象同突破極限；條件＝各隊員自己提升的能力數值）
       const tg = (lbUnits(st, u, f) || st.party.filter((x) => pureOf(x, f.attr))).filter((x) => !x.dead && condOK(st, x, f.cond));
       if (tg.length) (st.team.asStateSp ||= []).push({ units: tg, states: f.states, eff: f.value, turns: f.turns, ss: f.ss });
@@ -1787,6 +1787,7 @@ function answer10(st, ans) {
     return;
   }
   if (kd) log(st, "　答錯（知識驅動）：AS 照常發動、連鎖不變、SS 不充能");
+  if (pn?.chargeAll && onConv) { st.panelCharge = pn.chargeAll; log(st, `　　轉換格 SP+${pn.chargeAll}：AS 後全員充能 +${pn.chargeAll}`); } // 知識驅動答錯也給（5-2 T2 實測：純粹夢魔／伊萊恩 1→4、拉吉特進 L）
   const selfDmg = () => { if (ans.selfDmgPct) alive().forEach((u) => { u.hp = Math.max(1, u.hp - ownLoss(st, u, maxHp(st, u) * ans.selfDmgPct / 100, "as")); }); };
   if (st.rules.selfDmgPanelBeforeAS) selfDmg();
   // 盤面特殊效果（特殊變換問題類型）：依題目顏色數取 c3／c2／c1，欄位 reduce／charge／chain／atk
@@ -1890,6 +1891,7 @@ function answer10(st, ans) {
     for (const u of alive()) hurtAlly(st, u, ownLoss(st, u, maxHp(st, u) * s.pct / 100, "as"), "panel", `敵方盤面自傷 ${s.pct}%`, undefined, true);
     st.cur = pc;
   }
+  if (st.panelCharge) { st.party.filter((u) => !u.dead).forEach((u) => addCharge(st, u, st.panelCharge)); st.panelCharge = 0; } // 轉換格 SP+N：AS 之後、答題後的 L 判定之前（5-2 T2：美幌這題用 AS1，進 L 的煌眼回復在敵人攻擊前）
   if (st.rules.lAfterAS) { checkL(st, "答題後", true); flushL(st, "答題後"); }
   afterDamage(st, "answer");
   syncIcons(st);
@@ -2006,7 +2008,7 @@ function asEffect0(st, u, f, ctx, target, mult) {
       for (const e of targets) {
         const sp = (f.perPartyAttr ? f.perPartyAttr * Math.min(5, st.party.filter((x) => !x.dead && x.attrs.includes(e.attr)).length) : 0) + (f.special && f.special.attrs.includes(e.attr) && condOK(st, u, f.special.cond, ctx.colors) ? f.special.eff : 0) + [...(ctx.ex?.specials || []), ...(f.stateSpecial || []), ...(st.team.asStateSp || []).filter((b) => b.units.includes(u)).map((b) => ({ states: b.states, eff: b.eff }))].reduce((a, s) => a + (s.party ? (st.party.some((x) => !x.dead && x.attrs.includes(e.attr)) ? s.eff + s.per * Math.min(5, st.party.filter((x) => !x.dead && x.attrs.includes(e.attr)).length - 1) : 0) : (s.attrs ? s.attrs.includes(e.attr) : enemyHas(e, s.states)) ? s.eff : 0), 0) + [].concat(f.raceSpecial || []).reduce((a, r) => a + (r.races.includes(e.race) !== !!r.except ? r.eff : 0), 0); // raceSpecial 可以是陣列；except＝「X 以外」
         const cp = critOf(st, u, ctx.colors);
-        const raw = (1 + cp / 100 * (st.rules.critMult - 1)) * atkOf(st, u) * Math.max(0, 100 + eff + sp + (nd?.plus && pierceable(e, u.attrs[0], nd.pierce) ? nd.plus : 0)) / 100 * (1 + (st.chain + (st.team.chainTemp || 0)) / 100) * advFor(st, u).dealt * u.dmgMult * (u.colorMult && ctx.colors >= u.colorMult.n ? u.colorMult.value : 1) * selfMult * mult / split; // colorMult：shortcut 「答對 N 色」當成 N 色以上，要精準再改成剛好 N 色
+        const raw = Math.max(1, (1 + cp / 100 * (st.rules.critMult - 1)) * atkOf(st, u) * Math.max(0, 100 + eff + sp + (nd?.plus && pierceable(e, u.attrs[0], nd.pierce) ? nd.plus : 0)) / 100 * (1 + (st.chain + (st.team.chainTemp || 0)) / 100) * advFor(st, u).dealt * u.dmgMult * (u.colorMult && ctx.colors >= u.colorMult.n ? u.colorMult.value : 1) * selfMult) * mult / split; // 傷害最低 1（效果值被扣到負也打 1，再乘 AS 倍率：5-2 T2 幫手 1、美幌 ×0.1→0）；colorMult：shortcut 「答對 N 色」當成 N 色以上，要精準再改成剛好 N 色
         // AS 連擊：每一下都是完整效果值（沿用 5-1 校驗過的算法）；SS 多重魔術才是平分
         // 鐵壁：只有爆擊打得進去（期望值＝爆擊率×爆擊傷害）；黃金鐵壁連爆擊也擋
         const pierce = nd ? { ...ctx.ex?.pierce, ...Object.fromEntries(Object.keys(nd.pierce).map((k) => [k, true])) } : ctx.ex?.pierce; // 無防禦＋EX-AS 貫穿：只無視寫到的那一類（防禦／阻隔傷害；屬性吸收沒模擬），鐵壁、結界照擋

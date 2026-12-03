@@ -1035,6 +1035,7 @@
       ]
     }
   },
+  "knowledgeDrive": true,
   "quests": {
     "HARD5-1": [
       "b1",

@@ -138,10 +138,16 @@ test("5-2 第 1 戰 T1（2026-12-03 實測）：開場 HP／ATK、屬性多重�
   assert.deepEqual(t1.filter((e) => e.kind === "heal" && e.phase === "回合結束").map((e) => e.raw), [9530, 9762, 9961, 9042, 9134], "美幌進 L（SS 模式 SS2 充滿）時煌眼回復 floor(25×1.6)=40%（實測）");
   assert.ok(st.party.every((u) => u.hp === maxHp(st, u)), "T1 結束全隊滿血（實測）");
   // T2（只放 SS 的履歷）：幫手 SS1 自充 8 → SS 階段就進 L、神雷被結界全擋；天穹打到無屬那下打破結界，剩 4 下各約 47.7 萬（實測 44.3～50.7 萬，合計 188.5 萬）
-  runTurn(st, parseHands("1戰\n1.1PSS1、1PSS2、5PSS2→答雷題")[0].turns[0]);
+  st.knowledgeDrive = true;
+  runTurn(st, parseHands("1戰\n1.1PSS1、1PSS2、5PSS2→答ALL題 答錯 8秒內")[0].turns[0]);
   const t2 = st.events.filter((e) => e.battle === 1 && e.turn === 2 && e.phase === "我方SS" && e.kind === "damage");
   assert.deepEqual(t2.filter((e) => e.src.name === "幫手莉菲爾").map((e) => e.amount), [0, 0, 0, 0, 0], "神雷在 SS 階段、被屬性多重結界擋下");
   const sky = t2.filter((e) => e.src.name === "美幌" && e.amount > 0);
   assert.deepEqual(sky.map((e) => e.tgt.pos), ["中", "右下", "左上", "右上"], "無屬第一下打左下消掉最後一層");
   assert.ok(sky.every((e) => Math.abs(e.amount - 476637) < 2), "天穹用 L 的攻擊力算（放完才離開 L）");
+  // T2 答 ALL 轉換格、答錯（知識驅動：AS 照放、不加 +1 充能）、超過 7 秒：SP+3 給全員；美幌／拉吉特進 L（實測 T3 開場畫面）
+  assert.deepEqual(st.party.map((u) => atkOf(st, u)), [38166, 37500, 34645, 40279, 40321], "T2 結束 ATK（實測）");
+  assert.deepEqual(st.party.map((u) => [u.charge, !!u.inL]), [[3, false], [4, false], [4, false], [10, true], [2, true]], "充能與 L（實測：純粹夢魔、伊萊恩 1→4，拉吉特可放 SS2）");
+  const asT2 = st.events.filter((e) => e.turn === 2 && e.phase === "答題" && e.kind === "damage");
+  assert.equal(asT2.find((e) => e.src.name === "幫手莉菲爾").amount >= 1, true, "效果值扣到負也至少 1（實測 1）");
 });

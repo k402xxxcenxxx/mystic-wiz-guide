@@ -1102,13 +1102,14 @@
     "ss1": {
       "name": "保留問題類型",
       "cd": 2,
-      "text": "上面 2 格化為全屬性 4 回合，5 屬性時再充能 3",
+      "text": "上面 2 格化為全屬性 4 回合，5 屬性時轉換格 SP+3（答那格全員充能 3）",
       "fx": [
         {
           "type": "reservePanels",
           "turns": 4,
           "selfCharge": 3,
-          "needAttrs": 5
+          "needAttrs": 5,
+          "partial": 2
         }
       ]
     },
