@@ -771,7 +771,7 @@ const first1 = (st, alive, u) => {
   return pool.reduce((m, e) => (e.hp < m.hp ? e : m), pool[0]);
 };
 function tickEnemy(e) {
-  if (e.resTurns != null && --e.resTurns <= 0) { e.ssTaken = e.asTaken = 1; e.resTurns = null; }
+  if (e.resTurns != null && --e.resTurns <= 0) { e.ssTaken = 1; e.asTaken = e.asTakenBase ?? 1; e.resTurns = null; }
   if (e.blockTurns != null && --e.blockTurns <= 0) { e.block = 0; e.blockTurns = null; }
   if (e.defs) e.defs = e.defs.filter((f) => f.left == null || --f.left > 0);
   if (e.absorbs) e.absorbs = e.absorbs.filter((f) => f.left == null || --f.left > 0);
@@ -1020,7 +1020,7 @@ export function startBattle(st, battleDef, idx) {
   st.battle = idx; st.turn = 0; st.ssUsedInBattle = 0; st.team.domains = []; st.team.allyDots = []; st.team.allyWeak = []; st.team.chainLock = 0; st.team.asSpecial = null; if (st.panel?.selfDmg) { st.panel = null; st.team.panelSpecial = null; } // 敵方給我方的持續效果不帶到下一戰（K14：AS 特殊變化、帶自傷的敵方盤面）
   st.enemies = battleDef.enemies.map((d) => ({
     ...d, maxHp: d.hp, baseHp: d.hp, hp: d.hp, dead: false, angry: false, actIdx: 0,
-    barrier: {}, ironwall: false, block: 0, weaken: {}, weakenTurns: {}, ssTaken: 1, asTaken: 1, reflect: false,
+    barrier: {}, ironwall: false, block: 0, weaken: {}, weakenTurns: {}, ssTaken: 1, asTaken: d.asTaken ?? 1, asTakenBase: d.asTaken, reflect: false, // asTaken：關卡資料的 AS 受傷倍率（5-2 第 1 戰實測 ×0.70，來源不明）
   }));
   for (const u of st.party) for (const c of u.crystals) if (c.releasedThisBattle) { c.active = true; c.releasedThisBattle = false; }
   log(st, `== 第 ${idx} 戰：${battleDef.name || ""} ==`);

@@ -12,6 +12,7 @@
       "enemies": [
         {
           "pos": "左上",
+          "asTaken": 0.7,
           "attr": "火",
           "hp": 5000000,
           "cycle": [
@@ -46,6 +47,7 @@
         },
         {
           "pos": "右上",
+          "asTaken": 0.7,
           "attr": "雷",
           "hp": 5000000,
           "cycle": [
@@ -86,6 +88,7 @@
         },
         {
           "pos": "左下",
+          "asTaken": 0.7,
           "attr": "光",
           "hp": 5000000,
           "preemptive": [
@@ -127,6 +130,7 @@
         },
         {
           "pos": "中",
+          "asTaken": 0.7,
           "attr": "水",
           "hp": 10000000,
           "preemptive": [
@@ -170,6 +174,7 @@
         },
         {
           "pos": "右下",
+          "asTaken": 0.7,
           "attr": "闇",
           "hp": 5000000,
           "cycle": [
