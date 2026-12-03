@@ -93,8 +93,9 @@
           "hp": 5000000,
           "preemptive": [
             {
-              "type": "note",
-              "text": "法則反轉連鎖 99T"
+              "type": "lawReverse",
+              "what": "chain",
+              "turns": 99
             }
           ],
           "cycle": [
@@ -238,8 +239,7 @@
             },
             "preemptive": [
               {
-                "type": "note",
-                "text": "重新開始"
+                "type": "restart"
               }
             ],
             "cycle": [
@@ -860,8 +860,8 @@
             ],
             "preemptive": [
               {
-                "type": "note",
-                "text": "時間跳躍"
+                "type": "timeJump",
+                "turns": 1
               }
             ],
             "cycle": [
@@ -1008,8 +1008,8 @@
             ],
             "preemptive": [
               {
-                "type": "note",
-                "text": "時間跳躍"
+                "type": "timeJump",
+                "turns": 1
               }
             ],
             "cycle": [
