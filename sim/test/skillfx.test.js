@@ -3420,3 +3420,25 @@ test("玩家確認：「提升、降低能力數值狀態」提升或下降都�
   const r = parseSS("無視技能反彈，給予敵方全體雷屬性傷害（效果值：2500×精靈數），並賦予全體隊友能力數值下降的效果（攻擊力＆HP：5000），本技能發動時，若自己未處於隊友施加的提升、降低能力數值的狀態，再賦予左方相鄰的精靈技能充填的效果（效果值：3）");
   assert.ok(r.fx.some((f) => f.type === "chargeSide" && f.cond?.statChanged === false));
 });
+
+test("k11 複屬性轉換：自己＋符合的相鄰隊友複屬性換色、到期還原；反轉屬性無效擋下敵方反轉", () => {
+  const T = "20回合之內，賦予自己以及「主屬性：火、複屬性：水」相鄰隊友將複屬性轉換為雷屬性的效果，並賦予全體隊友提升能力數值（攻擊力＆HP：4500，上限值：4500）與反轉屬性無效（持續回合數：20）的效果，且再賦予自己技能充填的效果（效果值：3）";
+  const r = parseSS(T, "複屬性轉換");
+  assert.equal(r.status, "full", r.rest);
+  assert.deepEqual(r.fx, [{ type: "subConv", who: { main: "火", sub: "水" }, to: "雷", turns: 20 }, { type: "statUp", value: 4500, cap: 4500 }, { type: "swapImmune", turns: 20 }, { type: "chargeSelf", value: 3 }]);
+  const r2 = parseSS("20回合之內，賦予自己及「主屬性：水、複屬性：雷」的鄰近隊友將複屬性轉換為闇屬性的效果，並賦予全體隊友無防禦（持續回合數：20）和反轉屬性無效（持續回合數：20）的效果，且再賦予自己技能充填的效果（效果值：3）//【貫穿對象】防禦、多重式物理反擊", "複屬性轉換");
+  assert.equal(r2.status, "full", r2.rest); assert.deepEqual(r2.fx.map((f) => f.type), ["noDef", "subConv", "swapImmune", "chargeSelf"]);
+  const sub = (b) => team([{ attr: ["水", "火"] }, { attr: ["火", "水"], ss1: { name: "換", cd: 1, fx: [{ type: "subConv", who: { main: "火", sub: "水" }, to: "雷", turns: 2 }, ...b] } }, { attr: ["火", "水"] }, { attr: ["火", "水"] }], [{ pos: "中", attr: "雷", hp: 1e9, cycle: [[{ type: "swapAttr", turns: 5 }]] }]);
+  const at = (st) => st.party.map((u) => u.attrs.join(""));
+  const st = sub([]); // 沒有無效：轉換後才被敵方反轉；轉換到期時反轉中的卡真正的複屬性換回水
+  runTurn(st, { ss: [{ pos: 2 }], answer: null });
+  assert.deepEqual(at(st), ["火水", "雷火", "雷火", "水火"], "自己＋右鄰（火水）轉成雷複屬性（再被反轉）；左鄰（水火）與不相鄰的第 4 位不受影響");
+  runTurn(st, { ss: [], answer: null });
+  assert.deepEqual(at(st), ["火水", "水火", "水火", "水火"]);
+  const st2 = sub([{ type: "swapImmune", turns: 3 }]);
+  runTurn(st2, { ss: [{ pos: 2 }], answer: null });
+  assert.deepEqual(at(st2), ["水火", "火雷", "火雷", "火水"]);
+  assert.ok(st2.party.every((u) => !u.swap) && st2.log.some((l) => /被「反轉屬性無效」擋下/.test(l.msg)));
+  runTurn(st2, { ss: [], answer: null });
+  assert.deepEqual(at(st2), ["水火", "火水", "火水", "火水"], "轉換到期還原；無效期間內沒人被反轉");
+});

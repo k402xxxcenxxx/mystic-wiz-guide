@@ -190,7 +190,7 @@ export function toggleTransform(st, pos) {
   u.card0 = base;
   const mana = u.spec.mana ?? 200;
   applyCardStats(u, to, u.spec, u.crystals, to.base.hp + mana, to.base.atk + mana);
-  if (!u.swap) u.attrs = to.attr;
+  if (!u.swap) { u.attrs = to.attr; u.subConv = null; } // shortcut: 變身時複屬性轉換直接作廢，不保留到變身後
   u.hp = Math.min(maxHp(st, u), u.hp / oldMax * maxHp(st, u));
   u.charge = Math.min(u.charge, maxCd(u));
   if (u.transformed) { u.transformed = false; u.tfCd = 1; } else { u.transformed = true; u.tfAnswers = st.answers; }
@@ -594,6 +594,10 @@ const randOf = (ss) => { const r = ss?.fx?.find((f) => f.rand)?.rand; return r ?
 const needsPick = (ss) => !!ss?.fx?.some((f) => (f.one && ["chainOnHit", "chargeTeam", "heal", "guts"].includes(f.type)) || f.to === "one" || f.who === "one"); // 這個 SS 要選一位隊友（手順編輯器出現選擇）
 // 扣血／吃強化的對象：neighbors＝左右鄰；one＝單一隊友（pickOne）；selfNeighbors＝自己加左右鄰
 const drainUnits = (st, u, w) => { const nb = [st.party[u.slot - 1], st.party[u.slot + 1]].filter((x) => x && !x.dead); return w === "one" ? [pickOne(st, u)].filter(Boolean) : w === "selfNeighbors" ? [u, ...nb] : nb; };
+// 複屬性轉換：u.subConv＝{to, prev, turns}；反轉屬性中（u.swap）時真正的屬性在 swap.orig，改它再重算反轉後的 attrs
+const subOf = (u) => (u.swap ? u.swap.orig : u.attrs)[1];
+function setSub(u, sub) { const o = (u.swap ? u.swap.orig : u.attrs).slice(); o[1] = sub; const a = sub == null ? [o[0]] : o; if (u.swap) { u.swap.orig = a; u.attrs = a.length > 1 ? [a[1], a[0], ...a.slice(2)] : a; } else u.attrs = a; }
+function subConvEnd(u) { if (u.subConv) { setSub(u, u.subConv.prev); u.subConv = null; } }
 // 無防禦（K8-4）：st.team.noDefs ＝ [{units, turns, pierce:{def,absorb,block,barrier}, plus}]；防禦類（含物理反擊）／屬性吸收／阻隔傷害／多層防護各對應 hitEnemy 的 pierce 旗標，屬性免疫／防護牆敵方沒建模
 const NODEF_KEY = { 防禦: "def", 物理反擊: "def", 多重式物理反擊: "def", 多重物理反擊: "def", 屬性吸收: "absorb", 阻隔傷害: "block", 多層防護: "barrier" };
 // asOnly＝只管答題攻擊（智慧的引導「答題攻擊貫穿阻隔傷害」，不含承受傷害）；chainPierce＝連鎖達 n 時額外貫穿
@@ -764,7 +768,7 @@ function enemyAction(st, e, a, phase) {
     }
     case "deathClock": (a.targets ? alive.slice(0, a.targets) : alive).forEach((u) => { if (!u.immune.has("deathTimer")) u.doom = a.turns; }); // EX-AS「指定敵方技能失效：死亡秒針」 log(st, `　${e.pos}：死亡秒針 ${a.turns} 回合`); break; // shortcut: 設定當回合算第 1 回合，第 N 個回合結束倒下，實際時機要實測
     case "healReverse": st.team.healRev = { src: e, dead0: st.party.filter((u) => u.dead).length }; log(st, `　${e.pos}：回復反轉`); break;
-    case "swapAttr": alive.filter((x) => x.attrs.length > 1 && !x.swap).forEach((x) => { x.swap = { enemy: true, turns: (a.turns || NOTURN) + 1, mult: 1, orig: x.attrs }; x.attrs = [x.attrs[1], x.attrs[0], ...x.attrs.slice(2)]; }); log(st, `　${e.pos}：反轉屬性（單色不受影響）`); break; // 維基沒寫回合數時預設 99（玩家確認）
+    case "swapAttr": if (st.team.swapImm > 0) { log(st, `　${e.pos}：反轉屬性被「反轉屬性無效」擋下`); break; } alive.filter((x) => x.attrs.length > 1 && !x.swap).forEach((x) => { x.swap = { enemy: true, turns: (a.turns || NOTURN) + 1, mult: 1, orig: x.attrs }; x.attrs = [x.attrs[1], x.attrs[0], ...x.attrs.slice(2)]; }); log(st, `　${e.pos}：反轉屬性（單色不受影響）`); break; // 維基沒寫回合數時預設 99（玩家確認）
     case "restart": restartAllies(st); log(st, `　${e.pos}：重新開始（我方回到任務開始的狀態）`); break;
     case "panicShout": st.team.panic = (a.turns || NOTURN) + 1; log(st, `　${e.pos}：恐慌吶喊 ${a.turns || NOTURN} 回合（不能放 SS，答題攻擊目標隨機）`); break;
     case "lawReverse": (st.team.lawRev ||= { stat: 0, chain: 0 })[a.what === "chain" ? "chain" : "stat"] = (a.turns || NOTURN) + 1; log(st, `　${e.pos}：法則反轉【${a.what === "chain" ? "連鎖" : "能力數值"}】`); break;
@@ -807,7 +811,7 @@ function enemyAction(st, e, a, phase) {
     case "curse": { // mode：stat＝詛咒【能力數值】只降能力值、dispel＝詛咒【解除效果】只解除效果、沒寫＝兩者都有
       const dispel = a.mode !== "stat", down = a.mode !== "dispel" ? a.statDown || 0 : 0;
       // 詛咒解除隊員身上的輔助效果（玩家說明：強化精靈的會在回合結束補回）；領域上的（盤面特殊效果以外）不受影響
-      if (dispel) { const t = st.team; t.limitBreak = 0; t.adversity = 0; t.panelSpecial = null; t.panelLink = null; t.buffs = []; t.reduces = []; t.regen = null; t.regenPlus = []; t.guts = null; t.allyBlockTurns = 0; t.asMults = []; t.asExtras = []; alive.forEach((u) => { if (!u.guard) u.counter = null; }); }
+      if (dispel) { const t = st.team; t.limitBreak = 0; t.adversity = 0; t.panelSpecial = null; t.panelLink = null; t.buffs = []; t.reduces = []; t.regen = null; t.regenPlus = []; t.guts = null; t.allyBlockTurns = 0; t.asMults = []; t.asExtras = []; t.swapImm = 0; alive.forEach((u) => { if (!u.guard) { u.counter = null; subConvEnd(u); } }); } // 複屬性轉換／反轉屬性無效照一般 buff 被詛咒解除（玩家指示）
       alive.filter((u) => { if (!u.guard) return true; u.guard = null; return false; }).forEach((u) => { const keep = (k) => unitFx(u).some((f) => f.type === "curseProof" && f.stats.includes(k) && (!f.attr || u.attrs.includes(f.attr))); if (dispel) u.statUp = { hp: keep("hp") ? u.statUp.hp : 0, atk: keep("atk") ? u.statUp.atk : 0 }; if (a.mode !== "dispel") u.curse = down; u.hp = Math.min(u.hp, maxHp(st, u)); });
       log(st, `　★ ${e.pos}：詛咒！${dispel ? "我方全效果解除" : ""}${dispel && down ? "、" : ""}${down ? `攻擊／HP −${fmt(down)}` : ""}`); break;
     }
@@ -885,13 +889,14 @@ function advanceUnits(st, n) { // 隊友身上的效果：異常狀態、毒、�
     if (u.poisonTurns != null && u.poison && (u.poisonTurns -= n) <= 0) { u.poison = 0; u.poisonTurns = null; }
     if (u.doom != null && !u.dead && (u.doom -= n) <= 0) doomKill(st, u);
     if (u.swap && (u.swap.turns -= n) <= 0) { u.attrs = u.swap.orig; u.swap = null; u.hp = Math.min(u.hp, maxHp(st, u)); }
+    if (u.subConv && (u.subConv.turns -= n) <= 0) subConvEnd(u);
     if (u.counter && (u.counter.turns -= n) <= 0) u.counter = null;
     if (u.ssReuse && (u.ssReuse.turns -= n) <= 0) u.ssReuse = null;
   }
 }
 function advanceTeam(st, n) { // 領域（全隊）效果
   const t = st.team;
-  for (const k of ["limitBreak", "adversity", "allyBlockTurns", "chainProtTurns", "chainCounterTurns", "panic", "chainLock"]) if (t[k] > 0) t[k] = Math.max(0, t[k] - n);
+  for (const k of ["limitBreak", "adversity", "allyBlockTurns", "chainProtTurns", "chainCounterTurns", "panic", "chainLock", "swapImm"]) if (t[k] > 0) t[k] = Math.max(0, t[k] - n);
   if (t.allyWeak) t.allyWeak = t.allyWeak.filter((b) => (b.turns -= n) > 0);
   if (t.allyDots) t.allyDots = t.allyDots.filter((b) => (b.left -= n) > 0);
   for (const k of ["stat", "chain"]) if (t.lawRev?.[k] > 0) t.lawRev[k] = Math.max(0, t.lawRev[k] - n);
@@ -918,6 +923,7 @@ function restartAllies(st) {
   if (st.benched.length && st.helper) { st.helper.joined = false; st.helper.slot = -1; }
   st.benched = []; st.all = [...st.party]; st.team.statExp = [];
   for (const u of st.helper ? [...st.party, st.helper] : st.party) {
+    subConvEnd(u); // 先還原複屬性，再還原反轉
     if (u.swap) { u.attrs = u.swap.orig; u.swap = null; }
     if (u.exas && u.ex.in) exLeave(st, u, "重新開始");
     Object.assign(u, { statUp: { hp: 0, atk: 0 }, curse: 0, poison: u.poison0 ?? 0, poisonTurns: null, asGuts: 0, asGutsTurn: null, duelE: null, subSeal: false, asAll: 0, sealed: 0, sealSS: 0, sealAS: 0, fearSS: null, fearAS: null, doom: null, counter: null, ssReuse: null, inL: false, dead: false, charge: u.charge0 ?? 0, assetReady: null });
@@ -1504,6 +1510,12 @@ function ssEffect(st, u, f, ctx, meta) {
     case "chargeLeft": { const x = st.party[u.slot - 1]; if (x) addCharge(st, x, f.value); break; }
     case "sealImmune": { const t = (st.team.sealImm ||= {}); for (const w of f.what) t[w] = Math.max(t[w] || 0, f.turns); log(st, `　　全體隊友${f.what.map((w) => ({ as: "答題技能", ss: "特殊技能" }[w])).join("、")}封印失效 ${f.turns} 回合`); break; } // 敵方封印（seal）打不上（見 seal 案例）
     case "abnImmune":st.team.abnImmune = Math.max(st.team.abnImmune || 0, f.turns); log(st, `　　全體隊友異常狀態失效 ${f.turns} 回合`); break; // shortcut: 只擋 ABN 那幾種敵方技能（詛咒／中毒／封印／恐怖／放電／死亡秒針），已經掛上的不解除
+    case "swapImmune": st.team.swapImm = Math.max(st.team.swapImm || 0, f.turns); log(st, `　　全體隊友反轉屬性無效 ${f.turns} 回合`); break; // 敵方反轉屬性（swapAttr）整個擋下；已經反轉的不解除
+    case "subConv": { // 複屬性轉換：自己＋符合 who 的左右鄰（沒人就不算）複屬性換成 to；單色卡視為新增該複屬性（shortcut: 維基沒寫單色卡的處理，要更準再問）
+      const tg = [u, ...drainUnits(st, u, "neighbors").filter((x) => whoMatch(x, f.who))];
+      for (const x of tg) { const prev = x.subConv ? x.subConv.prev : subOf(x); setSub(x, f.to); x.subConv = { to: f.to, prev, turns: f.turns }; }
+      log(st, `　　複屬性轉換為${f.to}屬性 ${f.turns} 回合：${tg.map((x) => x.name).join("、")}`); break;
+    }
     case "cleanseFear":st.party.forEach((x) => { x.fearSS = x.fearAS = null; }); st.team.healRev = null; log(st, `　　解除全體隊友的恐怖及回復反轉`); break;
     case "ssField": { // 領域效果（不是隊員身上的狀態）：施放當下定值；若處於 AS 倍率強化狀態，持續回合延長
       const left = f.turnsIfAsMult && (st.team.asMults || []).some((m) => m.turns > 0) ? f.turnsIfAsMult : f.turns;
@@ -1939,6 +1951,8 @@ export function runTurn(st, t) {
   if (!won && st.team.adversity > 0) st.team.adversity--;
   if (!won && st.team.allyBlockTurns > 0) st.team.allyBlockTurns--;
   if (!won && st.team.abnImmune > 0) st.team.abnImmune--;
+  if (!won && st.team.swapImm > 0) st.team.swapImm--;
+  for (const x of st.party) if (x.subConv && !won && --x.subConv.turns <= 0) subConvEnd(x);
   for (const w in st.team.sealImm || {}) if (!won && st.team.sealImm[w] > 0) st.team.sealImm[w]--;
   if (!won && st.team.chainProtTurns > 0) st.team.chainProtTurns--;
   if (!won && st.team.chainCounterTurns > 0) st.team.chainCounterTurns--;

@@ -199,6 +199,9 @@ export function parseSS(info, { type = "" } = {}) {
     fx.push({ type: "noDef", turns: n(m[1]), what });
   });
   take(c, /\/\/【貫穿對象】[^/]+$/, () => { if (!fx.some((f) => f.type === "noDef")) return false; });
+  // 複屬性轉換（K11）：「N回合之內，賦予自己以及「主屬性：火、複屬性：水」相鄰隊友將複屬性轉換為雷屬性的效果，並賦予全體隊友提升能力數值（攻擊力＆HP：4500，上限值：4500）與反轉屬性無效（持續回合數：20）的效果」→ subConv（自己＋符合的左右鄰）＋statUp（value/cap）＋swapImmune（敵方反轉屬性整個擋下）
+  take(c, /(\d+)回合之內，賦予自己(?:以及|及)(「[^」]+」)的?(?:相鄰|鄰近)隊友將複屬性轉換為(.)屬性的效果/, (m) => { const who = parseWho(m[2]); if (!who) return false; fx.push({ type: "subConv", who, to: m[3], turns: n(m[1]) }); });
+  take(c, /[，並和]*(?:賦予全體隊友)?(?:提升能力數值（攻擊力＆HP：(\d+)，上限值：(\d+)）與)?反轉屬性無效（持續回合數：(\d+)）的效果/, (m) => { if (m[1]) fx.push({ type: "statUp", value: n(m[1]), cap: n(m[2]) }); fx.push({ type: "swapImmune", turns: n(m[3]) }); });
   // 「60個以上弱化效果值提升為75，持續回合數提升為5」：前面那個全屬性弱化改成「未滿 N 個」，另加高一階的
   take(c, /[，、]?(\d+)([個次])以上弱化效果值提升為(\d+)，持續回合數提升為(\d+)/, (m) => {
     const w = last(fx, "attrWeaken"); if (!w || w.cond) return false;
