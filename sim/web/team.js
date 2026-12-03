@@ -123,7 +123,7 @@ export function createTeamBuilder({ db, root, statusEl, onChange }) {
       ${c.potentials.map((p, i) => `<button class="potitem ${i < n ? "on" : ""}" data-n="${i + 1}">
         ${p.icon ? `<img referrerpolicy="no-referrer" src="${esc(im(p.icon))}">` : `<b>${i + 1}</b>`}
         <span class="ptxt">${esc(p.wikiText || p.text)}<br><small>${badge(applied(p))} ${esc(label(p))}</small></span></button>`).join("")}
-      <div class="row"><button data-n="0" class="potitem small">全部不開</button><span class="muted">點一條＝開到那一條（第 ${n} 潛）</span></div>
+      <div class="row"><button data-n="0" class="potitem small">全部不開</button><span class="muted">第 ${n} 潛</span></div>
       ${c.lPotentials ? `<h4>傳奇型態潛能（進 L 自動生效）</h4>${c.lPotentials.map((p) => `<div class="potitem on static">${p.icon ? `<img referrerpolicy="no-referrer" src="${esc(im(p.icon))}">` : ""}<span class="ptxt">${esc(p.text)}<br><small>${badge(applied(p))} ${esc(label(p))}</small></span></div>`).join("")}` : ""}`);
     body.querySelectorAll("button[data-n]").forEach((b) => {
       b.onclick = () => { const k = Number(b.dataset.n); s.spec.potsOn = c.potentials.map((_, i) => i < k); changed(); potModal(s); };

@@ -107,8 +107,8 @@ export function createHandsEditor({ root, textarea, getCtx }) {
     const cur = a.wrong ? "錯" : a.converted ? "轉換" : a.color === "ALL" ? "ALL" : a.color || (a.colors > 1 ? a.colors + "色" : "");
     html += `<div class="side">答題</div><div class="chips">${ANSWERS.map(([k, l]) => `<button data-ans="${k}" class="${k === cur ? "on" : ""}">${l}</button>`).join("")}</div>`;
     html += `<div class="chips">${TIMES.map(([k, l]) => `<button data-time="${k}" class="${(a.time ?? null) === k ? "on" : ""}">${l}</button>`).join("")}<label class="muted">自傷 <input data-self type="number" min="0" max="99" value="${a.selfDmgPct || ""}" style="width:4em">%</label></div>`;
-    html += `<div class="chips"><span class="muted">題目類別</span>${CATS.map(([k, l]) => `<button data-cat="${k}" class="${(a.cat || "") === k ? "on" : ""}">${l}</button>`).join("")}</div>`;
-    html += `<div class="muted">文字：${esc(formatTurn(t)) || "（照常答題）"}</div>`;
+    html += `<details ${a.cat ? "open" : ""}><summary class="muted">題目類別${a.cat ? "（已選）" : ""}</summary><div class="chips">${CATS.map(([k, l]) => `<button data-cat="${k}" class="${(a.cat || "") === k ? "on" : ""}">${l}</button>`).join("")}</div></details>`;
+    html += `<details><summary class="muted">手順文字</summary><div class="muted">${esc(formatTurn(t)) || "（照常答題）"}</div></details>`;
     // 結果
     const after = b.turns[ti];
     if (after) {
