@@ -963,7 +963,7 @@ function chainSkill(st, e, a, phase) {
   else if (a.type === "chainDown") { const c0 = st.chain; addChain(st, -a.value); log(st, `　${e.pos}：減少連鎖 ${a.value}（${c0} → ${st.chain}）`); }
   else { st.team.chainLock = (a.turns || NOTURN) + (phase === "pre" ? 0 : 1); log(st, `　${e.pos}：連鎖數封印 ${a.turns || NOTURN} 回合`); }
 }
-const addChain = (st, n) => { if (n > 0 && st.team.chainLock > 0 && !lawOn(st, "chain")) { ev(st, "chain", { amount: 0, raw: n, blocked: [{ by: "連鎖數封印", amount: n }] }); return; } const c0 = st.chain; st.chain = lawOn(st, "chain") ? st.chain - n : Math.max(0, st.chain + n); if (st.chain !== c0) ev(st, "chain", { amount: st.chain - c0, raw: n, note: `連鎖 ${c0} → ${st.chain}` }); }; // 連鎖數封印：連鎖不增加（法則反轉【連鎖】時失效） // 法則反轉【連鎖】：連鎖增減逆轉，答對也變 −1，可以是負的（傷害 ×(1+連鎖/100)；5-2 T3 實測遊戲顯示 9＝−9）
+const addChain = (st, n) => { if (n > 0 && st.team.chainLock > 0 && !lawOn(st, "chain")) { ev(st, "chain", { amount: 0, raw: n, blocked: [{ by: "連鎖數封印", amount: n }] }); return; } const c0 = st.chain; st.chain = lawOn(st, "chain") ? Math.min(10, Math.max(-1, st.chain - n)) : Math.max(0, st.chain + n); if (st.chain !== c0) ev(st, "chain", { amount: st.chain - c0, raw: n, note: `連鎖 ${c0} → ${st.chain}` }); }; // 連鎖數封印：連鎖不增加（法則反轉【連鎖】時失效） // 法則反轉【連鎖】：增減逆轉（答對 −1、減少連鎖變增加），夾在 −1～10（遊戲說明）；AS 的連鎖加成變成減傷（5-2 T2 答錯 7 秒以上 0→10、T3 答對 10→9 實測）
 function doomKill(st, u) { u.hp = 0; u.dead = true; u.inL = false; u.doom = null; log(st, `　★ ${u.name} 死亡秒針，無法戰鬥`); }
 function advanceUnits(st, n, skip = []) { // 隊友身上的效果：異常狀態、毒、死亡秒針、反轉屬性、物理反擊、SS 追加；skip＝不受影響的隊友
   for (const u of st.party) {
@@ -1821,7 +1821,7 @@ function answer10(st, ans) {
   const sps = st.team.asSpecial; // AS 特殊變化：依回答秒數（答得比該秒數慢才中）
   if (sps && sps.turns <= sps.max) for (const t of sps.tiers) if (!fastOK(st, t.sec)) {
     if (t.effDown) st.team.asEffDown += t.effDown;
-    if (t.chainDown && st.chain > 0) st.chain = Math.max(0, st.chain - t.chainDown); // 負連鎖（法則反轉）不受影響（5-2 T2→T3 實測）
+    if (t.chainDown) addChain(st, -t.chainDown); // 法則反轉時變成 +N（5-2 T2 實測 0→10）
     if (t.subSeal) st.team.asSubSealNow = true; // 複屬性封印只限當題 AS 結算（K14），不是持續狀態
     if (t.hpPct) alive().forEach((u) => { u.hp = Math.max(1, u.hp - ownLoss(st, u, maxHp(st, u) * t.hpPct / 100, "as")); }); // shortcut: 損失 HP 不致死
     log(st, `　　AS 特殊變化（${t.sec} 秒以上）：${[t.effDown && `傷害效果 −${t.effDown}`, t.subSeal && "複屬性封印（本題）", t.chainDown && `連鎖 −${t.chainDown}`, t.hpPct && `HP −${t.hpPct}%`].filter(Boolean).join("、")}`);
@@ -1837,7 +1837,7 @@ function answer10(st, ans) {
   const actors = st.party.filter((u) => !u.dead && !asSealed(u) && (cols === "ALL" || (u.subSeal || st.team.asSubSealNow ? [u.attrs[0]] : u.attrs).some((a) => cols.includes(a)))); // 複屬性封印：只認主屬性顏色
   for (const u of st.party) if (!u.dead && !actors.includes(u)) ev(st, "block", { src: uRef(st, u), cause: "AS", causeType: "AS", note: asSealed(u) ? "未發動：答題技能被封印" : `未發動：盤面顏色不符（本題 ${color}，${u.attrs.join("")}${u.subSeal || st.team.asSubSealNow ? "，複屬性封印只認主屬性" : ""}）` });
   const asOf = (u) => (u.inL && u.card.as2 ? u.card.as2 : u.card.as1);
-  for (const u of actors) for (const f of asOf(u)?.fx || []) if (f.type === "asChain") st.team.chainTemp = (st.team.chainTemp || 0) + (lawOn(st, "chain") ? -1 : 1) * pick(f.value, ctxOf(st, u)); // 法則反轉【連鎖】時變成 −N
+  for (const u of actors) for (const f of asOf(u)?.fx || []) if (f.type === "asChain") st.team.chainTemp = (st.team.chainTemp || 0) + pick(f.value, ctxOf(st, u)); // 整題都吃到（5-2 T3：排在拉吉特前面的也算）
   // 強化攻擊（含隊友）的 AS 先算，這一題全員的 AS 都吃得到
   st.team.asTeamBuff = [];
   for (const u of actors) for (const f of asOf(u)?.fx || []) if (f.type === "asTeamBuff" && condOK(st, u, f.cond, colors)) {
@@ -1863,7 +1863,7 @@ function answer10(st, ans) {
     const left = st.party[st.party.indexOf(u) - 1]; // 左邊隊友 AS 裡的「降低右方相鄰隊友的答題攻擊倍率」
     const pen = left && !left.dead && asOf(left)?.fx.find((g) => g.type === "asRightNeighborMult" && (!g.cond || (actors.includes(left) && condOK(st, left, g.cond, colors)))); // 有條件的（鄰近同屬性）只在左邊隊友這題有發動 AS 時才算（當題）
     if (pen) mult *= pick(pen.value, ctxOf(st, left));
-    if (ans.asMult) mult *= ans.asMult; // 手順「AS倍率0.75」：知識驅動量表低時的 AS 懲罰（量表規則沒建模，手動標）
+    if (ans.asMult) mult *= ans.asMult; // 手順「AS倍率N」：知識驅動段位效果（S／A／B ×1.25、D／E／F ×0.75，只對該段位指定的題目類型；C 無）。Pt 增減數值不明，段位沒建模，手動標
     // AS 倍率強化：多個來源「相加再減 1」（維基）
     const mults = (st.team.asMults || []).filter((m) => !u.inL || m.exas).filter((m) => whoMatch(u, m.who));
     const pm = st.team.panelAsMult || 0; // 盤面特殊效果的 AS 倍率強化，一樣「相加再減 1」
@@ -2014,7 +2014,7 @@ function asEffect0(st, u, f, ctx, target, mult) {
       for (const e of targets) {
         const sp = (f.perPartyAttr ? f.perPartyAttr * Math.min(5, st.party.filter((x) => !x.dead && x.attrs.includes(e.attr)).length) : 0) + (f.special && f.special.attrs.includes(e.attr) && condOK(st, u, f.special.cond, ctx.colors) ? f.special.eff : 0) + [...(ctx.ex?.specials || []), ...(f.stateSpecial || []), ...(st.team.asStateSp || []).filter((b) => b.units.includes(u)).map((b) => ({ states: b.states, eff: b.eff }))].reduce((a, s) => a + (s.party ? (st.party.some((x) => !x.dead && x.attrs.includes(e.attr)) ? s.eff + s.per * Math.min(5, st.party.filter((x) => !x.dead && x.attrs.includes(e.attr)).length - 1) : 0) : (s.attrs ? s.attrs.includes(e.attr) : enemyHas(e, s.states)) ? s.eff : 0), 0) + [].concat(f.raceSpecial || []).reduce((a, r) => a + (r.races.includes(e.race) !== !!r.except ? r.eff : 0), 0); // raceSpecial 可以是陣列；except＝「X 以外」
         const cp = critOf(st, u, ctx.colors);
-        const raw = Math.max(1, (1 + cp / 100 * (st.rules.critMult - 1)) * atkOf(st, u) * Math.max(0, 100 + eff + sp + (nd?.plus && pierceable(e, u.attrs[0], nd.pierce) ? nd.plus : 0)) / 100 * (1 + (st.chain + (st.team.chainTemp || 0)) / 100) * u.dmgMult * (u.colorMult && ctx.colors >= u.colorMult.n ? u.colorMult.value : 1) * selfMult) * mult / split; // 逆境強化的「給予傷害提升」不算進 AS（5-2 T2／T3 實測，SS 才有）；傷害最低 1（效果值被扣到負也打 1，再乘 AS 倍率：5-2 T2 幫手 1、美幌 ×0.1→0）；colorMult：shortcut 「答對 N 色」當成 N 色以上，要精準再改成剛好 N 色
+        const raw = Math.max(1, (1 + cp / 100 * (st.rules.critMult - 1)) * atkOf(st, u) * Math.max(0, 100 + eff + sp + (nd?.plus && pierceable(e, u.attrs[0], nd.pierce) ? nd.plus : 0)) / 100 * (1 + (lawOn(st, "chain") ? -1 : 1) * (st.chain + (st.team.chainTemp || 0)) / 100) * u.dmgMult * (u.colorMult && ctx.colors >= u.colorMult.n ? u.colorMult.value : 1) * selfMult) * mult / split; // 法則反轉【連鎖】時連鎖加成變減傷（5-2 T3：連鎖 9＋拉吉特暫時 7 → ×0.84）；逆境強化的「給予傷害提升」不算進 AS（5-2 T2／T3 實測，SS 才有）；傷害最低 1（效果值被扣到負也打 1，再乘 AS 倍率：5-2 T2 幫手 1、美幌 ×0.1→0）；colorMult：shortcut 「答對 N 色」當成 N 色以上，要精準再改成剛好 N 色
         // AS 連擊：每一下都是完整效果值；hitsSplit（「連擊數：N，傷害：X」寫法）才把 (100+X) 平分到每一下（5-2 T3 純粹夢魔實測）
         // 鐵壁：只有爆擊打得進去（期望值＝爆擊率×爆擊傷害）；黃金鐵壁連爆擊也擋
         const pierce = nd ? { ...ctx.ex?.pierce, ...Object.fromEntries(Object.keys(nd.pierce).map((k) => [k, true])) } : ctx.ex?.pierce; // 無防禦＋EX-AS 貫穿：只無視寫到的那一類（防禦／阻隔傷害；屬性吸收沒模擬），鐵壁、結界照擋

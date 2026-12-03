@@ -152,8 +152,10 @@ test("5-2 第 1 戰 T1（2026-12-03 實測）：開場 HP／ATK、屬性多重�
   const asT2 = st.events.filter((e) => e.turn === 2 && e.phase === "答題" && e.kind === "damage");
   assert.equal(asT2.find((e) => e.src.name === "幫手莉菲爾").amount >= 1, true, "效果值扣到負也至少 1（實測 1）");
   assert.ok(asT2.every((e) => !e.mods?.副屬性), "超過 4 秒：複屬性封印，沒有副屬性那一輪");
-  // T3：3 秒內答對雷格（知識驅動量表低：AS 倍率 0.75）。法則反轉【連鎖】：答對 −1、拉吉特的連鎖 +7 變 −7 且整題都吃到
+  assert.equal(st.chain, 10, "法則反轉【連鎖】：7 秒以上的『連鎖 −10』變成 +10（實測 T2 結束顯示 10）");
+  // T3：3 秒內答對雷格（知識驅動量表低：AS 倍率 0.75）。答對 −1 → 9；連鎖加成變減傷：9＋拉吉特暫時 7＝16 → ×0.84，整題都吃到
   runTurn(st, parseHands("1戰\n1.→答雷題 2秒內 AS倍率0.75")[0].turns[0]);
+  assert.equal(st.chain, 9, "答對 −1（實測 T3 結束顯示 9）");
   const t3 = st.events.filter((e) => e.turn === 3 && e.kind === "damage" && e.dmgKind === "as");
   const of = (n, sub) => t3.filter((e) => e.src.name === n && !!e.mods.副屬性 === sub);
   assert.deepEqual(of("幫手莉菲爾", true).map((e) => [e.tgt.pos, e.attr]), [["右下", "光"]], "副屬性光打闇屬的右下（實測）");
@@ -161,8 +163,10 @@ test("5-2 第 1 戰 T1（2026-12-03 實測）：開場 HP／ATK、屬性多重�
   assert.deepEqual(of("拉吉特", true).map((e) => e.tgt.pos), ["左下"], "拉吉特副屬性闇打光屬的左下（實測 1,162,863）");
   assert.equal(of("純粹夢魔", false).length, 5, "純粹夢魔 5 連擊");
   // 實測值：幫手 79,722／44,296、純粹夢魔每下 89,723～102,060、伊萊恩闇 82,414～91,599、拉吉特闇 1,162,863、美幌 12,547（拉吉特右邊 ×0.1）
-  // shortcut: 模擬還系統性偏高約 10%（來源未定：逆境 ×1.2／連鎖起點），先只要求 ±25%
-  const near = (v, g) => Math.abs(v / g - 1) < 0.25;
+  const near = (v, g) => Math.abs(v / g - 1) < 0.12; // 遊戲傷害有亂數浮動（同招約 ±7%）
+  assert.deepEqual(of("純粹夢魔", true).map((e) => e.tgt.pos), Array(5).fill("右上"), "副屬性火 5 下打右上（實測 45,605～52,613）");
+  assert.ok(of("純粹夢魔", true).every((e) => near(e.amount, 49136)));
+  assert.ok(near(of("美幌", true)[0].amount, 7030) && of("美幌", true)[0].tgt.pos === "左上", "美幌副屬性水打火屬的左上（實測 7,030）");
   assert.ok(near(of("幫手莉菲爾", false)[0].amount, 79722) && near(of("幫手莉菲爾", true)[0].amount, 44296));
   assert.ok(of("純粹夢魔", false).every((e) => near(e.amount, 95570)), "連擊數 5、傷害 1150：(100+1150)/5 平分到每一下");
   assert.ok(near(of("拉吉特", true)[0].amount, 1162863) && near(of("美幌", false)[0].amount, 12547));
