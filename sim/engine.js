@@ -278,14 +278,37 @@ function ev(st, kind, f = {}) {
   st.events.push(e); return e;
 }
 // 效果摘要（事件用）：只留數字／字串／短陣列／短物件欄位
-const fxSum = (f) => { const o = {}; for (const k in f) { const v = f[k]; if (k === "type" || v == null) continue; if (typeof v !== "object") o[k] = v; else if (Array.isArray(v) ? v.length <= 6 && v.every((x) => typeof x !== "object") : JSON.stringify(v).length < 90) o[k] = Array.isArray(v) ? v.join("、") : JSON.stringify(v); } return o; };
+const fxSum = (f, ctx) => { const o = {}; for (const k in f) { const v = f[k]; if (k === "type" || v == null) continue; if (typeof v !== "object") o[k] = v; else if (ctx && !Array.isArray(v)) { try { o[k] = pick(v, ctx); (o.原始 ||= {})[k] = JSON.stringify(v); } catch { if (JSON.stringify(v).length < 90) o[k] = JSON.stringify(v); } } else if (Array.isArray(v) ? v.length <= 6 && v.every((x) => typeof x !== "object") : JSON.stringify(v).length < 90) o[k] = Array.isArray(v) ? v.join("、") : JSON.stringify(v); } return o; };
 const EXP = { buffs: "強化攻擊", reduces: "減傷", asMults: "AS 倍率強化", asExtras: "雙重 AS", chainHits: "連鎖強擊", fieldChains: "重擊連鎖領域", asBoosts: "AS 強化", covers: "掩護", asStateSp: "AS 狀態特效", ssTwices: "雙重施放", noDefs: "無防禦" };
 const DEBUFF = /weaken|poison|curse|delay|seal|steal|down|reverse|kill|taunt|fear|doom/i;
 // 一個效果（fx）跑完：沒有產生傷害／回復／充能等數值事件的，補一筆「強化／弱化」事件寫出效果內容（n0＝跑之前的事件數）
-function evEffect(st, f, n0, extra = {}) {
+// 效果的對象：跟各 handler 用同一組欄位（self／to／who／filter）推出來；沒寫對象的當全隊。敵方行動：打我方的類型＝我方，其餘＝敵人自己／全體
+const FX_FIELD = /^(panel|reserve|field|ssField|domain|asDomain|ssDomain|asSpecial|reverseField|typeChange)/, FX_ENEMY = /^(enemy|attrWeaken|delay$|timedKill|timedDamage|crystalBomb|dot$|ratioDamage)/;
+const FX_ALLY_ACT = /seal|fear|advance|deathClock|healReverse|swapAttr|restart|panic|lawReverse|curse|allyPoison|Steal|allyWeaken|skillDischarge|chargeAllies|timeJump/i;
+function fxTgts(st, u, f, enemyAct) {
+  const alive = st.party.filter((x) => !x.dead);
+  if (enemyAct) {
+    if (FX_FIELD.test(f.type)) return [{ side: "field", pos: 0, name: "盤面／領域" }];
+    if (FX_ALLY_ACT.test(f.type)) return alive.filter((x) => !f.attrs?.length || x.attrs.some((a) => f.attrs.includes(a))).map((x) => uRef(st, x));
+    return (f.all ? st.enemies.filter((o) => !o.dead) : Array.isArray(f.targets) ? st.enemies.filter((o) => f.targets.includes(o.pos)) : [enemyAct]).map(eRef);
+  }
+  if (FX_FIELD.test(f.type)) return [{ side: "field", pos: 0, name: "盤面／領域" }];
+  if (FX_ENEMY.test(f.type)) return (f.target === "single" ? [first1(st, targetsOf(st), u)].filter(Boolean) : targetsOf(st)).map(eRef);
+  let l;
+  if (f.self) l = [u];
+  else if (f.adj) l = lbUnits(st, u, f);
+  else if (f.to) l = f.to === "all" ? alive : f.to === "self" ? [u] : drainUnits(st, u, f.to);
+  else if (typeof f.who === "string") l = f.who === "self" ? [u] : drainUnits(st, u, f.who);
+  else if (f.who || f.filter) l = alive.filter((x) => whoMatch(x, f.who) && matches(st, f.filter, x) && attrMatch(f.filter, x));
+  else l = alive;
+  return (l || alive).map((x) => uRef(st, x));
+}
+function evEffect(st, f, n0, o = {}) {
   const NUM = new Set(["damage", "heal", "cost", "charge", "chain"]);
   for (let i = n0; i < st.events.length; i++) if (NUM.has(st.events[i].kind)) return;
-  ev(st, DEBUFF.test(f.type) ? "debuff" : "buff", { note: f.type, fx: fxSum(f), ...extra });
+  const u = o.u ?? st.party.find((x) => uRef(st, x) && st.cur?.src?.pos === uRef(st, x).pos && st.cur?.src?.side === "ally");
+  let tgts; try { tgts = fxTgts(st, u, f, o.enemy); } catch { tgts = undefined; }
+  ev(st, DEBUFF.test(f.type) ? "debuff" : "buff", { note: f.type, fx: fxSum(f, o.ctx), tgts });
 }
 // 施放：開一個 cast 事件，fn 裡面產生的事件都掛在它底下
 function evCast(st, f, fn) { const e = ev(st, "cast", { parent: st.cur?.id ?? null, ...f, src: f.src ?? null, cause: f.cause ?? null }), p = st.cur; st.cur = e; try { return fn(); } finally { st.cur = p; } }
@@ -763,7 +786,7 @@ const ABN = new Set(["seal", "curse", "allyPoison", "fear", "skillDischarge", "d
 function enemyAction(st, e, a, phase) {
   const prev = st.cur;
   st.cur = ev(st, "cast", { src: eRef(e), cause: fmtTurn([a]), causeType: "敵技", fx: [a.type] });
-  try { const n0 = st.events.length; const r = enemyAction0(st, e, a, phase); if (!/attack|steal|riot|allyDot/i.test(a.type)) evEffect(st, a, n0, { tgt: a.all ? { side: "enemy", pos: "全體", name: "敵全體" } : a.targets && !(a.targets > 0) ? { side: "enemy", pos: String(a.targets), name: String(a.targets) } : eRef(e) }); return r; } finally { st.cur = prev; }
+  try { const n0 = st.events.length; const r = enemyAction0(st, e, a, phase); if (a.type === "note") ev(st, "unsim", { note: a.text || "備註", fx: { 備註: a.text || "" } }); else if (!/attack|steal|riot|allyDot/i.test(a.type)) evEffect(st, a, n0, { enemy: e }); return r; } finally { st.cur = prev; }
 }
 function enemyAction0(st, e, a, phase) {
   const alive = st.party.filter((u) => !u.dead);
@@ -1288,7 +1311,7 @@ function boostSS(f, bs) {
 function ssEffect(st, u, f, ctx, meta) {
   const n0 = st.events.length;
   ssEffect0(st, u, f, ctx, meta);
-  evEffect(st, f, n0);
+  evEffect(st, f, n0, { u, ctx });
 }
 function ssEffect0(st, u, f, ctx, meta) {
   // 回合數加成（「消耗N連鎖時又再減輕M回合」等）：統一在這裡加總，縮短回合的充填用 value
@@ -1905,7 +1928,7 @@ function asBoostOf(u, ctx, st) {
 function asEffect(st, u, f, ctx, target, mult) {
   const n0 = st.events.length;
   asEffect0(st, u, f, ctx, target, mult);
-  if (st.events.length === n0 || !["asDamage", "asHeal"].includes(f.type)) evEffect(st, f, n0);
+  if (st.events.length === n0 || !["asDamage", "asHeal"].includes(f.type)) evEffect(st, f, n0, { u, ctx });
 }
 function asEffect0(st, u, f, ctx, target, mult) {
   if (!condOK(st, u, f.cond, ctx.colors)) { ev(st, "block", { note: `未發動：條件不符（${f.type}）`, fx: fxSum(f.cond || {}) }); return; }
