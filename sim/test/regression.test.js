@@ -135,4 +135,6 @@ test("5-2 第 1 戰 T1（2026-12-03 實測）：開場 HP／ATK、屬性多重�
   assert.ok(asDmg.filter((e) => e.src.name === "純粹夢魔").every((e) => e.tgt.pos === "中"), "雷屬 AS 沒集火時打水屬的中");
   const heals = t1.filter((e) => e.kind === "heal" && e.raw > 7000 && e.raw < 9000).map((e) => e.raw);
   assert.deepEqual(heals.slice(0, 5), [7862, 8053, 8217, 7459, 7535], "幫手 AS 回復 floor(21×1.6)=33%，量也取整（實測）");
+  assert.deepEqual(t1.filter((e) => e.kind === "heal" && e.phase === "回合結束").map((e) => e.raw), [9530, 9762, 9961, 9042, 9134], "美幌進 L（SS 模式 SS2 充滿）時煌眼回復 floor(25×1.6)=40%（實測）");
+  assert.ok(st.party.every((u) => u.hp === maxHp(st, u)), "T1 結束全隊滿血（實測）");
 });

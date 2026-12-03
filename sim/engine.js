@@ -1191,6 +1191,11 @@ function onLEnter(st, u, when, batch = false) {
   try { onLEnter0(st, u, when, batch); } finally { st.cur = prev; }
 }
 function onLEnter0(st, u, when, batch = false) {
+  for (const f of unitFx(u)) if (f.type === "lHeal") { // 煌眼：進傳奇型態時回復全體（履歷「潛在回復」，在 AS 回復之後；5-2 T1 回合結束全隊回滿）
+    const pct = Math.floor(f.pct * advFor(st, u).heal + 1e-9);
+    st.party.filter((x) => !x.dead).forEach((x) => healUnit(st, x, Math.floor(maxHp(st, x) * pct / 100)));
+    log(st, `　　${u.name} 潛在回復 ${pct}%`);
+  }
   for (const c of u.crystals.filter((x) => x.active)) for (const f of c.fx) if (f.type === "lCrit") { (st.team.buffs ||= []).push({ value: 0, crit: f.p, turns: f.turns, owner: u }); log(st, `　　${u.name} 進 L：爆擊率 ${f.p}%（${f.turns} 回合）`); }
   {
     {
@@ -1819,11 +1824,6 @@ function answer10(st, ans) {
     log(st, `　　AS 特殊變化（${t.sec} 秒以上）：${[t.effDown && `傷害效果 −${t.effDown}`, t.subSeal && "複屬性封印（本題）", t.chainDown && `連鎖 −${t.chainDown}`, t.hpPct && `HP −${t.hpPct}%`].filter(Boolean).join("、")}`);
   }
   checkL(st, "答題", st.rules.lAfterAS); // 進 L 在 AS 之前（用 AS2），神雷等 AS 結算完才打
-  for (const u of st.party) if (!u.dead && u.inL) for (const f of unitFx(u)) if (f.type === "lHeal") { // 煌眼：傳奇型態時回復（履歷記為「潛在回復」，在 AS 之前）
-    const pct = Math.floor(f.pct * advFor(st, u).heal + 1e-9);
-    alive().forEach((x) => healUnit(st, x, Math.floor(maxHp(st, x) * pct / 100)));
-    log(st, `　　${u.name} 潛在回復 ${pct}%`);
-  }
   // AS：主或複屬性對得上題目顏色才出手，照隊伍順序
   const panicT = st.team.panic > 0 && st.enemies.filter((e) => !e.dead); // 恐慌吶喊：答題攻擊目標隨機。shortcut: 以題數輪流代替亂數，攻擊波及隊友沒做
   const target = tauntOf(st) || (panicT?.length && panicT[st.answers % panicT.length]) || (ans.target && st.enemies.find((e) => e.pos === ans.target && !e.dead)) || st.enemies.find((e) => !e.dead);
