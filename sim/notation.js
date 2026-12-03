@@ -117,6 +117,7 @@ export function parseTurn(body) {
     if (/答錯/.test(seg)) { answered = used = true; turn.answer.wrong = true; }
     if ((m = seg.match(CAT_RE))) { turn.answer.cat = CATS[m[1]] || m[1]; used = true; } // 答題類別：1P(文)、答水題(文)、答(理)
     if ((m = seg.match(/(\d+(?:\.\d+)?)\s*秒內/))) { turn.answer.time = Number(m[1]); used = true; }
+    if ((m = seg.match(/AS\s*倍率\s*(\d+(?:\.\d+)?)/i))) { turn.answer.asMult = Number(m[1]); used = true; } // 知識驅動量表低：AS 倍率 0.75
     if (/慢答/.test(seg)) { turn.answer.time = 99; used = true; }
     if (/答\s*(轉換|變換)\s*題|答\s*SP\s*題/i.test(seg)) { answered = used = true; turn.answer.converted = true; } // 答轉換格（部分轉換盤面才有差）
     if ((m = seg.match(/自傷\s*(\d+)/))) { turn.answer.selfDmgPct = Number(m[1]); used = true; }
@@ -152,6 +153,7 @@ export function formatTurn(t) {
     if (a.selfDmgPct) ans += ` 自傷${a.selfDmgPct}`;
   }
   if (a?.cat) ans = (ans || "答題") + `(${a.cat})`;
+  if (a?.asMult) ans = (ans || "答題") + ` AS倍率${a.asMult}`;
   if (a?.time != null) ans = [ans, a.time >= 99 ? "慢答" : `${a.time}秒內`].filter(Boolean).join(" ");
   const tgt = a && a.target ? `集火${a.target}` : "";
   const draw = t.rnd ? `抽(${t.rnd.big ? "大中獎" : t.rnd.jack ? "中獎" : t.rnd.miss ? "沒中獎" : ""}${t.rnd.name}${t.rnd.value ?? ""})` : "";

@@ -47,6 +47,8 @@ test("手順：答錯、N色、回答秒數、實戰紀錄可以寫進文字再�
   assert.equal(formatTurn(t), "2PSS→答錯 ※實戰 中=2200萬 純粹夢魔=755");
   assert.deepEqual(parseTurn("答3色題 2秒內").answer, { colors: 3, time: 2 });
   assert.equal(formatTurn(parseTurn("1PSS→答3色題 2秒內")), "1PSS→答3色題 2秒內");
+  assert.deepEqual(parseTurn("答雷題 2秒內 AS倍率0.75").answer, { color: "雷", colors: 1, time: 2, asMult: 0.75 }); // 知識驅動量表低的 AS 懲罰
+  assert.equal(formatTurn(parseTurn("→答雷題 2秒內 AS倍率0.75")), "答雷題 AS倍率0.75 2秒內");
   assert.equal(formatTurn(parseTurn("答題 慢答")), "答題 慢答");
 });
 

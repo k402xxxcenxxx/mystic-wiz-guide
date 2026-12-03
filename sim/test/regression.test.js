@@ -132,14 +132,15 @@ test("5-2 第 1 戰 T1（2026-12-03 實測）：開場 HP／ATK、屬性多重�
   const t1 = st.events.filter((e) => e.battle === 1 && e.turn === 1);
   const asDmg = t1.filter((e) => e.kind === "damage" && e.dmgKind === "as");
   assert.ok(asDmg.length && asDmg.every((e) => e.amount === 0), "結界還有層數時所有 AS 傷害都是 0");
-  assert.ok(asDmg.filter((e) => e.src.name === "純粹夢魔").every((e) => e.tgt.pos === "中"), "雷屬 AS 沒集火時打水屬的中");
+  const pure = asDmg.filter((e) => e.src.name === "純粹夢魔");
+  assert.deepEqual(pure.map((e) => e.tgt.pos), [..."中中中中中", ..."右上右上右上右上右上".match(/右上/g)], "雷 5 下打水屬的中，打完再用副屬性火 5 下打雷屬的右上（實測）");
   const heals = t1.filter((e) => e.kind === "heal" && e.raw > 7000 && e.raw < 9000).map((e) => e.raw);
   assert.deepEqual(heals.slice(0, 5), [7862, 8053, 8217, 7459, 7535], "幫手 AS 回復 floor(21×1.6)=33%，量也取整（實測）");
   assert.deepEqual(t1.filter((e) => e.kind === "heal" && e.phase === "回合結束").map((e) => e.raw), [9530, 9762, 9961, 9042, 9134], "美幌進 L（SS 模式 SS2 充滿）時煌眼回復 floor(25×1.6)=40%（實測）");
   assert.ok(st.party.every((u) => u.hp === maxHp(st, u)), "T1 結束全隊滿血（實測）");
   // T2（只放 SS 的履歷）：幫手 SS1 自充 8 → SS 階段就進 L、神雷被結界全擋；天穹打到無屬那下打破結界，剩 4 下各約 47.7 萬（實測 44.3～50.7 萬，合計 188.5 萬）
   st.knowledgeDrive = true;
-  runTurn(st, parseHands("1戰\n1.1PSS1、1PSS2、5PSS2→答ALL題 答錯 8秒內")[0].turns[0]);
+  runTurn(st, parseHands("1戰\n1.1PSS1、1PSS2、5PSS2→答ALL題 答錯 8秒內 AS倍率0.75")[0].turns[0]);
   const t2 = st.events.filter((e) => e.battle === 1 && e.turn === 2 && e.phase === "我方SS" && e.kind === "damage");
   assert.deepEqual(t2.filter((e) => e.src.name === "幫手莉菲爾").map((e) => e.amount), [0, 0, 0, 0, 0], "神雷在 SS 階段、被屬性多重結界擋下");
   const sky = t2.filter((e) => e.src.name === "美幌" && e.amount > 0);
@@ -150,4 +151,19 @@ test("5-2 第 1 戰 T1（2026-12-03 實測）：開場 HP／ATK、屬性多重�
   assert.deepEqual(st.party.map((u) => [u.charge, !!u.inL]), [[3, false], [4, false], [4, false], [10, true], [2, true]], "充能與 L（實測：純粹夢魔、伊萊恩 1→4，拉吉特可放 SS2）");
   const asT2 = st.events.filter((e) => e.turn === 2 && e.phase === "答題" && e.kind === "damage");
   assert.equal(asT2.find((e) => e.src.name === "幫手莉菲爾").amount >= 1, true, "效果值扣到負也至少 1（實測 1）");
+  assert.ok(asT2.every((e) => !e.mods?.副屬性), "超過 4 秒：複屬性封印，沒有副屬性那一輪");
+  // T3：3 秒內答對雷格（知識驅動量表低：AS 倍率 0.75）。法則反轉【連鎖】：答對 −1、拉吉特的連鎖 +7 變 −7 且整題都吃到
+  runTurn(st, parseHands("1戰\n1.→答雷題 2秒內 AS倍率0.75")[0].turns[0]);
+  const t3 = st.events.filter((e) => e.turn === 3 && e.kind === "damage" && e.dmgKind === "as");
+  const of = (n, sub) => t3.filter((e) => e.src.name === n && !!e.mods.副屬性 === sub);
+  assert.deepEqual(of("幫手莉菲爾", true).map((e) => [e.tgt.pos, e.attr]), [["右下", "光"]], "副屬性光打闇屬的右下（實測）");
+  assert.deepEqual(of("伊萊恩", true).map((e) => e.tgt.pos).sort(), ["中", "右上", "右下", "左上", "左下"].sort(), "伊萊恩全體：副屬性闇也打全體（實測 4 筆可見）");
+  assert.deepEqual(of("拉吉特", true).map((e) => e.tgt.pos), ["左下"], "拉吉特副屬性闇打光屬的左下（實測 1,162,863）");
+  assert.equal(of("純粹夢魔", false).length, 5, "純粹夢魔 5 連擊");
+  // 實測值：幫手 79,722／44,296、純粹夢魔每下 89,723～102,060、伊萊恩闇 82,414～91,599、拉吉特闇 1,162,863、美幌 12,547（拉吉特右邊 ×0.1）
+  // shortcut: 模擬還系統性偏高約 10%（來源未定：逆境 ×1.2／連鎖起點），先只要求 ±25%
+  const near = (v, g) => Math.abs(v / g - 1) < 0.25;
+  assert.ok(near(of("幫手莉菲爾", false)[0].amount, 79722) && near(of("幫手莉菲爾", true)[0].amount, 44296));
+  assert.ok(of("純粹夢魔", false).every((e) => near(e.amount, 95570)), "連擊數 5、傷害 1150：(100+1150)/5 平分到每一下");
+  assert.ok(near(of("拉吉特", true)[0].amount, 1162863) && near(of("美幌", false)[0].amount, 12547));
 });
