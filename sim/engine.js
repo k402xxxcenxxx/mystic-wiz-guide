@@ -218,7 +218,7 @@ function teamStat(st, u, stat) {
     if (f.formSS && u.inL) return; // 特殊技能型態的隊友＝還沒進傳奇型態
     if (matches(st, f.filter, u)) v += f.value + (f.byRaceCount ? f.byRaceCount.cap / 5 * Math.min(5, Math.max(0, f.byRaceCount.less ? 5 - raceN(st, f.byRaceCount.races) : raceN(st, f.byRaceCount.races))) : 0) + (f.bonusAt5 && ac >= 5 ? f.bonusAt5 : 0) + (f.bonusSS && !owner.inL ? f.bonusSS : 0) + (f.bonusLeader && (f.bonusLeaderHelper ? owner.slot <= 0 : owner.slot === 0) ? f.bonusLeader : 0);
   };
-  for (const o of st.all) {
+  for (const o of st.helper && !st.all.includes(st.helper) ? [...st.all, st.helper] : st.all) { // 幫手在候補時潛能也有效（實測 5-2 開場全隊 +1800）
     openPots(o.card, o.spec).forEach((p) => p.fx.forEach((f) => add(f, o)));
     o.crystals.filter((c) => c.active).forEach((c) => c.fx.forEach((f) => add(f, o)));
   }

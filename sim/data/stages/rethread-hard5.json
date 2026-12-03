@@ -12,8 +12,7 @@
       "enemies": [
         {
           "pos": "左上",
-          "attr": "雷",
-          "attrGuess": true,
+          "attr": "火",
           "hp": 5000000,
           "cycle": [
             [
@@ -47,14 +46,13 @@
         },
         {
           "pos": "右上",
-          "attr": "火",
-          "attrGuess": true,
+          "attr": "雷",
           "hp": 5000000,
           "cycle": [
             [
               {
                 "type": "asSpecial",
-                "turns": 99,
+                "turns": 10,
                 "tiers": [
                   { "sec": 3, "effDown": 500 },
                   { "sec": 4, "subSeal": true },
@@ -88,14 +86,13 @@
         },
         {
           "pos": "左下",
-          "attr": "闇",
-          "attrGuess": true,
+          "attr": "光",
           "hp": 5000000,
           "preemptive": [
             {
               "type": "lawReverse",
               "what": "chain",
-              "turns": 99
+              "turns": 999
             }
           ],
           "cycle": [
@@ -131,7 +128,6 @@
         {
           "pos": "中",
           "attr": "水",
-          "attrGuess": true,
           "hp": 10000000,
           "preemptive": [
             {
@@ -173,8 +169,7 @@
         },
         {
           "pos": "右下",
-          "attr": "光",
-          "attrGuess": true,
+          "attr": "闇",
           "hp": 5000000,
           "cycle": [
             [
