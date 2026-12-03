@@ -16,7 +16,7 @@ export const DEFAULT_RULES = {
   critMult: 3,                  // 爆擊傷害 3 倍；爆擊無視鐵壁，黃金鐵壁不行（玩家提供）
   critPanel2: 20, critPanel3: 40, // 天然 2 色題 20%、天然 3 色以上（含 ALL）40% 爆擊；轉換出來的題目不附帶（玩家實測，部分關卡如此）
   luckyProc: false,             // 機率類潛能（九死一生 N%、延遲 N%、頭目戰 N% 發動）：false＝只算 100%（保守）；true＝機率 ≥50% 視為必定發動
-  lCheckInSS: false,
+  lCheckInSS: true,             // SS 階段充滿 SS2 就立刻進 L、打神雷（5-2 T2 實測：幫手 SS1 自充 8 後，神雷在天穹之前；推翻 5-1 以血量推的結論）
   lAfterAS: true,               // 答題時「進 L」在 AS 之前（5-2：純粹夢魔這題就用 AS2 的阻隔），但神雷在 AS 之後才打（5-1：中間 222 萬時神雷先打會在回血前殺掉，實戰全員存活）            // SS 階段充滿 SS2 時不會立刻進 L（5-1 實戰中間的血量推得）；要到答題／回合開始才判定       // 「若回答快／2 秒內回答則加重」：假設每題都答得快
 };
 
@@ -1230,7 +1230,7 @@ function useSS(st, u, want) {
   if (ss.parse && ss.parse.status !== "full") st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的 ${ss.name} 只有部分建模${ss.parse.rest ? "（沒算到：" + ss.parse.rest + "）" : ""}`);
   const wasLB = st.team.limitBreak > 0;
   const totalBefore = enemyTotal(st);
-  if (u.ssReuse?.uses > 0 && u.ssReuse.turns > 0) { u.ssReuse.uses--; log(st, `　　${u.name} 使用次數 +1 生效：充能不歸零`); } else { u.charge = 0; u.inL = false; }
+  if (u.ssReuse?.uses > 0 && u.ssReuse.turns > 0) { u.ssReuse.uses--; log(st, `　　${u.name} 使用次數 +1 生效：充能不歸零`); } else { u.charge = 0; u.leaveL = u.inL; } // 放 SS 會離開 L，但這次 SS 的傷害還用 L 的攻擊力算（5-2 T2 天穹實測）
   u.ssCount = (u.ssCount || 0) + 1; // 給「第二次之後縮短回合數」用
   st.ssUsedInBattle++;
   st.ssUsedTotal = (st.ssUsedTotal || 0) + 1;
@@ -1259,6 +1259,7 @@ function useSS(st, u, want) {
     const again = [...(bs.length ? ss.fx.flatMap((f) => boostSS(f, bs)) : ss.fx), ...[...openPots(u.card, u.spec), ...u.crystals.filter((c) => c.active)].flatMap((c) => c.fx).filter((g) => g.type === "ssAddFx" && g.skills.some((k) => base(k) === base(ss.type))).flatMap((g) => g.fx)];
     for (const f of again) if (f.type !== "ssTwice") ssEffect(st, u, scaleFx(f, twin), ctx, { wasLB, totalBefore, ss });
   }
+  if (u.leaveL) { u.inL = false; u.leaveL = false; }
   // 強化精靈：持續回合內，被詛咒等解除的效果會在回合結束時補回（玩家說明）
   if (spirit) st.team.spirit = { turns: Math.max(1, ...ss.fx.map((g) => g.turns || 0)), buffs: (st.team.buffs || []).filter((b) => !spirit.buffs.includes(b)), reduces: (st.team.reduces || []).filter((r) => !spirit.reduces.includes(r)), regen: st.team.regen, stat: st.party.map((x, i) => ({ u: x, hp: (x.statUp?.hp || 0) - (spirit.stat[i]?.hp || 0), atk: (x.statUp?.atk || 0) - (spirit.stat[i]?.atk || 0) })) };
   for (const f of ss.fx) if (f.type === "chainPerKill") { const k = Math.min(f.max ?? 99, st.enemies.filter((e) => e.dead).length - dead0); if (k > 0) { st.chain += f.value * k; log(st, `　　擊殺 ${k} 隻 → 連鎖 +${f.value * k}`); } } // 擊殺才加連鎖
