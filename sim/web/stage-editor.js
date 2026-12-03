@@ -133,7 +133,7 @@ export function createStageEditor({ root, onSaved }) {
     msg("讀取維基中…");
     try { cur = await fetchStage(q); render(); msg(`已匯入 ${Object.keys(cur.quests).length} 個任務。這是初稿：灰字是維基原文，請對照修正行動、站位、沒寫傷害的普通攻擊，再按「儲存」。`); } catch (e) { msg("匯入失敗：" + e.message); }
   };
-  root.querySelector("#seHelp").textContent = "行動寫法（一回合多個行動用「＋」串，沒有行動寫「（待機）」）：" + ACTION_HELP;
+  root.querySelector("#seHelp").textContent = "一回合多個行動用「＋」串，沒有行動寫「（待機）」。" + ACTION_HELP;
   return {
     edit(stage, asNew) { cur = structuredClone(stage); if (asNew) { cur.id = "custom:" + Date.now().toString(36); cur.name += "（複製）"; } render(); },
     blank() { const id = newId(); cur = { id: "custom:" + Date.now().toString(36), name: "新關卡", quests: { 任務1: [id] }, battles: { [id]: { name: "第 1 戰", enemies: [blankEnemy()] } } }; render(); },

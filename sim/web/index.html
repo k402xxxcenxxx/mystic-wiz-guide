@@ -140,35 +140,36 @@
   .actual input { width:6em; padding:2px 4px; }
   @media (max-width: 480px) { main { padding:8px 8px 32px; } section { padding:12px; } .cards.allies .card { padding:4px; font-size:11px; } }
   .attr.a火 { color:#d93025; } .attr.a水 { color:#1a73e8; } .attr.a雷 { color:#b8860b; } .attr.a光 { color:#c08a00; } .attr.a闇 { color:#8e44ad; }
+  select { max-width:100%; min-width:0; }
 </style>
 </head>
 <body>
 <header>
   <h1>黑貓維茲 戰鬥模擬器（台版）</h1>
-  <p>規則與實測依據見 <code>tools/MECHANICS.md</code>。卡片資料來自中文維基；資料庫沒有的卡要先建資料（見 <code>sim/README.md</code>）。</p>
+  <details><summary class="muted">說明</summary><p>規則與實測依據見 <code>tools/MECHANICS.md</code>。卡片資料來自中文維基；資料庫沒有的卡要先建資料（見 <code>sim/README.md</code>）。</p></details>
 </header>
 <main>
   <div>
     <section>
-      <h2>隊伍（卡片、潛能、結晶都直接讀中文維基）</h2>
+      <h2>隊伍</h2>
       <div id="wikiStatus" class="muted">讀取維基潛在結晶清單中…</div>
       <div id="team"></div>
       <div class="row"><button id="teamExport">匯出隊伍</button><button id="teamImport">匯入隊伍</button><span id="teamMsg" class="muted"></span></div>
-      <details id="teamIO"><summary class="muted">匯出／匯入的內容（可以複製貼給別人，或把別人的貼進來再按「匯入隊伍」）</summary><textarea id="teamText" style="min-height:160px"></textarea></details>
+      <details id="teamIO"><summary class="muted">匯出／匯入內容</summary><div class="muted">可複製貼給別人，或貼別人的再按「匯入隊伍」。卡片、潛能、結晶都讀中文維基。</div><textarea id="teamText" style="min-height:160px"></textarea></details>
       <datalist id="crystal-list"></datalist>
     </section>
     <section style="margin-top:16px">
       <h2>關卡</h2>
       <div class="row"><select id="stage"></select><select id="quest"></select></div>
-      <details><summary class="muted">從實戰中途開始（進階，JSON）</summary>
+      <details><summary class="muted">從實戰中途開始（進階）</summary>
         <textarea id="start" style="min-height:120px" placeholder='{"battle":4,"state":{"fullStats":24000,"allies":{"美幌":{"hp":21968,"charge":5,"k":5,"inL":true}}}}'></textarea>
       </details>
-      <details class="rules"><summary class="muted">還沒驗證的機制開關</summary><div id="rules"></div></details>
-      <details id="stageEditor"><summary class="muted">關卡編輯器（從維基匯入、自建關卡）</summary>
+      <details class="rules"><summary class="muted">未驗證機制開關</summary><div id="rules"></div></details>
+      <details id="stageEditor"><summary class="muted">關卡編輯器</summary>
         <div class="row"><input id="seWiki" style="flex:1;min-width:0" placeholder="維基「關卡資訊」頁網址或標題，例：活動任務/神龍降臨Ⅱ/關卡資訊Ⅲ"><button id="seImport">從維基匯入</button></div>
         <div class="row"><button id="seBlank">新增空白關卡</button><button id="seCopy">複製目前關卡來改</button><button class="primary" id="seSave">儲存</button><button id="seDownload">下載 JSON</button><label class="muted">讀取 JSON <input type="file" id="seLoad" accept=".json"></label><button id="seDelete">刪除這個自訂關卡</button></div>
         <div id="seMsg" class="warn"></div>
-        <div id="seHelp" class="muted"></div>
+        <details><summary class="muted">行動寫法說明</summary><div id="seHelp" class="muted"></div></details>
         <div id="seBody"></div>
       </details>
     </section>
@@ -176,13 +177,13 @@
   <div>
     <section>
       <h2>手順</h2>
-      <div class="chips tabs"><button id="tabEditor" class="on">編輯器（沙盤推演）</button><button id="tabText">文字（可以直接貼巴哈／ふて猫的攻略原文）</button></div>
+      <div class="chips tabs"><button id="tabEditor" class="on">編輯器</button><button id="tabText" title="可直接貼巴哈／ふて猫的攻略原文">文字</button></div>
       <div id="plans"></div>
       <div id="handsEditor"></div>
       <textarea id="hands" hidden></textarea>
       <div class="row">
         <button class="primary" id="run">模擬</button>
-        <button id="import">從原文的「隊伍組成」匯入隊伍</button>
+        <button id="import">匯入原文隊伍</button>
         <button id="share">複製分享連結</button>
         <button id="save">下載 JSON</button>
         <label class="muted">讀取 JSON <input type="file" id="load" accept=".json"></label>

@@ -70,12 +70,12 @@ export function createHandsEditor({ root, textarea, getCtx }) {
     // 開場先制（第 1 回合前已經發生）
     if (ti === 0) { const pre = turnLog(bi + 1, 0).split("\n").filter((l) => l && !l.startsWith("==")); if (pre.length) html += `<div class="side">開場先制</div><div class="result pre">${pre.map((l) => esc(l.trim())).join("<br>")}</div>`; }
     // 敵人
-    html += `<div class="side">敵人<span class="muted">（點一下＝集火）</span></div><div class="cards foes">${before.enemies.map((e) => `<button class="card ${e.dead ? "dead" : ""} ${a.target === e.pos ? "on" : ""}" data-foe="${esc(e.pos)}" ${e.dead ? "disabled" : ""}>
+    html += `<div class="side">敵人<span class="muted" title="點一下＝集火">（集火）</span></div><div class="cards foes">${before.enemies.map((e) => `<button class="card ${e.dead ? "dead" : ""} ${a.target === e.pos ? "on" : ""}" data-foe="${esc(e.pos)}" ${e.dead ? "disabled" : ""}>
       <div class="top"><span class="a${e.attr}">${ICON[e.attr] || ""}</span> ${esc(e.pos)}${e.angry ? ' <b class="anger">怒</b>' : ""}${e.ironwall ? " 🛡" : ""}${e.barrier ? " 🔰" : ""}</div>
       ${bar(e.hp, e.max)}<div class="num">${e.dead ? "✗" : W(e.hp)}</div>
       ${!e.dead && e.next?.length ? `<div class="next">下回合：${esc(fmtTurn(e.next))}</div>` : ""}</button>`).join("")}</div>`;
     // 我方
-    html += `<div class="side">我方<span class="muted">（點一下＝放 SS，再點換 SS2／取消）</span></div><div class="cards allies">${before.allies.map((u, k) => {
+    html += `<div class="side">我方<span class="muted" title="點一下＝放 SS，再點換 SS2／取消">（放 SS）</span></div><div class="cards allies">${before.allies.map((u, k) => {
       const sss = t.ss.filter(isSS), ord = sss.findIndex((s) => s.pos === k + 1), s = sss[ord];
       const r1 = u.charge >= u.need1, r2 = u.need2 != null && u.charge >= u.need2;
       return `<button class="card ${u.dead ? "dead" : ""} ${ord >= 0 ? "on" : ""} ${r1 || r2 ? "ready" : ""}" data-ally="${k + 1}" ${u.dead ? "disabled" : ""}>
