@@ -4,7 +4,7 @@
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const N = (n) => Math.round(n).toLocaleString("en-US");
 const ICON = { 火: "🔥", 水: "💧", 雷: "⚡", 光: "☀", 闇: "🌑", 無: "◇" };
-const KIND = { damage: "傷害", heal: "回復", cost: "消耗HP", chain: "連鎖", charge: "充能", death: "倒下", revive: "復活", block: "被擋", cast: "施放" };
+const KIND = { damage: "傷害", heal: "回復", cost: "消耗HP", chain: "連鎖", charge: "充能", death: "倒下", revive: "復活", block: "未發動／被擋", cast: "施放", buff: "強化", debuff: "弱化", expire: "狀態結束" };
 const SIDE = { ally: "我", enemy: "敵", field: "場", other: "其他" };
 const ref = (r) => (r ? (r.side === "ally" ? `${r.pos}P ${esc(r.name)}` : r.side === "enemy" ? `敵${esc(r.pos)}` : esc(r.name)) : "—");
 const side = (r) => r?.side || "other";
@@ -34,9 +34,11 @@ function row(e, kids) {
   const blocked = e.blocked?.length ? e.blocked.map((b) => `${esc(b.by)}${b.amount ? ` −${N(b.amount)}` : ""}${b.note ? `（${esc(b.note)}）` : ""}`) : [];
   const mods = e.mods ? Object.entries(e.mods).map(([k, v]) => `${esc(k)} ${Array.isArray(v) ? v.join("、") : typeof v === "number" ? (Number.isInteger(v) ? N(v) : +v.toFixed(4)) : esc(v)}`) : [];
   const num = e.kind === "damage" || e.kind === "heal" || e.kind === "cost" || e.kind === "chain" || e.kind === "charge" ? `${e.kind === "chain" || e.kind === "charge" ? (e.amount > 0 ? "+" : "") + N(e.amount) : N(e.amount)}` : "";
-  const head = `<span class="bk">${KIND[e.kind] || e.kind}</span> ${e.src && e.kind !== "death" ? ref(e.src) + " ▶ " : ""}${e.tgt ? ref(e.tgt) : ""} ${attr} <span class="bn ${e.kind}">${num}</span>${e.raw != null && Math.round(e.raw) !== Math.round(e.amount) ? ` <span class="muted">（減免前 ${N(e.raw)}）</span>` : ""}${blocked.length ? ` <span class="bb">⛨${blocked.length}</span>` : ""}`;
+  const plain = ["buff", "debuff", "expire", "block"].includes(e.kind);
+  const head = `<span class="bk">${KIND[e.kind] || e.kind}</span> ${e.src && e.kind !== "death" && !plain ? ref(e.src) + " ▶ " : ""}${e.tgt ? ref(e.tgt) : ""} ${plain ? esc(e.note || "") + (e.fx && e.fx.value != null ? ` ${esc(e.fx.value)}` : "") + (e.fx?.turns ? ` ${esc(e.fx.turns)}回合` : "") : ""} ${attr} <span class="bn ${e.kind}">${num}</span>${e.raw != null && Math.round(e.raw) !== Math.round(e.amount) ? ` <span class="muted">（減免前 ${N(e.raw)}）</span>` : ""}${blocked.length ? ` <span class="bb">⛨${blocked.length}</span>` : ""}`;
+  const fx = e.fx && Object.keys(e.fx).length ? `<div class="muted">內容：${Object.entries(e.fx).map(([k, v]) => `${esc(k)} ${esc(v)}`).join("｜")}</div>` : "";
   const meta = `<div class="muted">成因：${esc(e.cause || "—")}${e.causeType ? `（${esc(e.causeType)}）` : ""}${e.note ? `｜${esc(e.note)}` : ""}</div>`;
-  const body = `${meta}${mods.length ? `<div class="muted">倍率：${mods.join("｜")}</div>` : ""}${blocked.length ? `<div class="bb">被擋：${blocked.join("；")}</div>` : ""}${kids || ""}`;
+  const body = `${meta}${fx}${mods.length ? `<div class="muted">倍率：${mods.join("｜")}</div>` : ""}${blocked.length ? `<div class="bb">被擋：${blocked.join("；")}</div>` : ""}${kids || ""}`;
   return `<details class="bl r"><summary>${head}</summary>${body}</details>`;
 }
 
@@ -44,10 +46,14 @@ function row(e, kids) {
 function castNode(c, kidsOf) {
   const all = []; const walk = (id) => { for (const k of kidsOf.get(id) || []) { all.push(k); walk(k.id); } }; walk(c.id);
   const kind = c.causeType ? `${esc(c.causeType)}` : "";
+  const hits = all.filter((k) => k.kind === "damage" && side(k.tgt) === "enemy"), zero = hits.filter((k) => !k.amount).length;
+  const hitTxt = hits.length ? `<span class="muted">${hits.length} 擊${zero ? `，${zero} 擊 0（${[...new Set(hits.filter((k) => !k.amount).flatMap((k) => (k.blocked || []).map((b) => b.by)))].join("、") || "無傷"}）` : ""}</span>` : "";
+  const fxN = all.filter((k) => k.kind === "buff" || k.kind === "debuff").length, fxTxt = fxN ? `<span class="muted">${fxN} 項效果：${esc(all.filter((k) => k.kind === "buff" || k.kind === "debuff").map((k) => k.note).slice(0, 4).join("、"))}</span>` : "";
+  const nothing = all.length === 0 ? `<span class="bb">沒有任何效果</span>` : "";
   const fx = c.fx?.length ? `<div class="muted">效果：${esc(c.fx.join("、"))}</div>` : "";
   const mods = c.mods ? `<div class="muted">${Object.entries(c.mods).map(([k, v]) => `${esc(k)} ${typeof v === "number" && !Number.isInteger(v) ? +v.toFixed(3) : esc(v)}`).join("｜")}</div>` : "";
   const kids = (kidsOf.get(c.id) || []).map((k) => (k.kind === "cast" ? castNode(k, kidsOf) : row(k))).join("") || `<div class="muted">（沒有數值事件）</div>`;
-  return `<details class="bl c"><summary><span class="bk">${kind}</span> <b>${ref(c.src)}</b> ${esc(c.cause || "")} ${chips(all)}</summary>${c.note ? `<div class="muted">${esc(c.note)}</div>` : ""}${fx}${mods}${kids}</details>`;
+  return `<details class="bl c"><summary><span class="bk">${kind}</span> <b>${ref(c.src)}</b> ${esc(c.cause || "")} ${chips(all)} ${hitTxt}${fxTxt}${nothing}</summary>${c.note ? `<div class="muted">${esc(c.note)}</div>` : ""}${fx}${mods}${kids}</details>`;
 }
 
 // 遊戲同款四分區（再加「其他→我方 損失」）
