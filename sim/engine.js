@@ -94,13 +94,13 @@ function makeUnit(card, spec, db, slot) {
 // 卡片自身的能力值與潛能效果（makeUnit、變身都用）；first＝建立時才有開場類（加速、連鎖、中毒）
 function applyCardStats(u, card, spec, crystals, hp, atk) {
   const first = u.cardHp == null;
-  u.card = card; u.dmgMult = 1; u.potDmgMult = 1; u.takenMult = 1; u.takenBy = []; u.takenFlat = []; u.immune = new Set(); u.colorMult = undefined;
+  u.card = card; u.dmgMult = 1; u.takenMult = 1; u.takenBy = []; u.takenFlat = []; u.immune = new Set(); u.colorMult = undefined;
   u.achieve = [...openPots(card, spec), ...crystals].some((x) => x.fx.some((f) => f.type === "onAchieve")); // 有「達成…」型潛能／結晶：要計 HP 回滿、秒數等計數
   if (crystals.some((c) => c.fx.some((f) => f.type === "swapHpAtk"))) [hp, atk] = [atk, hp];
   const self = (f) => {
     switch (f.type) {
       case "selfStat": if (f.race && !f.race.includes(card.race)) break; hp += f.hp || 0; atk += f.atk || 0; break; // 只認 hp／atk 欄位；race＝「種族為 X 者」才有
-      case "dmgMult": u.dmgMult *= f.value; if (f.fromPot) u.potDmgMult *= f.value; hp += f.hp || 0; break;
+      case "dmgMult": u.dmgMult *= f.value; hp += f.hp || 0; break;
       case "dmgTakenMult": if (f.attrs || f.races) u.takenBy.push(f); else u.takenMult *= f.value; break; // 指定屬性／種族敵人：依來襲敵人屬性、種族算（takenMult）
       case "dmgTakenFlat": u.takenFlat.push(f); break;
       case "colorDmgMult": u.colorMult = f; break;
@@ -110,7 +110,7 @@ function applyCardStats(u, card, spec, crystals, hp, atk) {
       case "selfPoison": if (first) u.poison = f.value; break;
     }
   };
-  openPots(card, spec).forEach((p) => p.fx.forEach((f) => self(f.type === "dmgMult" ? { ...f, fromPot: true } : f)));
+  openPots(card, spec).forEach((p) => p.fx.forEach(self));
   crystals.forEach((c) => c.fx.forEach(self));
   u.cardHp = hp; u.cardAtk = atk;
 }
@@ -1821,7 +1821,7 @@ function answer10(st, ans) {
   const sps = st.team.asSpecial; // AS 特殊變化：依回答秒數（答得比該秒數慢才中）
   if (sps && sps.turns <= sps.max) for (const t of sps.tiers) if (!fastOK(st, t.sec)) {
     if (t.effDown) st.team.asEffDown += t.effDown;
-    if (t.chainDown) st.team.chainDownLater = t.chainDown; // AS 結算完才扣（5-2 T2：AS 用的連鎖還是 0）；法則反轉時變成 +N（實測 0→10）
+    if (t.chainDown) addChain(st, -t.chainDown); // 法則反轉時變成 +N（5-2 T2 實測 0→10，這題 AS 就吃到）
     if (t.subSeal) st.team.asSubSealNow = true; // 複屬性封印只限當題 AS 結算（K14），不是持續狀態
     if (t.hpPct) alive().forEach((u) => { u.hp = Math.max(1, u.hp - ownLoss(st, u, maxHp(st, u) * t.hpPct / 100, "as")); }); // shortcut: 損失 HP 不致死
     log(st, `　　AS 特殊變化（${t.sec} 秒以上）：${[t.effDown && `傷害效果 −${t.effDown}`, t.subSeal && "複屬性封印（本題）", t.chainDown && `連鎖 −${t.chainDown}`, t.hpPct && `HP −${t.hpPct}%`].filter(Boolean).join("、")}`);
@@ -1894,7 +1894,6 @@ function answer10(st, ans) {
     for (const u of alive()) hurtAlly(st, u, ownLoss(st, u, maxHp(st, u) * s.pct / 100, "as"), "panel", `敵方盤面自傷 ${s.pct}%`, undefined, true);
     st.cur = pc;
   }
-  if (st.team.chainDownLater) { addChain(st, -st.team.chainDownLater); st.team.chainDownLater = 0; }
   if (st.panelCharge) { st.party.filter((u) => !u.dead).forEach((u) => addCharge(st, u, st.panelCharge)); st.panelCharge = 0; } // 轉換格 SP+N：AS 之後、答題後的 L 判定之前（5-2 T2：美幌這題用 AS1，進 L 的煌眼回復在敵人攻擊前）
   if (st.rules.lAfterAS) { checkL(st, "答題後", true); flushL(st, "答題後"); }
   afterDamage(st, "answer");
@@ -2015,7 +2014,7 @@ function asEffect0(st, u, f, ctx, target, mult) {
       for (const e of targets) {
         const sp = (f.perPartyAttr ? f.perPartyAttr * Math.min(5, st.party.filter((x) => !x.dead && x.attrs.includes(e.attr)).length) : 0) + (f.special && f.special.attrs.includes(e.attr) && condOK(st, u, f.special.cond, ctx.colors) ? f.special.eff : 0) + [...(ctx.ex?.specials || []), ...(f.stateSpecial || []), ...(st.team.asStateSp || []).filter((b) => b.units.includes(u)).map((b) => ({ states: b.states, eff: b.eff }))].reduce((a, s) => a + (s.party ? (st.party.some((x) => !x.dead && x.attrs.includes(e.attr)) ? s.eff + s.per * Math.min(5, st.party.filter((x) => !x.dead && x.attrs.includes(e.attr)).length - 1) : 0) : (s.attrs ? s.attrs.includes(e.attr) : enemyHas(e, s.states)) ? s.eff : 0), 0) + [].concat(f.raceSpecial || []).reduce((a, r) => a + (r.races.includes(e.race) !== !!r.except ? r.eff : 0), 0); // raceSpecial 可以是陣列；except＝「X 以外」
         const cp = critOf(st, u, ctx.colors);
-        const raw = Math.max(1, (1 + cp / 100 * (st.rules.critMult - 1)) * atkOf(st, u) * Math.max(0, 100 + eff + sp + (nd?.plus && pierceable(e, u.attrs[0], nd.pierce) ? nd.plus : 0)) / 100 * (1 + (lawOn(st, "chain") ? -1 : 1) * (st.chain + (st.team.chainTemp || 0)) / 100) * u.dmgMult / u.potDmgMult * (u.colorMult && ctx.colors >= u.colorMult.n ? u.colorMult.value : 1) * selfMult) * mult / split; // 法則反轉【連鎖】時連鎖加成變減傷（5-2 T3：連鎖 9 → ×0.91）；潛能的「傷害 ×1.1」與逆境強化的「給予傷害提升」不算進 AS，結晶的傷害倍率有算（5-2 T2／T3 實測，SS 都有）；傷害最低 1（效果值被扣到負也打 1，再乘 AS 倍率：5-2 T2 幫手 1、美幌 ×0.1→0）；colorMult：shortcut 「答對 N 色」當成 N 色以上，要精準再改成剛好 N 色
+        const raw = Math.max(1, (1 + cp / 100 * (st.rules.critMult - 1)) * atkOf(st, u) * Math.max(0, 100 + eff + sp + (nd?.plus && pierceable(e, u.attrs[0], nd.pierce) ? nd.plus : 0)) / 100 * (1 + (lawOn(st, "chain") ? -1 : 1) * (st.chain + (st.team.chainTemp || 0)) / 100) * u.dmgMult * (u.colorMult && ctx.colors >= u.colorMult.n ? u.colorMult.value : 1) * selfMult) * mult / split; // 法則反轉【連鎖】時連鎖加成變減傷（5-2 T2 連鎖 10 → ×0.90 吻合）；逆境強化的「給予傷害提升」不算進 AS（實測推定，SS 才有）；傷害最低 1（效果值被扣到負也打 1，再乘 AS 倍率：5-2 T2 幫手 1、美幌 ×0.1→0）；colorMult：shortcut 「答對 N 色」當成 N 色以上，要精準再改成剛好 N 色
         // AS 連擊：每一下都是完整效果值；hitsSplit（「連擊數：N，傷害：X」寫法）才把 (100+X) 平分到每一下（5-2 T3 純粹夢魔實測）
         // 鐵壁：只有爆擊打得進去（期望值＝爆擊率×爆擊傷害）；黃金鐵壁連爆擊也擋
         const pierce = nd ? { ...ctx.ex?.pierce, ...Object.fromEntries(Object.keys(nd.pierce).map((k) => [k, true])) } : ctx.ex?.pierce; // 無防禦＋EX-AS 貫穿：只無視寫到的那一類（防禦／阻隔傷害；屬性吸收沒模擬），鐵壁、結界照擋
