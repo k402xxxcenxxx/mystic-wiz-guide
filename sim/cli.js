@@ -27,4 +27,5 @@ const res = simulate(run, db, quest, hands, {
 });
 console.log(summaryText(res, run, db, quest.name, hands));
 if (flags.includes("--log")) console.log("\n---- 詳細紀錄 ----\n" + logText(res));
+if (flags.includes("--events")) console.log("\n---- 結構化事件 JSON ----\n" + JSON.stringify(res.events));
 process.exit(res.battles.every((b) => b.cleared) && res.allAlive ? 0 : 2);

@@ -3,6 +3,7 @@
 import { simulate } from "../engine.js";
 import { parseStrategy, selectSections, formatTurn, replaceSectionTurns, formatActual } from "../notation.js";
 import { fmtTurn } from "../stagewiki.js";
+import { battleLogHtml } from "./battle-log.js";
 
 const W = (n) => (n >= 1e4 ? (n / 1e4).toLocaleString("zh-TW", { maximumFractionDigits: n >= 1e6 ? 0 : 1 }) + "萬" : String(Math.round(n)));
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -124,6 +125,7 @@ export function createHandsEditor({ root, textarea, getCtx }) {
       const field = (k, sim) => { const v = act[k]; const d = v != null ? v - sim : null; return `<label>${esc(k)} <input data-act="${esc(k)}" inputmode="decimal" value="${v != null ? (v >= 1e4 ? v / 1e4 + "萬" : v) : ""}" placeholder="${W(sim)}">${d != null && Math.abs(d) > Math.max(1, sim * 0.01) ? `<span class="warn">差 ${d > 0 ? "+" : "−"}${W(Math.abs(d))}</span>` : d != null ? '<span class="ok">✓</span>' : ""}</label>`; };
       html += `<details class="actual" ${Object.keys(act).length ? "open" : ""}><summary class="muted">實戰紀錄（填這回合結束時看到的 HP，和模擬比較）</summary><div class="grid">${after.enemies.map((e) => field(e.pos, e.hp)).join("")}${after.allies.map((u) => field(u.name, u.hp)).join("")}</div></details>`;
       html += `<details><summary class="muted">這回合的逐步紀錄</summary><pre>${esc(turnLog(bi + 1, ti + 1))}</pre></details>`;
+      html += `<details><summary class="muted">結構化履歷（誰對誰、成因、倍率、被擋）</summary>${battleLogHtml(res.events, { battle: bi + 1, turns: ti === 0 ? [0, 1] : [ti + 1], open: true })}</details>`;
     } else if (ti < turns.length) html += `<div class="muted">這回合沒有跑到（這一戰已經結束）。</div>`;
     html += `<div class="row">${ti < turns.length ? `<button data-op="ins">在前面插入一回合</button><button data-op="del">刪除這回合</button>` : `<span class="muted">點我方放 SS 或選答題，就會新增這一回合。</span>`}</div>`;
     root.innerHTML = html;
