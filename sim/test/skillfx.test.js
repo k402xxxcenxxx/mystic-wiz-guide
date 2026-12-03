@@ -3533,6 +3533,8 @@ test("k15-17 奇襲大魔術：自己以外的隊友每次發動攻擊 SS，效�
   assert.equal(r2.status, "full", r2.rest); assert.deepEqual(r2.fx[0].allyDecay, { factor: 0.95, times: 50 });
   const hit = (n) => { const st = team([{ ss1: { name: "奇", cd: 1, fx: [{ type: "damage", target: "all", attrs: ["火"], pct: 1000, hits: 1, allyDecay: { factor: 0.95, times: 50 } }] } }]); st.party[0].allyAtkSS = n; runTurn(st, { ss: [{ pos: 1 }], answer: null }); return dealt(st); };
   assert.ok(Math.abs(hit(2) / hit(0) - 0.95 ** 2) < 1e-9 && Math.abs(hit(80) / hit(0) - 0.95 ** 50) < 1e-9, "每次 ×0.95，50 次為止");
+});
+
 // ---------- K14：5-2 敵技（盤面自傷／AS 特殊變化）＋規則確認 ----------
 const k14Foe = (cycle, extra = {}) => ({ pos: "中", attr: "雷", hp: 1e9, cycle, ...extra });
 const k14Panel = { type: "panelChange", colors: "ALL", turns: 99, selfDmgPct: 50 };
