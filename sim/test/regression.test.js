@@ -120,5 +120,19 @@ test("5-2 Boss（K14 補上敵方 AS 特殊變化＋盤面自傷後）：T1 神�
   const hit = st.events.filter((e) => e.kind === "damage" && e.turn === 3 && /敵方盤面/.test(e.cause || ""));
   assert.equal(hit.length, 5, "T3 答題後全員吃一次敵方盤面自傷");
   assert.match(hit[0].cause, /敵方盤面（敵右 盤面 ALL 屬性化）/);
-  assert.ok(st.party.every((u) => u.dead), "T3 全員倒下（自傷 50% 後再吃中的全體攻擊）");
+  assert.ok(st.party.filter((u) => u.dead).length >= 4, "T3 至少 4 人倒下（自傷 50% 後再吃中的全體攻擊；回復取整與煌眼回復後拉吉特剩一點血）");
+});
+
+test("5-2 第 1 戰 T1（2026-12-03 實測）：開場 HP／ATK、屬性多重結界全擋、AS 回復取整、自動選有利目標", () => {
+  const st = buildParty(run, db);
+  assert.deepEqual(st.party.map((u) => [u.hp, atkOf(st, u)]), [[10097, 14682], [12405, 13200], [12903, 10345], [10605, 13979], [10835, 14021]], "幫手在候補時潛能也算（+1800）");
+  const quest = questOf(stage, "HARD5-2");
+  startBattle(st, quest.battles[0], 1);
+  runTurn(st, parseHands("1戰\n1.1P換幫手、1PSS2、2PSS1、3PSS1→答雷題")[0].turns[0]);
+  const t1 = st.events.filter((e) => e.battle === 1 && e.turn === 1);
+  const asDmg = t1.filter((e) => e.kind === "damage" && e.dmgKind === "as");
+  assert.ok(asDmg.length && asDmg.every((e) => e.amount === 0), "結界還有層數時所有 AS 傷害都是 0");
+  assert.ok(asDmg.filter((e) => e.src.name === "純粹夢魔").every((e) => e.tgt.pos === "中"), "雷屬 AS 沒集火時打水屬的中");
+  const heals = t1.filter((e) => e.kind === "heal" && e.raw > 7000 && e.raw < 9000).map((e) => e.raw);
+  assert.deepEqual(heals.slice(0, 5), [7862, 8053, 8217, 7459, 7535], "幫手 AS 回復 floor(21×1.6)=33%，量也取整（實測）");
 });

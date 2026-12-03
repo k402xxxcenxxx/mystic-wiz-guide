@@ -134,7 +134,8 @@
               "type": "barrier",
               "mode": "layers",
               "value": 1,
-              "target": "all"
+              "target": "all",
+              "shared": true
             }
           ],
           "cycle": [

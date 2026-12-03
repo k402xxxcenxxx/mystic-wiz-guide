@@ -337,8 +337,15 @@ function hitEnemy(st, e, raw, attr, kind, opts = {}) {
   if (kind !== "fixed") gaugeHit(st, attr); // 計量表的「擊中」：被屬性吸收的那擊不算；鐵壁壓成 1、阻隔／結界擋下的都照算（玩家確認）
   if (e.ironwall && !opts.pierceIronwall && !opts.ignoreDef) { if (d > 1) blk.push({ by: "鐵壁", amount: d - 1, note: "降為 1" }); d = Math.min(d, 1); } // 鐵壁：每次傷害降為 1（不是 0）
   const b = e.barrier[attr];
-  if (b && b.value > 0 && !opts.ignoreDef && !opts.pierceBarrier &&!(kind === "fixed" && !st.rules.fixedDmgHitsBarrier)) {
-    if (b.mode === "layers") { b.value -= 1; if (b.value <= 0) delete e.barrier[attr]; blk.push({ by: "多重結界", amount: d, note: `剩 ${Math.max(0, b.value)} 層` }); out(0); return 0; }
+  const bypass = opts.ignoreDef || opts.pierceBarrier || (kind === "fixed" && !st.rules.fixedDmgHitsBarrier);
+  // 屬性多重結界：還剩任一屬性的層數就擋下所有傷害；打到的屬性消掉自己那層，全部消完才破（實測 5-2 第 1 戰，玩家說明）
+  if (!bypass && Object.values(e.barrier).some((x) => x.mode === "layers" && x.value > 0)) {
+    if (b?.mode === "layers" && b.value > 0) b.value -= 1;
+    for (const [k, x] of Object.entries(e.barrier)) if (x.mode === "layers" && x.value <= 0) delete e.barrier[k];
+    const left = Object.entries(e.barrier).filter(([, x]) => x.mode === "layers").map(([k, x]) => `${k}${x.value}`).join("");
+    blk.push({ by: "屬性多重結界", amount: d, note: left ? `剩 ${left}` : "已打破" }); out(0); return 0;
+  }
+  if (b && b.value > 0 && !bypass) {
     const absorbed = Math.min(b.value, d);
     b.value -= absorbed; if (b.value <= 0) delete e.barrier[attr];
     blk.push({ by: "結界", amount: absorbed, note: `剩 ${fmt(Math.max(0, b.value))}` });
@@ -1812,9 +1819,15 @@ function answer10(st, ans) {
     log(st, `　　AS 特殊變化（${t.sec} 秒以上）：${[t.effDown && `傷害效果 −${t.effDown}`, t.subSeal && "複屬性封印（本題）", t.chainDown && `連鎖 −${t.chainDown}`, t.hpPct && `HP −${t.hpPct}%`].filter(Boolean).join("、")}`);
   }
   checkL(st, "答題", st.rules.lAfterAS); // 進 L 在 AS 之前（用 AS2），神雷等 AS 結算完才打
+  for (const u of st.party) if (!u.dead && u.inL) for (const f of unitFx(u)) if (f.type === "lHeal") { // 煌眼：傳奇型態時回復（履歷記為「潛在回復」，在 AS 之前）
+    const pct = Math.floor(f.pct * advFor(st, u).heal + 1e-9);
+    alive().forEach((x) => healUnit(st, x, Math.floor(maxHp(st, x) * pct / 100)));
+    log(st, `　　${u.name} 潛在回復 ${pct}%`);
+  }
   // AS：主或複屬性對得上題目顏色才出手，照隊伍順序
   const panicT = st.team.panic > 0 && st.enemies.filter((e) => !e.dead); // 恐慌吶喊：答題攻擊目標隨機。shortcut: 以題數輪流代替亂數，攻擊波及隊友沒做
   const target = tauntOf(st) || (panicT?.length && panicT[st.answers % panicT.length]) || (ans.target && st.enemies.find((e) => e.pos === ans.target && !e.dead)) || st.enemies.find((e) => !e.dead);
+  st.asAutoTarget = !tauntOf(st) && !panicT?.length && !(ans.target && st.enemies.some((e) => e.pos === ans.target && !e.dead)); // 沒集火：單體 AS 自動打屬性有利的敵人（實測 5-2 T1：雷打水、火打雷）
   st.team.asReduce = 0;
   const hits0 = st.counters?.asHits || 0;
 
@@ -1949,6 +1962,12 @@ function asBoostOf(u, ctx, st) {
   for (const b of st?.team.asBoosts || []) if (!b.attrs || b.attrs.includes(u.attrs[0])) for (const g of b.boosts) if (parts.includes(g.skill)) { if (g.skill === "回復") r.heal += g.value; else if (g.skill === "防禦") r.reduce += g.value; else { r.eff += g.value; r.hits += g.hits || 0; } }
   return r;
 }
+// 沒指定目標時，AS 優先打對自己屬性最有利的敵人；同樣有利就照敵人順序取第一隻
+function autoTargetFor(st, attr) {
+  let best = null;
+  for (const e of st.enemies) if (!e.dead && (!best || aff(attr, e.attr) > aff(attr, best.attr))) best = e;
+  return best;
+}
 function asEffect(st, u, f, ctx, target, mult) {
   const n0 = st.events.length;
   asEffect0(st, u, f, ctx, target, mult);
@@ -1959,9 +1978,9 @@ function asEffect0(st, u, f, ctx, target, mult) {
   switch (f.type) {
     case "asHeal": {
       if (f.flat != null) { healUnit(st, u, f.flat); log(st, `　　${u.name} 回復 ${f.flat}`); break; } // 「回復自己N點HP」固定值
-      const pct =(pick(f.pct, ctx) + asBoostOf(u, ctx, st).heal + extraSum(st, u, f.extra, "eff", ctx.colors) + perCountSum(st, f.perCount, u)) * advFor(st, u).heal;
-      st.party.filter((x) => !x.dead && matches(st, f.filter, x) && attrMatch(f.filter, x)).forEach((x) => healUnit(st, x, maxHp(st, x) * (pct + (f.subBonus && subBonusOK(x, f.subBonus) ? f.subBonus.value * advFor(st, u).heal : 0) + (f.raceBonus?.races.includes(x.card.race) ? f.raceBonus.eff * advFor(st, u).heal : 0)) / 100));
-      log(st, `　　${u.name} 回復 ${pct.toFixed(1)}%`);
+      const pct = Math.floor((pick(f.pct, ctx) + asBoostOf(u, ctx, st).heal + extraSum(st, u, f.extra, "eff", ctx.colors) + perCountSum(st, f.perCount, u)) * advFor(st, u).heal + 1e-9); // 乘完回復倍率取整數 %（實測 21×1.6→33%）
+      st.party.filter((x) => !x.dead && matches(st, f.filter, x) && attrMatch(f.filter, x)).forEach((x) => healUnit(st, x, Math.floor(maxHp(st, x) * (pct + (f.subBonus && subBonusOK(x, f.subBonus) ? f.subBonus.value * advFor(st, u).heal : 0) + (f.raceBonus?.races.includes(x.card.race) ? f.raceBonus.eff * advFor(st, u).heal : 0)) / 100)));
+      log(st, `　　${u.name} 回復 ${pct}%`);
       break;
     }
     case "asDamage": {
@@ -1973,7 +1992,7 @@ function asEffect0(st, u, f, ctx, target, mult) {
       if (f.perRace) eff += (f.perRace.leaderEff && u.slot === 0 ? f.perRace.leaderEff : f.perRace.eff) * st.party.filter((x) => !x.dead && f.perRace.races.includes(x.card.race)).length; // 種族數攻擊
       const hits = f.hitsIf && condOK(st, u, f.hitsIf.cond) ? f.hitsIf.hits : pick(f.hits ?? 1, ctx) + perCountHits(st, f.perCount, u) + asBoostOf(u, ctx, st).hits; // hitsIf：條件成立時連擊數改成 N
       const selfMult = f.selfMult ? pick(f.selfMult, ctx) : 1;
-      let targets = f.target === "all" || f.target === "spread" || ctx.ex?.all || (f.allAt && condOK(st, u, f.allAt)) || u.asAll > 0 ? targetsOf(st) : [target].filter((e) => e && !e.dead);
+      let targets = f.target === "all" || f.target === "spread" || ctx.ex?.all || (f.allAt && condOK(st, u, f.allAt)) || u.asAll > 0 ? targetsOf(st) : [st.asAutoTarget ? autoTargetFor(st, u.attrs[0]) : target].filter((e) => e && !e.dead);
       const t0 = targets.length;
       if (duelOf(u)) targets = [duelOf(u)]; // 決鬥中：全體化的 AS 也只打決鬥對象
       // 屬性特效 AS 只打符合屬性的敵人
