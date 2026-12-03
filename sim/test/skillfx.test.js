@@ -3442,3 +3442,95 @@ test("k11 複屬性轉換：自己＋符合的相鄰隊友複屬性換色、到�
   runTurn(st2, { ss: [], answer: null });
   assert.deepEqual(at(st2), ["水火", "火水", "火水", "火水"], "轉換到期還原；無效期間內沒人被反轉");
 });
+
+// ---------- K15：最後一擊增加使用次數／累積追加傷害量／掩護比例／鄰近同屬性／奇襲遞減 ----------
+test("k15-13 刃滅大魔術：只可使用 N 次，打死幾隻就加回幾次（剩餘次數上限 5）", () => {
+  const T = "對敵方全體造成雷屬性傷害（任務中只可使用2次）（效果值：30000），再依照以此技能給予敵方最後一擊的次數增加技能可使用的次數（每1名1次，保留次數上限：5次）；若HP在30％以下，則對敵方全體造成雷屬性傷害（效果值：40000）";
+  const r = parseSS(T, { type: "刃滅大魔術" });
+  assert.equal(r.status, "full", r.rest);
+  assert.deepEqual(norm(r.fx), [{ type: "damage", attrs: ["雷"], pct: 30000, alt: { cond: { hpBelow: 30 }, pct: 40000 } }, { type: "ssLimit", max: 2, refund: { per: 1, cap: 5 } }]);
+  assert.equal(r.fx[0].target, "all");
+  const uses = (enemies, cap, tries) => {
+    const fx = [{ type: "damage", target: "all", attrs: ["火"], pct: 1000, hits: 1 }, { type: "ssLimit", max: 1, refund: { per: 1, cap } }];
+    const st = team([{ ss1: { name: "換", cd: 1, fx } }], enemies);
+    for (let i = 0; i < tries; i++) { st.party[0].charge = 9; runTurn(st, { ss: [{ pos: 1 }], answer: null }); }
+    return st.party[0];
+  };
+  const big = { pos: "右", attr: "雷", hp: 1e9 };
+  let u = uses([{ pos: "左", attr: "雷", hp: 1 }, { pos: "中", attr: "雷", hp: 1 }, big], 5, 6);
+  assert.equal(u.ssUses["換"], 3, "第 1 次打死 2 隻 → 再 2 次，共 3 次；第 4 次起被擋");
+  u = uses([{ pos: "左", attr: "雷", hp: 1 }, { pos: "中", attr: "雷", hp: 1 }, { pos: "右", attr: "雷", hp: 1 }, { pos: "後", attr: "雷", hp: 1e9 }], 2, 1);
+  assert.equal(u.ssBonus["換"], 2, "打死 3 隻但剩餘次數上限 2");
+});
+
+test("k15-14 答題攻擊累積追加傷害量：asDamage 的效果值那一段累計到 extraDmg，AS／SS 的分段加成吃得到", () => {
+  const A = "提升給予敵方單體的傷害（效果值：100），答題攻擊所給予的累積追加傷害量達100萬以上時又再提升（效果值：900）";
+  const r = parseAS(A);
+  assert.equal(r.status, "full", r.rest);
+  assert.deepEqual(norm(r.fx), [{ type: "asDamage", target: "single", eff: 100, extra: [{ cond: { counterAtLeast: { k: "extraDmg", n: 1e6 } }, eff: 900 }] }]);
+  const r2 = parseAS("依照答題攻擊所給予的累積追加傷害量提升給予雷屬性敵方單體的特效傷害（效果值：800、200萬以上：1900），並依照給予敵方的傷害進行回復（效果值：15）");
+  assert.equal(r2.status, "full", r2.rest); assert.deepEqual(r2.fx[0].extra, [{ cond: { counterAtLeast: { k: "extraDmg", n: 2e6 } }, eff: 1100 }]); assert.deepEqual(r2.fx[0].onlyAttr, { attrs: ["雷"] }); assert.equal(r2.fx[0].lifesteal, 15);
+  const st = team([{ as1: { fx: r.fx } }]);
+  runTurn(st, { ss: [], answer: { color: "火" } });
+  assert.ok(Math.abs(st.counters.extraDmg - dealt(st) / 2) < 1, "效果值 100 ＝ 100（基礎）＋100（加重）→ 追加傷害占一半");
+  const hi = team([{ as1: { fx: r.fx } }]); hi.counters = { extraDmg: 2e6 };
+  runTurn(hi, { ss: [], answer: { color: "火" } });
+  assert.ok(Math.abs(dealt(hi) / dealt(st) - 1100 / 200) < 1e-9, "累積達 100 萬：效果值 100→1000，倍率 (100+1000)/(100+100)");
+  // SS：死中活擊斬「累積追加傷害量未滿 N 萬時敵人 HP 必定剩 1」
+  const D = parseSS("無視技能反彈給予敵方全體水屬性傷害（效果值：自己的MAXHP-自己的現在HP、下限值：1、上限值：15000），答題攻擊所給予的累積追加傷害量未滿500萬時敵人HP必定剩1（並不會因為使用特殊技能而重置累積值）", { type: "死中活擊斬" });
+  assert.equal(D.status, "full", D.rest); assert.equal(D.fx[0].leaveOneExtra, 5e6);
+  const kill = (extra) => { const st2 = team([{ ss1: { name: "斬", cd: 1, fx: [{ type: "damage", target: "all", attrs: ["火"], pct: 1e6, hits: 1, leaveOneExtra: 5e6 }] } }], [{ pos: "中", attr: "光", hp: 1000 }]); st2.counters = { extraDmg: extra }; runTurn(st2, { ss: [{ pos: 1 }], answer: null }); return st2.enemies[0]; };
+  assert.equal(kill(0).hp, 1, "未滿 500 萬：留 1 滴血"); assert.ok(kill(6e6).dead, "累積滿 500 萬：打得死");
+  // SS：爆擊機率分段、連結問題每題加傷分段
+  const C = parseSS("每回合消耗自己MAXHP的15%，並賦予自己提升傷害的效果6回合（效果值：900），且依照答題攻擊所給予的累積追加傷害量使爆擊的機率產生變動（效果值：5，200萬以上：15、400萬以上：30）", { type: "提昇(自身)" });
+  assert.equal(C.status, "full", C.rest); const cb = C.fx.find((f) => f.type === "atkBuff"); assert.equal(cb.crit, 5); assert.deepEqual(cb.critExtra.map((x) => x.value), [10, 15]);
+  const L = parseSS("連結4個同屬性問題5回合，每1題回答正確時，依照答題攻擊所給予的累積追加傷害量使提升的傷害更高（效果值：5、100萬以上：10、200萬以上：20）", { type: "生成問題屬性連結" });
+  assert.equal(L.status, "full", L.rest); assert.deepEqual(L.fx[0].atkTiers.map((x) => x.atk), [10, 20]);
+  const link = (extra) => { const s = team([{ ss1: { name: "連", cd: 1, fx: L.fx }, as1: asOnly.as1 }]); s.counters = { extraDmg: extra }; runTurn(s, { ss: [{ pos: 1 }], answer: { color: "火" } }); return dealt(s); };
+  assert.ok(Math.abs(link(1.5e6) / link(0) - 210 / 205) < 1e-9, "累積 150 萬：每題加傷 5→10（AS 效果值 100 ＋加傷）");
+  // 統御戰爭的王者聖盃：依最後一擊次數全員充填（不再留 rest）
+  const K = parseSS("給予敵方全體雷屬性傷害（效果值：100），並依照答題攻擊所給予的累積追加傷害量再加重傷害（上限值：60萬追加傷害9000），再依照給予敵方最後一擊的次數賦予全體隊友（包含自己）技能充填效果（效果值：1）（上限：5階段）", { type: "蓄積解放大魔術‧破(全體)" });
+  assert.equal(K.status, "full", K.rest); assert.deepEqual(K.fx.map((f) => f.type), ["damage", "chargePerKill"]); assert.deepEqual(K.fx[0].byCounter, [{ counter: "extraDmg", cap: 6e5, max: 9000 }]);
+});
+
+test("k15-15 掩護比例：「將來自隊友的傷害變化為 7% 的比例傷害」＝隊友技能 HP 代價每次最多扣 MAXHP 7%（當題）", () => {
+  const T = "提升火屬性全體隊友的攻擊力（效果值：90）。減輕全體隊友的全屬性傷害（效果值：10），並回復火屬性全體隊友的HP（效果值：10），且將來自隊友的傷害變化為7%的比例傷害（低於7%傷害時無變化）";
+  const r = parseAS(T, { type: "強化複屬性攻擊・掩護" });
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx.find((f) => f.type === "asCover"), { type: "asCover", pct: 7 });
+  const w = parseAS("減輕水屬性全體隊友的全屬性傷害（效果值：5），水屬性全體隊友來自隊友的傷害變化為10％的比例傷害（低於10％傷害時無變化）");
+  assert.deepEqual(w.fx.find((f) => f.type === "asCover"), { type: "asCover", pct: 10, filter: { attrs: ["水"] } });
+  const loss = (cover, cost) => { const st = team([{ as1: { fx: [...cover, { type: "asTeamCost", pct: cost }] } }, {}]); runTurn(st, { ss: [], answer: { color: "火" } }); return st.party.map((u) => +(1 - u.hp / maxHp(st, u)).toFixed(6)); };
+  assert.deepEqual(loss([], 10), [0.1, 0.1], "沒有掩護：扣 10%");
+  assert.deepEqual(loss([{ type: "asCover", pct: 7 }], 10), [0.07, 0.07], "比例化：每次最多 7%");
+  assert.deepEqual(loss([{ type: "asCover", pct: 7 }], 5), [0.05, 0.05], "本來就低於 7%：無變化");
+});
+
+test("k15-16 鄰近 2 名隊友主複屬性與自己完全相同：強化攻擊 ×3、右方隊友 AS ×0.1、左方充填、發動 2 次 AS", () => {
+  const T = "提升全體隊友的攻擊力（效果值：50），擁有複屬性的精靈又再提升（效果值：60）。鄰近的2名隊友的主、複屬性與自己完全相同時，提升自己的複屬性強化攻擊倍率（效果值：3倍），降低右方相鄰隊友的答題攻擊倍率（效果值：0.1倍），再賦予左方相鄰隊友技能充填的效果（效果值：1）（技能充填效果可重複）";
+  const r = parseAS(T, { type: "強化複屬性攻擊・整合（強化複屬性攻擊）" });
+  assert.equal(r.status, "full", r.rest);
+  const NB = { neighborsSame: true };
+  assert.deepEqual(r.fx.filter((f) => f.cond), [{ type: "asTeamBuffMult", k: 3, cond: NB }, { type: "asRightNeighborMult", value: 0.1, cond: NB }, { type: "asChargeLeft", value: 1, cond: NB }]);
+  const R = parseAS("依照回答的問題類型的顏色總數量提升給予敵方單體的傷害（上限值：15種顏色1850），鄰近的2名隊友的主、複屬性與自己完全相同時發動2次AS。對敵方進行連續攻擊（效果值：3次，處於複屬性封印狀態時：6次）", { type: "問題類型屬性次數攻擊・連擊" });
+  assert.equal(R.status, "full", R.rest); assert.deepEqual(R.fx.find((f) => f.type === "asRepeat"), { type: "asRepeat", times: 2, cond: NB }); assert.equal(R.fx[0].hits, 3); assert.deepEqual(R.fx[0].hitsIf, { cond: { subSeal: true }, hits: 6 });
+  const fxMid = (mult) => [{ type: "asTeamBuff", value: 50 }, ...(mult ? [{ type: "asTeamBuffMult", k: 3, cond: NB }] : []), { type: "asRightNeighborMult", value: 0.1, cond: NB }, { type: "asChargeLeft", value: 1, cond: NB }];
+  const run = (right, mult) => { const st = team([{ attr: ["火", "水"], ss1: { name: "充", cd: 5, fx: [] } }, { attr: ["火", "水"], as1: { fx: fxMid(mult) } }, { attr: right, ...asOnly }], [{ pos: "中", attr: "光", hp: 1e9 }]); st.party.forEach((u) => { u.charge = 0; }); runTurn(st, { ss: [], answer: { color: "火" } }); return st; };
+  const same = run(["火", "水"], true), diff = run(["火", "雷"], true), base = run(["火", "水"], false);
+  assert.equal(same.party[0].charge - diff.party[0].charge, 1, "左方相鄰隊友充填 +1（條件成立才有）");
+  assert.ok(Math.abs(dealt(same) / dealt(base) - 350 / 250) < 1e-9, "強化攻擊 50 ×3＝150（右方 AS 效果值 100＋150 對 100＋50）");
+  assert.ok(Math.abs(dealt(same) / dealt(diff) - 0.1 * 350 / 250) < 1e-9, "條件成立：右方相鄰隊友 AS ×0.1、強化 ×3；不成立：都不變");
+  const rep = (right) => { const st = team([{ attr: ["火", "水"] }, { attr: ["火", "水"], as1: { fx: [...asOnly.as1.fx, { type: "asRepeat", times: 2, cond: NB }] } }, { attr: right }]); runTurn(st, { ss: [], answer: { color: "火" } }); return dealt(st); };
+  assert.ok(Math.abs(rep(["火", "水"]) / rep(["火", "雷"]) - 2) < 1e-9, "條件成立：AS 發動 2 次");
+  const st = team([{ attr: ["火", "水"] }, { attr: ["火", "水"] }, { attr: ["火", "水"] }]);
+  assert.ok(condOK(st, st.party[1], NB) && !condOK(st, st.party[0], NB) && !condOK(st, st.party[2], NB), "邊上的精靈沒有 2 名相鄰隊友");
+});
+
+test("k15-17 奇襲大魔術：自己以外的隊友每次發動攻擊 SS，效果值 ×(1−1/20)，最多 50 次", () => {
+  const T = "無視技能反彈，依照特殊技能的使用次數給予敵方全體光屬性傷害（效果值：6500，15次以上：8000，30次以上：9500），自己以外的隊友精靈每次發動攻擊特殊技能時，效果值依照減少值下降（減少值：現在效果值的1/20，減少次數：50次為止），攻擊特殊技能以技能名單裡的攻擊（單體）、攻擊（全體）為對象";
+  const r = parseSS(T, { type: "奇襲大魔術" });
+  assert.equal(r.status, "full", r.rest); assert.deepEqual(r.fx[0].allyDecay, { factor: 0.95, times: 50 });
+  const r2 = parseSS("無視技能反彈，依照特殊技能的使用次數給予敵方全體水屬性傷害（效果值：5000，15次以上：6500，30次以上：8000），自己以外的隊友精靈每次發動攻擊特殊技能時，效果值依照減少值下降（減少值：現在效果值的1/20，減少次數：50次為止）（攻擊特殊技能以技能列表的攻擊（單體）與攻擊（全體）為對象）", { type: "奇襲大魔術" });
+  assert.equal(r2.status, "full", r2.rest); assert.deepEqual(r2.fx[0].allyDecay, { factor: 0.95, times: 50 });
+  const hit = (n) => { const st = team([{ ss1: { name: "奇", cd: 1, fx: [{ type: "damage", target: "all", attrs: ["火"], pct: 1000, hits: 1, allyDecay: { factor: 0.95, times: 50 } }] } }]); st.party[0].allyAtkSS = n; runTurn(st, { ss: [{ pos: 1 }], answer: null }); return dealt(st); };
+  assert.ok(Math.abs(hit(2) / hit(0) - 0.95 ** 2) < 1e-9 && Math.abs(hit(80) / hit(0) - 0.95 ** 50) < 1e-9, "每次 ×0.95，50 次為止");
+});
