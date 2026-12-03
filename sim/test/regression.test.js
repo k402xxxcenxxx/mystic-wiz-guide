@@ -92,7 +92,7 @@ test("第 2 戰：伊萊恩 30,878 HP 時死中打不穿 1500 萬阻隔；少 1 
   }
 });
 
-test("5-2 Boss 實戰重現：神雷時機、T2 回滿、T3 開始左右 2750 萬、T4 怒並收掉三隻", () => {
+test("5-2 Boss（K14 補上敵方 AS 特殊變化＋盤面自傷後）：T1 神雷、T2 回滿、T3 全隊被自傷＋中攻擊打倒", () => {
   const quest = questOf(stage, "HARD5-2");
   const hands = parseHands(fs.readFileSync(path.join(SIM_ROOT, "runs/k402x-hard5-2-boss.txt"), "utf8"))[0].turns;
   const st = party();
@@ -107,15 +107,18 @@ test("5-2 Boss 實戰重現：神雷時機、T2 回滿、T3 開始左右 2750 �
     team: { adversity: 15, limitBreak: 3, reserve: 2 }, chain: 30, answers: 20, maxColors: 3,
   });
   const L = () => st.enemies.find((e) => e.pos === "左");
+  // K14：這場原本敵方「盤面 ALL＋自傷 50」「AS 特殊變化」沒模擬，舊結果（T4 收掉三隻、全員存活、最低 755 HP）作廢。
+  // 新結果：T1 末左盤面 ALL＋自傷 50 蓋掉我方盤面（特殊效果的「全員充能 +7」隨之消失）；T2 開頭的「保留問題類型」是 2 格盤面轉換，蓋掉敵方盤面（T2 不自傷、也沒有 +7 充能，T3 的 SS 充能不夠）；
+  // T2 末右的盤面 ALL＋自傷 50 留到 T3 答題：全員扣 MAXHP 50%，再吃中的全體攻擊，全倒。待玩家確認 T2 的實際盤面（見 K14 回報）。
   runTurn(st, hands[0]);
+  assert.ok(Math.abs(L().hp - 27500000) < 100, "T1 神雷後左 2750 萬");
+  assert.equal(st.panel.selfDmg.pct, 50, "T1 末敵左的盤面（自傷 50）蓋掉我方盤面");
   runTurn(st, hands[1]);
-  assert.equal(L().hp, 27500000, "T3 開始時左右 2750 萬（實測）");
-  assert.equal(L().ironwall, true);
+  assert.equal(L().hp, 29000000, "T2 敵人回滿");
+  assert.ok(st.party.every((u) => !u.dead), "T2 沒有自傷（保留問題類型蓋掉敵方盤面），全員活著");
   runTurn(st, hands[2]);
-  assert.ok(Math.abs(L().hp - 24500000) < 100, "T4 開始幫手神雷後 2450 萬（鐵壁每下 1 點，差幾點不影響）");
-  assert.equal(L().angry, true);
-  assert.equal(L().ironwall, false, "怒了鐵壁消失（實測）");
-  runTurn(st, hands[3]);
-  assert.ok(st.enemies.every((e) => e.dead), "T4 弱化＋死中收掉三隻（實測）");
-  assert.ok(st.party.every((u) => !u.dead), "全員存活（實測）");
+  const hit = st.events.filter((e) => e.kind === "damage" && e.turn === 3 && /敵方盤面/.test(e.cause || ""));
+  assert.equal(hit.length, 5, "T3 答題後全員吃一次敵方盤面自傷");
+  assert.match(hit[0].cause, /敵方盤面（敵右 盤面 ALL 屬性化）/);
+  assert.ok(st.party.every((u) => u.dead), "T3 全員倒下（自傷 50% 後再吃中的全體攻擊）");
 });

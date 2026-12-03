@@ -53,8 +53,14 @@
           "cycle": [
             [
               {
-                "type": "note",
-                "text": "AS 特殊變化：3 秒以上傷害 −500、7 秒以上自傷"
+                "type": "asSpecial",
+                "turns": 99,
+                "tiers": [
+                  { "sec": 3, "effDown": 500 },
+                  { "sec": 4, "subSeal": true },
+                  { "sec": 5, "chainDown": 10 },
+                  { "sec": 7, "hpPct": 20 }
+                ]
               }
             ],
             [
@@ -810,20 +816,30 @@
           "cycle": [
             [
               {
-                "type": "note",
-                "text": "盤面 ALL 屬性化＋自傷 50"
+                "type": "panelChange",
+                "colors": "ALL",
+                "turns": 99,
+                "selfDmgPct": 50
               }
             ],
             [
               {
-                "type": "note",
-                "text": "AS 特殊變化"
+                "type": "asSpecial",
+                "turns": 99,
+                "tiers": [
+                  { "sec": 3, "effDown": 500 },
+                  { "sec": 4, "subSeal": true },
+                  { "sec": 5, "chainDown": 10 },
+                  { "sec": 7, "hpPct": 20 }
+                ]
               }
             ],
             [
               {
-                "type": "note",
-                "text": "盤面 ALL 屬性化＋自傷 50"
+                "type": "panelChange",
+                "colors": "ALL",
+                "turns": 99,
+                "selfDmgPct": 50
               }
             ],
             [
@@ -944,20 +960,34 @@
           "cycle": [
             [
               {
-                "type": "note",
-                "text": "AS 特殊變化"
+                "type": "asSpecial",
+                "turns": 99,
+                "tiers": [
+                  { "sec": 3, "effDown": 500 },
+                  { "sec": 4, "subSeal": true },
+                  { "sec": 5, "chainDown": 10 },
+                  { "sec": 7, "hpPct": 20 }
+                ]
               }
             ],
             [
               {
-                "type": "note",
-                "text": "盤面 ALL 屬性化＋自傷 50"
+                "type": "panelChange",
+                "colors": "ALL",
+                "turns": 99,
+                "selfDmgPct": 50
               }
             ],
             [
               {
-                "type": "note",
-                "text": "AS 特殊變化"
+                "type": "asSpecial",
+                "turns": 99,
+                "tiers": [
+                  { "sec": 3, "effDown": 500 },
+                  { "sec": 4, "subSeal": true },
+                  { "sec": 5, "chainDown": 10 },
+                  { "sec": 7, "hpPct": 20 }
+                ]
               }
             ],
             [

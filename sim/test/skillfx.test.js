@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseSS, parseAS } from "../skillfx.js";
 import { parsePotential } from "../potfx.js";
-import { buildParty, startBattle, runTurn, maxHp, condOK, atkOf } from "../engine.js";
+import { buildParty, startBattle, runTurn, maxHp, condOK, atkOf, toggleTransform } from "../engine.js";
 import { loadDb, SIM_ROOT } from "../load-node.js";
 
 const db = loadDb();
@@ -1542,7 +1542,7 @@ test("s7 解析＋引擎：回復（固定值／一位隊友全部／括號 ?／
   const s = team([setSS("回復一位隊友全部HP"), {}]);
   s.party[0].hp = 9000; s.party[1].hp = 1000;
   runTurn(s, { ss: [{ pos: 1 }], answer: { color: "火" } });
-  assert.ok(s.party[1].hp > 9000); // 回復最殘血的
+  assert.ok(s.party[0].hp > 9000 && s.party[1].hp < 9000); // K14：手順沒指定對象＝回復施放者自己（原本是最殘血的）
 });
 test("s7 解析＋引擎：延遲（依連鎖／低HP／中毒時又再）與阻隔傷害（升級門檻）", () => {
   assert.deepEqual(full7("依照連鎖數延遲敵方全體的攻擊回合（效果值：2，20ch以上：4）"), [{ type: "delay", turns: { byChain: [[0, 2], [20, 4]] } }]);
@@ -3441,4 +3441,95 @@ test("k11 複屬性轉換：自己＋符合的相鄰隊友複屬性換色、到�
   assert.ok(st2.party.every((u) => !u.swap) && st2.log.some((l) => /被「反轉屬性無效」擋下/.test(l.msg)));
   runTurn(st2, { ss: [], answer: null });
   assert.deepEqual(at(st2), ["水火", "火水", "火水", "火水"], "轉換到期還原；無效期間內沒人被反轉");
+});
+
+// ---------- K14：5-2 敵技（盤面自傷／AS 特殊變化）＋規則確認 ----------
+const k14Foe = (cycle, extra = {}) => ({ pos: "中", attr: "雷", hp: 1e9, cycle, ...extra });
+const k14Panel = { type: "panelChange", colors: "ALL", turns: 99, selfDmgPct: 50 };
+const k14Hp = (st) => st.party.map((u) => Math.round(u.hp / maxHp(st, u) * 100));
+test("k14 敵方盤面「ALL 屬性化＋自傷 50」：下一題答完全員扣 MAXHP 50%；掩護擋、可致死、起死回生照常；我方盤面轉換蓋掉就不扣", () => {
+  const mk = () => { const st = team([{}, {}], [k14Foe([[k14Panel], []])]); runTurn(st, { ss: [], answer: { color: "火" } }); return st; }; // T1 末敵方行動設盤面
+  let st = mk();
+  assert.equal(st.panel.selfDmg.pct, 50); assert.equal(st.panel.turns, 99, "沒寫回合數的敵技 99 回合（行動當回合結束先扣 1，剩 99 蓋到下一題起）");
+  runTurn(st, { ss: [], answer: { color: "火" } });
+  assert.deepEqual(k14Hp(st), [50, 50]);
+  const ev = st.events.filter((e) => e.kind === "damage" && /敵方盤面/.test(e.cause || ""));
+  assert.equal(ev.length, 2); assert.equal(ev[0].cause, "敵方盤面（敵中 盤面 ALL 屬性化）");
+  st = mk(); st.party[0].hp = maxHp(st, st.party[0]) * 0.4; // 致死：沒有起死回生就倒下
+  runTurn(st, { ss: [], answer: { color: "火" } });
+  assert.ok(st.party[0].dead && !st.party[1].dead);
+  st = mk(); st.party[0].hp = maxHp(st, st.party[0]) * 0.4; st.team.guts = { pct: 30, turns: 2 }; // 有起死回生就觸發
+  runTurn(st, { ss: [], answer: { color: "火" } });
+  assert.ok(!st.party[0].dead && k14Hp(st)[0] === 30);
+  st = mk(); st.team.covers = [{ unit: st.party[0], value: 1000, turns: 3 }]; // 掩護上限
+  runTurn(st, { ss: [], answer: { color: "火" } });
+  assert.deepEqual(k14Hp(st), [90, 50]);
+  st = mk(); st.party[0].charge = 9; st.party[0].card.ss1 = { name: "換盤", cd: 1, fx: [{ type: "panelSet", colors: ["火"], turns: 0 }] }; // 我方盤面轉換覆蓋
+  runTurn(st, { ss: [{ pos: 1 }], answer: { color: "火" } });
+  assert.deepEqual(k14Hp(st), [100, 100]); assert.ok(!st.panel?.selfDmg);
+});
+test("k14 敵方 AS 特殊變化：3 秒以上傷害降低、4 秒以上複屬性封印（僅當題）、5 秒以上減連鎖、7 秒以上消耗 MAXHP", () => {
+  const tiers = [{ sec: 3, effDown: 500 }, { sec: 4, subSeal: true }, { sec: 5, chainDown: 10 }, { sec: 7, hpPct: 20 }];
+  const asWater = { attr: ["火", "水"], as1: { fx: parseAS("提升給予敵方單體的傷害（效果值：1000）").fx } };
+  const mk = () => { const st = team([asWater], [k14Foe([], { preemptive: [{ type: "asSpecial", turns: 99, tiers }] })]); st.chain = 20; return st; };
+  const run = (st, time, color = "水") => { const d0 = dealt(st); runTurn(st, { ss: [], answer: { color, time } }); return dealt(st) - d0; };
+  let st = mk(); assert.ok(run(st, 2) > 0 && st.chain === 21 && k14Hp(st)[0] === 100, "答得快：沒有任何效果");
+  st = mk(); assert.equal(run(st, 5), 0, "4 秒以上：複屬性封印，只認主屬性（火），答水題 AS 不發動");
+  assert.ok(run(st, 2) > 0, "封印只限當題：下一題答得快 AS 照常");
+  st = mk(); assert.equal(run(st, 8), 0, "傷害 −500 後仍被封印，無傷害"); assert.equal(st.chain, 11, "5 秒以上減 10 連鎖（再 +1 答對）"); assert.equal(k14Hp(st)[0], 80, "7 秒以上消耗 MAXHP 20%");
+  assert.ok(st.team.asEffDown === 500);
+  st = mk(); assert.ok(run(st, 8, "火") > 0, "主屬性顏色不受複屬性封印影響");
+});
+test("k14 stagewiki：變換盤面 ALL＋自傷、AS特殊變化（含複封）可寫回／讀入，維基招式可匯入", async () => {
+  const { fmtAction, parseAction, skillToAction, templates } = await import("../stagewiki.js");
+  for (const a of [k14Panel, { type: "asSpecial", turns: 99, tiers: [{ sec: 3, effDown: 500 }, { sec: 4, subSeal: true }, { sec: 5, chainDown: 10 }, { sec: 7, hpPct: 20 }] }]) assert.deepEqual(parseAction(fmtAction(a)), a, fmtAction(a));
+  const wk = (s) => skillToAction(templates(s).list[0], {});
+  assert.deepEqual(wk("{{Monster/Skill|變換問題類型|ALL|自傷50}}"), { type: "panelChange", colors: "ALL", selfDmgPct: 50 });
+  assert.deepEqual(wk("{{Monster/Skill|AS特殊變化|3秒以上：傷害降低（效果值：500）|4秒以上：複屬性封印|5秒以上：減少連鎖數（效果值：10）|7秒以上：消耗HP（效果值：20）}}").tiers, [{ sec: 3, effDown: 500 }, { sec: 4, subSeal: true }, { sec: 5, chainDown: 10 }, { sec: 7, hpPct: 20 }]);
+});
+test("k14 規則：單色卡被複屬性轉換＝多一個複屬性；詛咒解除、變身都讓轉換消失；提升能力數值永久", () => {
+  const sc = { type: "subConv", who: { main: "火" }, to: "雷", turns: 5 };
+  let st = team([{ ss1: { name: "換", cd: 1, fx: [sc] } }], [k14Foe([[], [{ type: "curse", mode: "dispel" }]])]);
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.deepEqual(st.party[0].attrs, ["火", "雷"], "單色卡多一個複屬性");
+  runTurn(st, { ss: [], answer: null });
+  assert.deepEqual(st.party[0].attrs, ["火"], "詛咒解除也解除複屬性轉換");
+  st = team([{ ss1: { name: "換", cd: 1, fx: [sc] }, lPotentials: [{ fx: [{ type: "transform" }] }], form2: { id: 9, name: "二", attr: ["火"], base: { hp: 10000, atk: 10000 }, potentials: [] } }]);
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  assert.deepEqual(st.party[0].attrs, ["火", "雷"]);
+  st.party[0].inL = true;
+  toggleTransform(st, 1);
+  assert.deepEqual(st.party[0].attrs, ["火"], "變身時轉換消失");
+  st = team([{ ss1: { name: "強", cd: 1, fx: [{ type: "statUp", value: 1000, cap: 5000 }] } }]);
+  runTurn(st, { ss: [{ pos: 1 }], answer: null });
+  for (let i = 0; i < 6; i++) runTurn(st, { ss: [], answer: null });
+  assert.equal(st.party[0].statUp.atk, 1000, "提升能力數值沒有回合限制");
+});
+test("k14 連鎖數反擊：隊友得到的反擊持續回合＝連鎖數反擊剩餘的持續回合（不是 1 回合）", () => {
+  const st = team([{}], [k14Foe([[{ type: "chainDown", value: 3 }]])]);
+  st.team.chainCounterTurns = 4; st.team.chainCounterEff = 10;
+  runTurn(st, { ss: [], answer: { color: "火" } });
+  assert.equal(st.party[0].counter.turns, 4, "敵方行動給 剩餘 4＋1，回合結束扣 1");
+});
+test("k14 EX-AS 復活「HP20%以下時：M」：受致命傷前 HP 在 20% 以下改用 M", async () => {
+  const { parseExEffect } = await import("../potfx.js");
+  const r = parseExEffect("【持續回合數：3回合】全體隊友對敵方的行動進行反擊（效果值：1000）。使遭受致命傷害的隊友精靈復活（僅限一次）（效果值：60，HP20%以下時：100）");
+  assert.deepEqual(r.items.find((x) => x.k === "guts"), { k: "guts", pct: 60, low: 100 });
+  const hit = (hp0) => { const st = team([{}, {}], [k14Foe([[{ type: "attackAll", dmg: 1e6 }]])]); st.team.guts = { pct: 60, low: 100, turns: 3, exas: true }; st.party[0].hp = hp0; runTurn(st, { ss: [], answer: null }); return k14Hp(st)[0]; };
+  assert.equal(hit(1500), 100, "HP 15%：改用 M");
+  assert.equal(hit(5000), 60, "HP 50%：用 N");
+});
+test("k14 使強制前進失效結晶：只有帶結晶的那一位不受影響；純屬性強化 HP 低的追加不超出上限；回復一位隊友預設回復施放者", () => {
+  const st = team([{}, {}], [k14Foe([[{ type: "deathClock", turns: 3 }, { type: "forceAdvance", turns: 3 }]])]);
+  st.party[0].immune.add("forceAdvance");
+  runTurn(st, { ss: [], answer: null });
+  assert.ok(!st.party[0].dead && st.party[1].dead, "強制前進讓死亡秒針立刻到，但只有 2 號中招");
+  const su = { type: "statUp", who: { pure: "火" }, atk: 3000, hp: 3000, scale: "pure", cap: 5000, extra: [{ cond: { hpBelow: 20 }, atk: 2000, hp: 2000 }] };
+  const s2 = team([{ ss1: { name: "強", cd: 1, fx: [su] } }]); s2.party[0].hp = 1000;
+  runTurn(s2, { ss: [{ pos: 1 }], answer: null });
+  assert.ok(s2.party[0].statUp.atk <= 5000 && s2.party[0].statUp.hp <= 5000, "加完 clamp 到上限");
+  const s3 = team([{ ss1: { name: "回", cd: 1, fx: [{ type: "heal", pct: 100, one: true }] } }, {}]);
+  s3.party[0].hp = 9000; s3.party[1].hp = 1000;
+  runTurn(s3, { ss: [{ pos: 1 }], answer: null });
+  assert.ok(s3.party[0].hp > 9000 && s3.party[1].hp < 2000, "沒指定對象＝回復施放者自己");
 });
