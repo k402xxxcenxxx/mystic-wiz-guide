@@ -9,6 +9,7 @@ export const DEFAULT_RULES = {
   fixedDmgHitsBarrier: true,    // 神雷等固定傷害會被結界吸收（5-2 Boss 實測）
   selfDmgPanelBeforeAS: false,  // 自傷題的扣血在 AS 回血之後
   asPartyReduce: true,          // 純粹夢魔 AS 的全屬性減傷在敵方回合生效
+  enemyRand: 1.0,               // 敵方傷害（含偷竊）倍率：實戰有亂數，搜尋手順時用 1.1 留安全邊際
   rand: 1.0,                    // SS 亂數：0.95 最差／1.0 平均／1.08 最好
   crystalReleaseSlot: "first",  // 結晶彈解放每人第 1 個可解放的結晶
   assumeFastAnswer: true,       // 關掉＝每題都答得慢（所有「回答快」效果都沒有）
@@ -708,6 +709,7 @@ function allyCost(st, pct, kind, floor, keep) { // keep＝發動者自己不會�
 }
 function hurtAlly(st, u, raw, phase, why, src, pierce) {
   if (u.dead) return;
+  if (phase !== "panel") raw *= st.rules.enemyRand ?? 1;
   const blk = [], mods = {}, hp00 = u.hp, srcRef = src?.pos ? eRef(src) : undefined, endEv = (amount) => ev(st, "damage", { src: srcRef, tgt: uRef(st, u), attr: src?.attr, amount, raw, mods, blocked: blk.length ? blk : undefined, cause: st.cur?.cause ?? why }); // 事件用
   if (!pierce && noDefOf(st, u)) pierce = true; // 無防禦期間承受傷害會貫穿防禦（我方減傷／阻隔無效）；不會發動爆擊＝敵方爆擊沒建模
   let d = pierce ? raw : raw * takenMult(st, u, phase, src?.attr, src?.race); if (pierce) mods.貫穿防禦 = true; else if (raw && d !== raw) { mods.受傷倍率 = d / raw; blk.push({ by: u.invul > 0 ? "迴避／金剛刻印" : "減傷", amount: raw - d, note: `×${(d / raw).toFixed(3)}` }); } // pierce：貫穿防禦攻擊，無視我方減傷、固定減傷、阻隔 // shortcut: 來襲攻擊的屬性＝敵人本身屬性，要精準再讀敵方技能的屬性
