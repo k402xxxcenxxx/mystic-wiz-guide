@@ -771,7 +771,7 @@ const first1 = (st, alive, u) => {
   return pool.reduce((m, e) => (e.hp < m.hp ? e : m), pool[0]);
 };
 function tickEnemy(e) {
-  if (e.resTurns != null && --e.resTurns <= 0) { e.ssTaken = 1; e.asTaken = e.asTakenBase ?? 1; e.resTurns = null; }
+  if (e.resTurns != null && --e.resTurns <= 0) { e.ssTaken = e.asTaken = 1; e.resTurns = null; }
   if (e.blockTurns != null && --e.blockTurns <= 0) { e.block = 0; e.blockTurns = null; }
   if (e.defs) e.defs = e.defs.filter((f) => f.left == null || --f.left > 0);
   if (e.absorbs) e.absorbs = e.absorbs.filter((f) => f.left == null || --f.left > 0);
@@ -963,7 +963,7 @@ function chainSkill(st, e, a, phase) {
   else if (a.type === "chainDown") { const c0 = st.chain; addChain(st, -a.value); log(st, `　${e.pos}：減少連鎖 ${a.value}（${c0} → ${st.chain}）`); }
   else { st.team.chainLock = (a.turns || NOTURN) + (phase === "pre" ? 0 : 1); log(st, `　${e.pos}：連鎖數封印 ${a.turns || NOTURN} 回合`); }
 }
-const addChain = (st, n) => { if (n > 0 && st.team.chainLock > 0 && !lawOn(st, "chain")) { ev(st, "chain", { amount: 0, raw: n, blocked: [{ by: "連鎖數封印", amount: n }] }); return; } const c0 = st.chain; st.chain = lawOn(st, "chain") ? Math.min(10, Math.max(-1, st.chain - n)) : Math.max(0, st.chain + n); if (st.chain !== c0) ev(st, "chain", { amount: st.chain - c0, raw: n, note: `連鎖 ${c0} → ${st.chain}` }); }; // 連鎖數封印：連鎖不增加（法則反轉【連鎖】時失效） // 法則反轉【連鎖】：增減逆轉（答對 −1、減少連鎖變增加），夾在 −1～10（遊戲說明）；AS 的連鎖加成變成減傷（5-2 T2 答錯 7 秒以上 0→10、T3 答對 10→9 實測）
+const addChain = (st, n) => { if (n > 0 && st.team.chainLock > 0 && !lawOn(st, "chain")) { ev(st, "chain", { amount: 0, raw: n, blocked: [{ by: "連鎖數封印", amount: n }] }); return; } const c0 = st.chain; st.chain = lawOn(st, "chain") ? Math.min(10, Math.max(-1, st.chain - n)) : Math.max(0, st.chain + n); if (st.chain !== c0) ev(st, "chain", { amount: st.chain - c0, raw: n, note: `連鎖 ${c0} → ${st.chain}` }); }; // 連鎖數封印：連鎖不增加（法則反轉【連鎖】時失效） // 法則反轉【連鎖】：增減逆轉（答對 −1、減少連鎖變增加），夾在 −1～10（遊戲說明）；連鎖對傷害照樣 +1%／連鎖（玩家確認；5-2 T2 答錯 7 秒以上 0→10、T3 答對 10→9 實測）
 function doomKill(st, u) { u.hp = 0; u.dead = true; u.inL = false; u.doom = null; log(st, `　★ ${u.name} 死亡秒針，無法戰鬥`); }
 function advanceUnits(st, n, skip = []) { // 隊友身上的效果：異常狀態、毒、死亡秒針、反轉屬性、物理反擊、SS 追加；skip＝不受影響的隊友
   for (const u of st.party) {
@@ -1020,7 +1020,7 @@ export function startBattle(st, battleDef, idx) {
   st.battle = idx; st.turn = 0; st.ssUsedInBattle = 0; st.team.domains = []; st.team.allyDots = []; st.team.allyWeak = []; st.team.chainLock = 0; st.team.asSpecial = null; if (st.panel?.selfDmg) { st.panel = null; st.team.panelSpecial = null; } // 敵方給我方的持續效果不帶到下一戰（K14：AS 特殊變化、帶自傷的敵方盤面）
   st.enemies = battleDef.enemies.map((d) => ({
     ...d, maxHp: d.hp, baseHp: d.hp, hp: d.hp, dead: false, angry: false, actIdx: 0,
-    barrier: {}, ironwall: false, block: 0, weaken: {}, weakenTurns: {}, ssTaken: 1, asTaken: d.asTaken ?? 1, asTakenBase: d.asTaken, reflect: false, // asTaken：關卡資料的 AS 受傷倍率（5-2 第 1 戰實測 ×0.70，來源不明）
+    barrier: {}, ironwall: false, block: 0, weaken: {}, weakenTurns: {}, ssTaken: 1, asTaken: 1, reflect: false,
   }));
   for (const u of st.party) for (const c of u.crystals) if (c.releasedThisBattle) { c.active = true; c.releasedThisBattle = false; }
   log(st, `== 第 ${idx} 戰：${battleDef.name || ""} ==`);
@@ -2014,7 +2014,7 @@ function asEffect0(st, u, f, ctx, target, mult) {
       for (const e of targets) {
         const sp = (f.perPartyAttr ? f.perPartyAttr * Math.min(5, st.party.filter((x) => !x.dead && x.attrs.includes(e.attr)).length) : 0) + (f.special && f.special.attrs.includes(e.attr) && condOK(st, u, f.special.cond, ctx.colors) ? f.special.eff : 0) + [...(ctx.ex?.specials || []), ...(f.stateSpecial || []), ...(st.team.asStateSp || []).filter((b) => b.units.includes(u)).map((b) => ({ states: b.states, eff: b.eff }))].reduce((a, s) => a + (s.party ? (st.party.some((x) => !x.dead && x.attrs.includes(e.attr)) ? s.eff + s.per * Math.min(5, st.party.filter((x) => !x.dead && x.attrs.includes(e.attr)).length - 1) : 0) : (s.attrs ? s.attrs.includes(e.attr) : enemyHas(e, s.states)) ? s.eff : 0), 0) + [].concat(f.raceSpecial || []).reduce((a, r) => a + (r.races.includes(e.race) !== !!r.except ? r.eff : 0), 0); // raceSpecial 可以是陣列；except＝「X 以外」
         const cp = critOf(st, u, ctx.colors);
-        const raw = Math.max(1, (1 + cp / 100 * (st.rules.critMult - 1)) * atkOf(st, u) * Math.max(0, 100 + eff + sp + (nd?.plus && pierceable(e, u.attrs[0], nd.pierce) ? nd.plus : 0)) / 100 * (1 + (st.chain + (st.team.chainTemp || 0)) / 100) * advFor(st, u).dealt * u.dmgMult * (u.colorMult && ctx.colors >= u.colorMult.n ? u.colorMult.value : 1) * selfMult) * mult / split; // 法則反轉【連鎖】時連鎖加成變減傷（5-2 T2 連鎖 10 → ×0.90 吻合）；逆境強化的「給予傷害提升」不算進 AS（實測推定，SS 才有）；傷害最低 1（效果值被扣到負也打 1，再乘 AS 倍率：5-2 T2 幫手 1、美幌 ×0.1→0）；colorMult：shortcut 「答對 N 色」當成 N 色以上，要精準再改成剛好 N 色
+        const raw = Math.max(1, (1 + cp / 100 * (st.rules.critMult - 1)) * atkOf(st, u) / 2 * Math.max(0, 100 + eff + sp + (nd?.plus && pierceable(e, u.attrs[0], nd.pierce) ? nd.plus : 0)) / 100 * (1 + (st.chain + (st.team.chainTemp || 0)) / 100) * advFor(st, u).dealt * u.dmgMult * (u.colorMult && ctx.colors >= u.colorMult.n ? u.colorMult.value : 1) * selfMult) * mult / split; // AS：攻擊力÷2 ×（100＋效果值）% × 連鎖 (1+N/100) × 逆境等給予傷害 × 潛能／結晶倍率（GameWith 與傷害計算；5-2 第 1 戰 T2～T4 實測 ±10%）；SS 沒有 ÷2；傷害最低 1（效果值被扣到負也打 1）；colorMult：shortcut 「答對 N 色」當成 N 色以上，要精準再改成剛好 N 色
         // AS 連擊：每一下都是完整效果值；hitsSplit（「連擊數：N，傷害：X」寫法）才把 (100+X) 平分到每一下（5-2 T3 純粹夢魔實測）
         // 鐵壁：只有爆擊打得進去（期望值＝爆擊率×爆擊傷害）；黃金鐵壁連爆擊也擋
         const pierce = nd ? { ...ctx.ex?.pierce, ...Object.fromEntries(Object.keys(nd.pierce).map((k) => [k, true])) } : ctx.ex?.pierce; // 無防禦＋EX-AS 貫穿：只無視寫到的那一類（防禦／阻隔傷害；屬性吸收沒模擬），鐵壁、結界照擋

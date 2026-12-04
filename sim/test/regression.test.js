@@ -152,10 +152,9 @@ test("5-2 第 1 戰 T1（2026-12-03 實測）：開場 HP／ATK、屬性多重�
   const asT2 = st.events.filter((e) => e.turn === 2 && e.phase === "答題" && e.kind === "damage");
   assert.equal(asT2.find((e) => e.src.name === "幫手莉菲爾").amount >= 1, true, "效果值扣到負也至少 1（實測 1）");
   assert.ok(asT2.every((e) => !e.mods?.副屬性), "超過 4 秒：複屬性封印，沒有副屬性那一輪");
-  assert.ok(Math.abs(asT2.find((e) => e.src.name === "拉吉特").amount / 1472426 - 1) < 0.1, "拉吉特 T2 實測 1,472,426（上一場 1,641,868）：D 段 ALL 英語題沒吃知識驅動（面板紅底）；法則反轉下『連鎖 −10』變 +10 → ×0.90；效果值 2300−500；敵方 AS 受傷 ×0.70");
+  assert.ok(Math.abs(asT2.find((e) => e.src.name === "拉吉特").amount / 1472426 - 1) < 0.1, "拉吉特 T2 實測 1,472,426（上一場 1,641,868）：D 段 ALL 英語題沒吃知識驅動（面板紅底）；法則反轉下『連鎖 −10』變 +10 → ×1.10；效果值 2300−500；AS 攻擊力÷2、吃逆境 ×1.2");
   assert.equal(st.chain, 10, "法則反轉【連鎖】：7 秒以上的『連鎖 −10』變成 +10（實測 T2 結束顯示 10）");
-  // T3（E 段，理科題 ×0.75，1.5 秒答對）：答對 −1 → 9；連鎖加成變減傷
-  // 第 1 戰敵人 asTaken 0.7：T2～T4 各角色主副屬性一致少 ×0.70（兩場實測），來源不明；SS、潛在、回復、敵人攻擊都沒有
+  // T3（E 段，理科題 ×0.75，1.5 秒答對）：答對 −1 → 9
   runTurn(st, parseHands("1戰\n1.→答雷題 2秒內 AS倍率0.75")[0].turns[0]);
   assert.equal(st.chain, 9, "答對 −1（實測 T3 結束顯示 9）");
   const asOfT = (t) => { const xs = st.events.filter((e) => e.turn === t && e.kind === "damage" && e.dmgKind === "as"); return [xs, (n, sub) => xs.filter((e) => e.src.name === n && !!e.mods.副屬性 === sub)]; };
