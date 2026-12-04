@@ -448,14 +448,14 @@ test("盤面：N 格轉色不決定答題顏色（走預設）", () => {
   assert.match(pn(st), /火（自然單色/);
 });
 
-test("盤面：敵人 panelChange 蓋掉同回合我方保留盤面，下一題生效", () => {
+test("盤面：保留問題類型當回合不換盤面，回合結束才生效（蓋過同回合敵人換的盤面）", () => {
   const st = team([{ attr: ["水"], ss1: { name: "x", cd: 1, fx: [{ type: "reservePanels", turns: 3 }] } }, { attr: ["火"] }],
     [{ pos: "中", attr: "雷", hp: 1e9, cycle: [[{ type: "panelChange", attr: "火", turns: 1 }]] }]);
   runTurn(st, { ss: [{ pos: 1 }], answer: {} });
-  assert.match(pn(st), /全屬性（轉換格，保留盤面/);
-  assert.deepEqual(st.panel.colors, ["火"]);
+  assert.doesNotMatch(pn(st), /保留盤面/, "放的那回合答的是原本的盤面");
+  assert.equal(st.panel.colors, "ALL");
   runTurn(st, { ss: [], answer: {} });
-  assert.match(pn(st), /火（轉換格，中行動/);
+  assert.match(pn(st), /全屬性（轉換格，保留盤面/);
 });
 
 test("盤面：潛能「較容易出現」決定預設顏色，沒有則取主屬性最多", () => {

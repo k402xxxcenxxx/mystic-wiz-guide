@@ -1384,7 +1384,7 @@ function ssEffect0(st, u, f, ctx, meta) {
       break;
     }
     case "adversity": st.team.adversity = f.turns; break;
-    case "reservePanels": if (st.panel && !st.panel.selfDmg) st.panel.turns = Math.max(st.panel.turns, f.turns); else setPanel(st, "ALL", f.turns, "保留盤面", f.partial); if (f.selfCharge && (!f.needAttrs || ctx.attrCount >= f.needAttrs)) st.panel.chargeAll = f.selfCharge; break; // 「再賦予技能充填的效果」＝轉換格上的 SP+N：答那格全員 +N（5-2 T1／T2 實測），不是放的人自己充能
+    case "reservePanels": st.pendingPanel = { turns: f.turns, partial: f.partial, chargeAll: f.selfCharge && (!f.needAttrs || ctx.attrCount >= f.needAttrs) ? f.selfCharge : 0 }; log(st, `　　保留問題類型：回合結束時才換盤面（上面 ${f.partial} 格全屬性，${f.turns} 回合）`); break; // 當回合不改變盤面，回合結束才生效（玩家確認 2026-12-04） // 「再賦予技能充填的效果」＝轉換格上的 SP+N：答那格全員 +N（5-2 T1／T2 實測），不是放的人自己充能
     case "asStateSp": { // 賦予 AS 狀態特效：敵人處於指定狀態時，該隊員答題攻擊（AS）的特效傷害 +效果值（對象同突破極限；條件＝各隊員自己提升的能力數值）
       const tg = (lbUnits(st, u, f) || st.party.filter((x) => pureOf(x, f.attr))).filter((x) => !x.dead && condOK(st, x, f.cond));
       if (tg.length) (st.team.asStateSp ||= []).push({ units: tg, states: f.states, eff: f.value, turns: f.turns, ss: f.ss });
@@ -2126,6 +2126,7 @@ export function runTurn(st, t) {
   if (st.team.panelLink && --st.team.panelLink.left <= 0) st.team.panelLink = null;
   if (st.panel) st.panel.turns = Math.max(0, st.panel.turns - 1);
   else { const sp = st.team.panelSpecial; if (sp && (sp.left = (sp.left ?? sp.turns ?? 1) - 1) <= 0) st.team.panelSpecial = null; } // 沒有盤面狀態的特殊效果：照 turns 回合數
+  if (st.pendingPanel) { const r = st.pendingPanel; st.pendingPanel = null; if (st.panel?.src === "保留盤面") st.panel.turns = Math.max(st.panel.turns, r.turns); else setPanel(st, "ALL", r.turns, "保留盤面", r.partial); if (r.chargeAll) st.panel.chargeAll = r.chargeAll; } // 保留問題類型：回合結束才生效；shortcut: 同回合敵人換盤面時，算我方（回合結束才套）蓋過敵方，待實戰確認
   for (const e of st.enemies) {
     const b4 = { defs: (e.defs || []).length, block: e.block, res: e.resTurns, weak: Object.keys(e.weaken || {}).length }, gone = (what) => ev(st, "expire", { src: null, tgt: eRef(e), cause: "回合結束", note: `${what}結束` });
     tickEnemy(e);
