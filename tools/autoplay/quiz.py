@@ -175,7 +175,8 @@ def go(gx, gy, rec=None, secs=16):
     y = OPT_Y[k]
     if rec:
         sh = os.path.join(HERE, 'a.sh')
-        subprocess.Popen(['bash', sh, 'rec', rec, str(secs), '450', str(y)]).wait()
+        bash = os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'), 'Git', 'bin', 'bash.exe')  # plain 'bash' resolves to WSL
+        subprocess.Popen([bash, sh, 'rec', rec, str(secs), '450', str(y)]).wait()
     else:
         subprocess.run([ADB, 'shell', 'input', 'tap', '450', str(y)])
     print('Q:', q); print('pick:', k + 1, o[k], f'answered {time.time() - t0:.1f}s after genre tap')

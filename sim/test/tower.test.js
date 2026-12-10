@@ -74,3 +74,10 @@ test("AS 代價：每人扣 floor(MAXHP×N%)，連放兩次各自捨去", () => 
   runTurn(st, { ss: [], answer: { color: "雷" } });
   assert.deepEqual(st.party.map((u) => u.hp), [2801, 2806, 2581, 1679, 1559]);
 });
+
+// 2026-12-10 主線 2-1／3-1：只有 火之半人馬 出手、敵人沒死的 22 個 AS 樣本（story/3-1/samples.tsv、REPORT.md）
+//   傷害÷ATK 依目標屬性：打雷 ≈1.5 倍、打火 1 倍、打水 ≈0.5 倍（各組平均 0.53／0.50／0.52，同在 ±10% 亂數內）。
+test("屬性倍率：剋 1.5、同 1、被剋 0.5", async () => {
+  const { aff } = await import("../engine.js");
+  assert.deepEqual([aff("火", "雷"), aff("火", "火"), aff("火", "水")], [1.5, 1, 0.5]);
+});
