@@ -109,3 +109,16 @@ test("AS 不是攻擊類、或沒有 AS 的精靈，答對時也會普通攻擊�
     assert.ok(Math.abs(1e9 - st.enemies[0].hp - 1000 * 1.01) < 1);
   }
 });
+
+// 2026-12-11 初心者之塔 2、3（同一隊）：拉茲瑪「提升給予敵方全體的傷害（效果值：50）」＋塔妲絲露伊特「火屬隊友攻擊力（效果值：20）」
+//   11 個樣本 ÷ATK 平均 1.71（連鎖 2～4、亂數 ±10%）≈ (100＋50＋20)%×(1＋連鎖/100)。
+test("AS 傷害 ＝ ATK ×（100%＋效果值＋隊友 AS 強化）×（1＋連鎖/100）", () => {
+  const c = (name, fx) => ({ name, short: name, attr: ["火"], base: { hp: 1000, atk: 10801 - 200 }, potentials: [], lPotentials: [], as1: { fx } });
+  const db = { cards: { a: c("拉茲瑪", [{ type: "asDamage", target: "all", eff: 50 }]), b: { ...c("塔妲", [{ type: "asTeamBuff", value: 20, filter: { attrs: ["火"] } }]), base: { hp: 1000, atk: 6801 - 200 } } }, crystals: {} };
+  const st = buildParty({ team: [{ card: "a" }, { card: "b" }] }, db);
+  startBattle(st, { enemies: [{ pos: "中", hp: 1e9, attr: "光" }] }, 1);
+  st.chain = 2;
+  runTurn(st, { ss: [], answer: { color: "火" } });
+  // 拉茲瑪 10801×(1＋0.5＋0.2)＋塔妲 普通攻擊 6801×(1＋0.2)，都 ×1.03
+  assert.ok(Math.abs(1e9 - st.enemies[0].hp - 1.03 * (10801 * 1.7 + 6801 * 1.2)) < 1);
+});
