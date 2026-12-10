@@ -27,7 +27,12 @@ def parse_panel(name_lines, stat_lines, skill_lines):
             for t2 in st[i + 1:]:
                 if re.fullmatch(r'\d+', t2.strip()): s['atk'] = int(t2); break
             break
-    s['effects'] = [t for t in st if not re.search(r'\d+\s*/\s*\d+', t) and not re.fullmatch(r'\d+', t.strip())]
+    eff = []
+    for t in st:
+        if re.search(r'\d+\s*/\s*\d+', t) or re.fullmatch(r'\d+', t.strip()): continue
+        if eff and re.search(r'[、，,(（]$', eff[-1]): eff[-1] += t  # OCR wraps one status over 2 lines
+        else: eff.append(t)
+    s['effects'] = eff
     # SS blocks start at "<name>"; each has "還需要答對N題…（所需答對數M題）" or "可以發動（所需答對數M題）"
     skills = []
     for t in txt(skill_lines):
@@ -95,5 +100,8 @@ if __name__ == '__main__':
     else:
         out = read_state(int(arg('battle')) if arg('battle') else None)
     js = json.dumps(out, ensure_ascii=False, indent=1)
-    if arg('out'): open(arg('out'), 'w', encoding='utf-8').write(js)
+    if arg('out'):
+        open(arg('out'), 'w', encoding='utf-8').write(js)
+        if not arg('offline'):  # keep the field shot next to the JSON (evidence for HP-bar reads)
+            import shutil; shutil.copy(os.path.join(TMP, 'bs_field.png'), os.path.splitext(arg('out'))[0] + '.png')
     print(js)
