@@ -492,11 +492,16 @@ function ssEffect(st, u, f, ctx, meta) {
       else if (f.per != null) { addA = addH = Math.min(f.cap ?? Infinity, f.per * cnt); }
       else { addA = (f.atk || 0) * k; addH = (f.hp || 0) * k; }
       const cap = f.value != null && st.team.limitBreak > 0 ? f.cap * 2 : f.cap ?? Infinity;
+      // 有寫上限的（融強式、per）會累加到上限；只依屬性／精靈數放大的不疊加，再放取大（2026-12-10 初心者之塔 6 實測）
+      const stacks = f.value != null || f.per != null || f.cap != null;
       targets.forEach((x) => {
         const before = maxHp(st, x);
-        x.statUp = { hp: Math.min(cap, x.statUp.hp + addH), atk: Math.min(cap, x.statUp.atk + addA) };
-        // 不超過上限：施放者同時離開 L、HP 上限先變小時會溢出（2026-12-10 初心者之塔 2 實測補到全滿）
-        x.hp = Math.min(maxHp(st, x), Math.max(1, x.hp + maxHp(st, x) - before));
+        x.statUp = stacks
+          ? { hp: Math.min(cap, x.statUp.hp + addH), atk: Math.min(cap, x.statUp.atk + addA) }
+          : { hp: Math.max(x.statUp.hp, addH), atk: Math.max(x.statUp.atk, addA) };
+        // 不疊加時 HP 仍 +效果值（塔 6 再放＝全員補滿）；一律夾上限（塔 2：施放者離開 L、上限先變小）
+        const gain = stacks ? maxHp(st, x) - before : addH;
+        x.hp = Math.min(maxHp(st, x), Math.max(1, x.hp + gain));
       });
       if (!meta.wasLB && f.selfChargeIfNotLB) addCharge(st, u, f.selfChargeIfNotLB);
       log(st, `　　能力提升（${targets.map((x) => x.name).join("、") || "無對象"}）攻 +${fmt(addA)}／HP +${fmt(addH)}`);

@@ -90,7 +90,8 @@ def read_state(battle=None, with_as=False):
             q = os.path.join(TMP, 'bs_asb.png'); Image.open(pa).crop(SKILL_BOX).save(q)
             s['as'] = [l['text'] for l in sorted(ocr([q])[0], key=lambda l: (l['y'], l['x']))]
         tap(*CLOSE); time.sleep(0.6)
-        state['allies'][s.pop('name') or f'#{i + 1}'] = s
+        name = s.pop('name') or f'#{i + 1}'
+        state['allies'][name if name not in state['allies'] else f'{name}#{i + 1}'] = s  # same card twice (tower 7)
     return {'battle': battle, 'note': f'read from screen {time.strftime("%F %T")}', 'state': state}
 
 if __name__ == '__main__':

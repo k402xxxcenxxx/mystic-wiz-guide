@@ -41,3 +41,22 @@ test("純屬性強化：施放者離開 L，全隊失去 L 的 ATK +200、施放
   assert.deepEqual(st.party.map((u) => maxHp(st, u)), [11095, 14265, 14645, 15215, 13615]);
   assert.deepEqual(st.party.map((u) => u.hp), [10925, 14113, 14450, 15051, 13615]);
 });
+
+// 2026-12-10 初心者之塔 6（tower6/w3t3*.json）：融合強化 已在身上時再放一次
+//   HP 上限不再增加（不疊加），但每個人 HP +3500（夾上限）→ 全員補滿（7735→8585 等，缺的都 <3500）。
+test("能力值提升（依屬性數／精靈數放大的那種）不疊加；再放一次時 HP 仍 +效果值（夾上限）", () => {
+  const card = (name, attr) => ({ name, short: name, attr, base: { hp: 5000, atk: 5000 }, potentials: [], lPotentials: [] });
+  const caster = { ...card("賽羅浦斯特", ["闇", "雷"]), ss1: { name: "融合強化", type: "融合強化", cd: 4, fx: [{ type: "statUp", filter: { attr: "雷" }, atk: 3500, hp: 3500, scale: "attrs" }], parse: { status: "full" } } };
+  const db = { cards: { a: card("a", ["火", "雷"]), b: card("b", ["水", "雷"]), c: card("c", ["光", "雷"]), d: card("d", ["雷"]), e: caster }, crystals: {} };
+  const st = buildParty({ team: ["a", "b", "c", "d", "e"].map((c) => ({ card: c })) }, db);
+  startBattle(st, { enemies: [{ pos: "中", hp: 1e9, attr: "火" }] }, 1);
+  const max0 = st.party.map((u) => maxHp(st, u));
+  st.party[4].charge = 4;
+  runTurn(st, { ss: [{ pos: 5, which: 1 }], answer: null });
+  assert.deepEqual(st.party.map((u) => maxHp(st, u)), max0.map((m) => m + 3500));
+  st.party.forEach((u, i) => { u.hp = maxHp(st, u) - [850, 3600, 100, 0, 922][i]; });
+  st.party[4].charge = 4;
+  runTurn(st, { ss: [{ pos: 5, which: 1 }], answer: null });
+  assert.deepEqual(st.party.map((u) => maxHp(st, u)), max0.map((m) => m + 3500));
+  assert.deepEqual(st.party.map((u) => maxHp(st, u) - u.hp), [0, 100, 0, 0, 0]);
+});
