@@ -49,12 +49,22 @@ def parse_panel(name_lines, stat_lines, skill_lines):
             s['charge'] = sk['cd'] - sk['remaining']; break
     return s
 
+def panel_dy(im):
+    """Vertical offset of the detail panel vs. the usual layout, from the orange close button at x=70.
+    Cards without an SS get a shorter panel that sits ~100 px lower (2026-12-10, 火之半人馬)."""
+    import numpy as np
+    col = np.asarray(im.convert('RGB')).astype(int)[240:480, CLOSE[0]]
+    on = (col[:, 0] > 220) & (col[:, 1] > 120) & (col[:, 1] < 215) & (col[:, 2] < 40)
+    ys = np.where(on)[0]
+    return int(ys[0]) + 240 + 45 - CLOSE[1] if len(ys) else 0
+
 def read_panel_image(path):
     from PIL import Image
-    im = Image.open(path); ps = []
-    for k, box in (('n', NAME_BOX), ('a', STAT_BOX), ('b', SKILL_BOX)):
-        p = os.path.join(TMP, f'bs_{k}.png'); im.crop(box).save(p); ps.append(p)
-    return parse_panel(*ocr(ps))
+    im = Image.open(path); ps = []; dy = panel_dy(im)
+    for k, (x0, y0, x1, y1) in (('n', NAME_BOX), ('a', STAT_BOX), ('b', SKILL_BOX)):
+        p = os.path.join(TMP, f'bs_{k}.png'); im.crop((x0, y0 + dy, x1, y1 + dy)).save(p); ps.append(p)
+    s = parse_panel(*ocr(ps)); s['_dy'] = dy
+    return s
 
 BAR_W = 224  # full enemy HP bar width in px (same for 1/2/3-enemy layouts, measured 2026-12-10)
 
@@ -85,11 +95,11 @@ def read_state(battle=None, with_as=False):
         p = os.path.join(TMP, f'bs_p{i + 1}.png'); shot(p)
         s = read_panel_image(p)
         if with_as:  # AS tab text (once per battle is enough; adds ~2 s per spirit)
-            tap(*AS_TAB); time.sleep(0.8); pa = os.path.join(TMP, f'bs_p{i + 1}_as.png'); shot(pa)
-            from PIL import Image
-            q = os.path.join(TMP, 'bs_asb.png'); Image.open(pa).crop(SKILL_BOX).save(q)
+            dy = s['_dy']; tap(AS_TAB[0], AS_TAB[1] + dy); time.sleep(0.8); pa = os.path.join(TMP, f'bs_p{i + 1}_as.png'); shot(pa)
+            x0, y0, x1, y1 = SKILL_BOX
+            q = os.path.join(TMP, 'bs_asb.png'); Image.open(pa).crop((x0, y0 + dy, x1, y1 + dy)).save(q)
             s['as'] = [l['text'] for l in sorted(ocr([q])[0], key=lambda l: (l['y'], l['x']))]
-        tap(*CLOSE); time.sleep(0.6)
+        tap(CLOSE[0], CLOSE[1] + s.pop('_dy')); time.sleep(0.6)
         name = s.pop('name') or f'#{i + 1}'
         state['allies'][name if name not in state['allies'] else f'{name}#{i + 1}'] = s  # same card twice (tower 7)
     return {'battle': battle, 'note': f'read from screen {time.strftime("%F %T")}', 'state': state}
@@ -97,7 +107,7 @@ def read_state(battle=None, with_as=False):
 if __name__ == '__main__':
     arg = lambda k: next((a.split('=', 1)[1] for a in sys.argv if a.startswith(f'--{k}=')), None)
     if arg('offline'):
-        out = {n: read_panel_image(os.path.join(TMP, n + '.png')) for n in arg('offline').split(',')}
+        out = {n: read_panel_image(os.path.join(TMP, n + '.png')) for n in arg('offline').split(',')}  # keeps _dy for checking
         out['enemies'] = enemy_bars(os.path.join(TMP, 'field.png'))
     else:
         out = read_state(arg('battle'), '--as' in sys.argv)
