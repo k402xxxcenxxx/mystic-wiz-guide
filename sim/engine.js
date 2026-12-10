@@ -671,8 +671,7 @@ function answer(st, ans) {
   st.team.asTeamBuff = [];
   for (const u of actors) for (const f of asOf(u)?.fx || []) if (f.type === "asTeamBuff" && condOK(st, u, f.cond, colors)) st.team.asTeamBuff.push({ ...f, value: f.value + extraSum(st, u, f.extra, "eff", colors) });
   for (const u of actors) {
-    const as = asOf(u);
-    if (!as) continue;
+    const as = asOf(u) || { fx: [] }; // 沒有 AS 的卡也會普通攻擊（主線 3-1 火之半人馬）
     const ctx = { ...ctxOf(st, u), colors, color };
     let mult = 1;
     const left = st.party[st.party.indexOf(u) - 1]; // 左邊隊友 AS 裡的「降低右方相鄰隊友的答題攻擊倍率」
@@ -686,6 +685,8 @@ function answer(st, ans) {
     const times = 1 + extras.reduce((a, x) => a + x.times, 0);
     ctx.extraEff = extras.reduce((a, x) => a + x.eff, 0);
     for (let k = 0; k < times; k++) for (const f of as.fx) if (f.type !== "asTeamBuff") asEffect(st, u, f, ctx, target, mult);
+    // AS 不是攻擊類（回復、強化…）的精靈也會普通攻擊一下，倍率同效果值 0（2026-12-11 初心者之塔 2 傷害LOG：4 張回復／強化 AS 每下 ≈ ATK×1.1）
+    if (!as.fx.some((f) => f.type === "asDamage")) asEffect(st, u, { type: "asDamage", target: "single", eff: 0 }, ctx, target, mult);
   }
   if (!st.rules.selfDmgPanelBeforeAS) selfDmg();
   if (st.rules.lAfterAS) { checkL(st, "答題後", true); flushL(st, "答題後"); }

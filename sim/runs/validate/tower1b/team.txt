@@ -1,0 +1,6 @@
+(HP/ATK are pre-SS base; w1t1.json was read after the tutorial-forced 純屬性強化 SS: +4000 HP / +3000 ATK on all)
+1: 擬似魔導研究者拉茲瑪·克魯庫斯 | fire | AS 全體攻擊 (text 說明/garbled; sim floor2 text: 提升給予敵方全體的傷害+50) | SS 純屬性大魔術 無視技能反彈給予敵方全體火屬性傷害,單火越多加重(上限3200) cd11 | HP 4795 | ATK 8801
+2: 炎彗騎士伊格尼斯·波倫卡農 | fire | AS 連鎖攻擊 連續答對3題可特大幅提升給予敵方的傷害 | SS 大魔術 給予敵方全體終極火屬性傷害 cd8 / cd12 | HP 4332 | ATK 5332
+3: 炎彗騎士伊格尼斯·波倫卡農 | fire | (same as slot 2) | HP 4332 | ATK 5332
+4: 炎彗騎士伊格尼斯·波倫卡農 | fire | (same as slot 2) | HP 4332 | ATK 5332
+5: 盒裡的陰獸安格菈 | fire | AS 回復·防禦 火屬性全體HP13,5連;減輕10%全屬性傷害 | SS 純屬性強化 單火越多越強(上限3000,4000) cd8 (SS1 cd4) | HP 7815 | ATK 4915

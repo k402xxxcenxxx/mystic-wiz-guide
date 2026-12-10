@@ -96,3 +96,16 @@ test("複屬性 AS：題目顏色的屬性打全額，另一個屬性打一半",
   assert.ok(Math.abs(dealt("水") - 1000 * 1.01 * 2.0) < 1);
   assert.ok(Math.abs(dealt("火") - 1000 * 1.01 * 1.75) < 1);
 });
+
+// 2026-12-11 初心者之塔 2（tower2b/log.tsv＋w2t2.json）：回復／強化 AS 的 4 張卡答對時也各打一下，
+//   每下 ≈ ATK×1.05～1.19（連鎖 3～4，亂數 ±10%）；主線 3-1 沒有 AS 的 火之半人馬 也會打。
+test("AS 不是攻擊類、或沒有 AS 的精靈，答對時也會普通攻擊（效果值 0）", () => {
+  const heal = { name: "回復", short: "回", attr: ["火"], base: { hp: 1000, atk: 1000 - 200 }, potentials: [], lPotentials: [], as1: { fx: [{ type: "asHeal", pct: 10 }] } };
+  const none = { ...heal, name: "無", short: "無", as1: undefined };
+  for (const card of [heal, none]) {
+    const st = buildParty({ team: [{ card: "a" }] }, { cards: { a: card }, crystals: {} });
+    startBattle(st, { enemies: [{ pos: "中", hp: 1e9, attr: "光" }] }, 1);
+    runTurn(st, { ss: [], answer: { color: "火" } });
+    assert.ok(Math.abs(1e9 - st.enemies[0].hp - 1000 * 1.01) < 1);
+  }
+});

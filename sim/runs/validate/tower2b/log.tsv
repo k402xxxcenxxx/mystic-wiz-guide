@@ -1,0 +1,16 @@
+floor	wave	turn	chain	genre	attacker_slot	target_pos	part	type	value	answer_s	note
+2	1	1	1	演藝(fire)	1	right(brown hair)	fire	AS	13348	9.61	died
+2	1	1	1	演藝(fire)	1	left(dark hair)	fire	AS	12277	9.61	died; heal total 25337
+2	2	1	?	動漫遊戲(fire)	-	-	-	none	0	?	w2 turn1: log shows only enemy attack 1925, no our-attack lines; I answered 3年Z班, chain went 1->2; turn1 answer time unmeasured
+2	2	2	2	演藝(fire)	5	mid(blue)	fire	AS	7054	3.6	w2t2 (log label 2回合); died:right,left; heal 21206; mid survived
+2	2	2	2	演藝(fire)	4	mid(blue)	fire	AS	7274	3.6	w2t2 (log label 2回合); died:right,left; heal 21206; mid survived
+2	2	2	2	演藝(fire)	3	mid(blue)	fire	AS	6963	3.6	w2t2 (log label 2回合); died:right,left; heal 21206; mid survived
+2	2	2	2	演藝(fire)	2	left(purple)	fire	AS	7596	3.6	w2t2 (log label 2回合); died:right,left; heal 21206; mid survived
+2	2	2	2	演藝(fire)	1	right(light)	fire	AS	20101	3.6	w2t2 (log label 2回合); died:right,left; heal 21206; mid survived
+2	2	2	2	演藝(fire)	1	mid(blue)	fire	AS	21708	3.6	w2t2 (log label 2回合); died:right,left; heal 21206; mid survived
+2	2	2	2	演藝(fire)	1	left(purple)	fire	AS	19424	3.6	w2t2 (log label 2回合); died:right,left; heal 21206; mid survived
+2	2	3	3	演藝(fire)	5	mid(blue)	fire	AS	7092	unmeasured(manual tap)	w2t3 (log 3回合); mid survived; heal 7398; OCR failed so guessed answer 1
+2	2	3	3	演藝(fire)	4	mid(blue)	fire	AS	7565	unmeasured(manual tap)	w2t3 (log 3回合); mid survived; heal 7398; OCR failed so guessed answer 1
+2	2	3	3	演藝(fire)	3	mid(blue)	fire	AS	7047	unmeasured(manual tap)	w2t3 (log 3回合); mid survived; heal 7398; OCR failed so guessed answer 1
+2	2	3	3	演藝(fire)	2	mid(blue)	fire	AS	8042	unmeasured(manual tap)	w2t3 (log 3回合); mid survived; heal 7398; OCR failed so guessed answer 1
+2	2	3	3	演藝(fire)	1	mid(blue)	fire	AS	21118	unmeasured(manual tap)	w2t3 (log 3回合); mid survived; heal 7398; OCR failed so guessed answer 1

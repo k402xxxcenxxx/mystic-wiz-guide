@@ -148,10 +148,12 @@ test("引擎：統一強化依同屬性精靈數（5 隻＝上限）、融合強
   runTurn(st2, { ss: [{ pos: 1 }], answer: null });
   assert.equal(st2.party[0].statUp.hp, 4000 * 0.1); // 只有 1 種屬性 → 10%
 });
+// 不出手的單屬性隊友（AS 沒有攻擊的精靈答對時也會普通攻擊，所以用不同屬性讓牠不發動）
+const idle = { attr: ["水"] };
 test("引擎：悲嘆的憤怒依倒下隊友數、吸收依傷害回血", () => {
   const grief = { as1: { fx: parseAS("依照無法戰鬥的夥伴數巨幅提升攻擊力 [x130%]").fx } };
-  const a = team([grief, {}]); runTurn(a, { ss: [], answer: { color: "火" } });
-  const b = team([grief, {}]); b.party[1].dead = true; runTurn(b, { ss: [], answer: { color: "火" } });
+  const a = team([grief, idle]); runTurn(a, { ss: [], answer: { color: "火" } });
+  const b = team([grief, idle]); b.party[1].dead = true; runTurn(b, { ss: [], answer: { color: "火" } });
   assert.ok(Math.abs(dealt(b) / dealt(a) - 1.3) < 1e-9);
   const c = team([{ as1: { fx: parseAS("吸收敵人特大量HP（效果值：27）").fx } }]);
   c.party[0].hp = 1;
@@ -167,7 +169,7 @@ test("引擎：AS 句型變體——句中連鎖條件、擁有複屬性再提�
   // 連鎖 ≥7 時：隊友 +100，再加複屬性 +100 → 效果值 100 → 300；連鎖倍率另計
   assert.ok(Math.abs(dealt(high) / dealt(low) - (400 / 200) * (1.11 / 1.01)) < 1e-9);
   const pure = { as1: { fx: parseAS("提升給予敵方單體的傷害（效果值：100），隊伍中單屬性的精靈越多則再加重傷害（效果值：50）（上限：5階段）").fx } };
-  const p = team([pure, {}, {}]); p.chain = 0; runTurn(p, { ss: [], answer: { color: "火" } });
-  const base = team([{ as1: { fx: parseAS("提升給予敵方單體的傷害（效果值：100）").fx } }, {}, {}]); base.chain = 0; runTurn(base, { ss: [], answer: { color: "火" } });
+  const p = team([pure, idle, idle]); p.chain = 0; runTurn(p, { ss: [], answer: { color: "火" } });
+  const base = team([{ as1: { fx: parseAS("提升給予敵方單體的傷害（效果值：100）").fx } }, idle, idle]); base.chain = 0; runTurn(base, { ss: [], answer: { color: "火" } });
   assert.ok(Math.abs(dealt(p) / dealt(base) - 350 / 200) < 1e-9); // 3 隻單屬性 × 50
 });
