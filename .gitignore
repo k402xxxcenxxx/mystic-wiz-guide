@@ -3,3 +3,4 @@ __pycache__/
 sim/data/wiki/*.json
 sim/data/wiki/cards/
 tools/autoplay/data/
+sim/runs/validate/*/*.png

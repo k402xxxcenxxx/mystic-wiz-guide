@@ -72,7 +72,14 @@ def read_screen():
         pth = os.path.join(TMP, f'qo{i}.png'); im.crop((100, y - 40, 850, y + 40)).save(pth); paths.append(pth)
     res = ocr(paths); nq = len(rows)
     question = ''.join(l['text'] for r in res[:nq] for l in r)
-    return question, [''.join(l['text'] for l in r) for r in res[nq:]]
+    opts = [''.join(l['text'] for l in r) for r in res[nq:]]
+    miss = [i for i, o in enumerate(opts) if not o]
+    if miss:  # short answers (2-3 chars) sometimes come back empty: retry those crops at 2x
+        big = []
+        for i in miss:
+            c = Image.open(paths[nq + i]); pth = os.path.join(TMP, f'qo{i}x2.png'); c.resize((c.width * 2, c.height * 2)).save(pth); big.append(pth)
+        for i, r in zip(miss, ocr(big)): opts[i] = ''.join(l['text'] for l in r)
+    return question, opts
 
 def choose(question, opts):
     hits = lookup(question)

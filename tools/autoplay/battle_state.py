@@ -56,30 +56,23 @@ def read_panel_image(path):
         p = os.path.join(TMP, f'bs_{k}.png'); im.crop(box).save(p); ps.append(p)
     return parse_panel(*ocr(ps))
 
+BAR_W = 224  # full enemy HP bar width in px (same for 1/2/3-enemy layouts, measured 2026-12-10)
+
 def enemy_bars(path):
-    """Green HP bars of enemies -> [ratio]. Bar = green run + empty remainder up to the red border."""
+    """Green enemy HP bars on rows y≈578-586 -> [ratio], left to right.
+    shortcut: ratio = green length / fixed BAR_W; a bar under ~5% reads as gone. Re-measure BAR_W if the layout changes."""
     import numpy as np
     from PIL import Image
     a = np.asarray(Image.open(path).convert('RGB')).astype(int)
-    best = []
-    for y in range(555, 600, 3):
-        r = a[y]; g = (r[:, 1] > 140) & (r[:, 0] < 130) & (r[:, 2] < 110)
-        runs, x = [], 0
-        while x < len(g):
-            if g[x]:
-                s0 = x
-                while x < len(g) and g[x]: x += 1
-                if x - s0 > 3:
-                    e = x  # bar ends at its dark-red border pixel, e.g. (66,0,0)
-                    while e < min(len(g), x + 400) and not (r[e, 0] > 40 and r[e, 1] < 25 and r[e, 2] < 25): e += 1
-                    if e < len(g) and e < x + 400: runs.append((s0, x, e))
-            x += 1
-        best += [t for t in runs if t[2] - t[0] > 60]
-    bars = {}  # group runs from all scanned rows by their border x; keep widest green
-    for s, x, e in best:
-        k = next((k for k in bars if abs(k - e) < 6), e)
-        s0, x0 = bars.get(k, (s, x)); bars[k] = (min(s0, s), max(x0, x))
-    return [round((x - s) / (e - s), 3) for e, (s, x) in sorted(bars.items(), key=lambda t: t[1][0])]
+    bars = {}  # start x -> longest green run seen
+    for y in range(578, 588, 2):
+        r = a[y]; xs = np.where((r[:, 1] > 140) & (r[:, 0] < 130) & (r[:, 2] < 110))[0]
+        if not len(xs): continue
+        for seg in np.split(xs, np.where(np.diff(xs) > 2)[0] + 1):
+            if len(seg) < 12: continue  # circle edges / sparkles
+            k = next((k for k in bars if abs(k - seg[0]) < 8), int(seg[0]))
+            bars[k] = max(bars.get(k, 0), int(seg[-1] - seg[0] + 1))
+    return [round(min(1.0, w / BAR_W), 3) for _, w in sorted(bars.items())]
 
 AS_TAB = (453, 805)
 
@@ -106,7 +99,7 @@ if __name__ == '__main__':
         out = {n: read_panel_image(os.path.join(TMP, n + '.png')) for n in arg('offline').split(',')}
         out['enemies'] = enemy_bars(os.path.join(TMP, 'field.png'))
     else:
-        out = read_state(int(arg('battle')) if arg('battle') else None, '--as' in sys.argv)
+        out = read_state(arg('battle'), '--as' in sys.argv)
     js = json.dumps(out, ensure_ascii=False, indent=1)
     if arg('out'):
         open(arg('out'), 'w', encoding='utf-8').write(js)
