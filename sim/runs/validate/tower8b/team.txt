@@ -1,0 +1,22 @@
+Floor 8 "特殊變換問題類型" preset team (初心者之塔專用隊伍). All five show main 水 / sub 火 icon. Max HP / ATK read from w1t1.json (no LB/potential changes seen).
+Floor mechanics seen: all SS start fully charged (remaining 0); 4 waves; wave1 enemies fire/water, fire, fire/light; wave2 thunder/fire, fire (shield 30000 x? turns, 1 turn left at turn 4), thunder/dark; wave3 3x mono fire; wave4 thunder/fire, fire (shield), fire/light.
+
+slot1 戌年深受疼愛的天女犬巫女·戌居  HP 5375 ATK 7346
+  AS <全體攻擊> 給予敵方全體傷害(效果值:80)
+  SS1 AS倍率強化 (所需答對數 4題)  [description only "可以發動SS2"; text not shown]
+  SS2 AS倍率強化 隊伍中<主屬性:水、複屬性:火>精靈的AS攻擊倍率提升5回合,同屬性的精靈越多則又再提升(上限值:3倍) (所需答對數 8題)
+slot2 豔陽下游泳希瑞爾  HP 7675 ATK 6301
+  AS <回復> 問題類型擁有2種顏色以上時,回復火、水屬性全體隊友的HP(效果值:20)
+     (observed: 潛在回復 = 10% of each ally's maxHp every turn that fires, even on single-colour genres; clipped to missing HP)
+  SS 特殊變換問題類型 賦予問題類型增加連鎖數與技能充填的效果(效果值:1、1),問題類型的顏色越多則又再提升(上限值:3、2) (所需答對數 5題)
+slot3 閃耀的星霜之劍雅妮茉涅-弗拉爾  HP 6848 ATK 6684
+  AS <強化複屬性攻擊·強化種族攻擊> 提升水屬性隊友的攻擊力(效果值:50),複屬性為火屬性時又再提升(效果值:50);若為戰士時又再提升(效果值:30)
+  SS1 強化複屬性傷害 (所需答對數 6題)  [description only]
+  SS2 強化複屬性傷害 提升水屬性隊友的攻擊力5回合(效果值:100),複屬性為火屬性時又再提升(效果值:80) (所需答對數 9題)
+slot4 寒氣與熱氣的混沌賽羅浦斯特·V  HP 6355 ATK 7455
+  AS <連擊> 連續攻擊敵方單體3次(效果值:200),若回答快則再加重傷害(效果值:60)(上限:4階段)
+  SS1 變換問題類型 (所需答對數 4題)  [description only]
+  SS2 特殊變換問題類型 將問題類型化為火、水、雷屬性,並賦予減輕25%傷害的效果 (所需答對數 6題)
+slot5 寒氣與熱氣的混沌賽羅浦斯特·V (second copy, same card)  HP 6355 ATK 7455
+  same as slot4
+Not used: no SS cast in any floor-8 turn (no tutorial forced it).

@@ -81,3 +81,18 @@ test("屬性倍率：剋 1.5、同 1、被剋 0.5", async () => {
   const { aff } = await import("../engine.js");
   assert.deepEqual([aff("火", "雷"), aff("火", "火"), aff("火", "水")], [1.5, 1, 0.5]);
 });
+
+// 2026-12-11 初心者之塔 8（tower8b/log.tsv 傷害LOG）：水／火複屬性的 AS，每一下分成「水」「火」兩筆。
+//   除掉屬性倍率後，對上題目顏色的那筆 ≈ 另一筆的 2 倍（水題 27 組平均 ≈2.0；火題 3 組倒過來 ≈0.5）。
+test("複屬性 AS：題目顏色的屬性打全額，另一個屬性打一半", () => {
+  const card = { name: "犬巫女", short: "犬", attr: ["水", "火"], base: { hp: 1000, atk: 1000 - 200 }, potentials: [], lPotentials: [], as1: { fx: [{ type: "asDamage", target: "single", eff: 0 }] } };
+  const dealt = (color) => {
+    const st = buildParty({ team: [{ card: "a" }] }, { cards: { a: card }, crystals: {} });
+    startBattle(st, { enemies: [{ pos: "中", hp: 1e9, attr: "火" }] }, 1);
+    runTurn(st, { ss: [], answer: { color } });
+    return 1e9 - st.enemies[0].hp;
+  };
+  // 連鎖 1：×1.01。水題：水 1000×1.5 ＋ 火 500×1.0；火題：火 1000×1.0 ＋ 水 500×1.5
+  assert.ok(Math.abs(dealt("水") - 1000 * 1.01 * 2.0) < 1);
+  assert.ok(Math.abs(dealt("火") - 1000 * 1.01 * 1.75) < 1);
+});
