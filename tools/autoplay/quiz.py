@@ -1,5 +1,6 @@
 """Answer the on-screen 4-choice quiz: screenshot -> OCR -> wiki bank lookup -> tap.
-usage: python quiz.py [--tap] [--log FILE]   (prints question, options, chosen)"""
+usage: python quiz.py [--tap] [--log FILE]   (prints question, options, chosen)
+       python quiz.py --battle --go GX GY [--rec PREFIX [SECS]]   (tap genre at full-res GX,GY, then answer as soon as the question is readable)"""
 import json, os, re, subprocess, sys, time, unicodedata, difflib, collections
 HERE = os.path.dirname(os.path.abspath(__file__))
 ADB = os.path.expandvars(r'%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe')
@@ -89,7 +90,7 @@ def choose(question, opts):
     k = max(range(4), key=lambda i: sc[i])
     return (k if sc[k] >= 0.5 else None), hits
 
-if __name__ == '__main__' and '--n' not in sys.argv and '--auto' not in sys.argv:
+if __name__ == '__main__' and not {'--n', '--auto', '--go'} & set(sys.argv):
     t0 = time.time(); q, o = read_screen(); k, hits = choose(q, o)
     if k is None and len(q) > 6: note_miss(q, o)
     print('Q:', q); print('O:', o); print('hit:', [(round(s, 2), a) for s, a, _ in hits]); print('pick:', None if k is None else k + 1, f'{time.time()-t0:.1f}s')
@@ -156,3 +157,29 @@ def battle_loop(n):
 
 if __name__ == '__main__' and '--auto' in sys.argv:
     battle_loop(int(sys.argv[sys.argv.index('--auto') + 1]))
+
+def go(gx, gy, rec=None, secs=16):
+    """One call per turn: tap genre (full-res gx,gy), poll until the question is readable, answer at once.
+    The model round-trips between separate calls cost seconds; the in-game speed bonus needs an answer within ~4 s.
+    rec=PREFIX also screen-records the attack (a.sh rec) and starts recording before the answer tap."""
+    bank()  # load before the question shows up
+    subprocess.run([ADB, 'shell', 'input', 'tap', str(gx), str(gy)]); t0 = time.time()
+    k = None; q, o = '', []
+    while time.time() - t0 < 8:
+        q, o = read_screen()
+        if len(q) > 6 and sum(map(bool, o)) == 4:
+            k, hits = choose(q, o)
+            if k is not None: break
+    if k is None:
+        print('Q:', q, 'O:', o, 'pick: None (not tapped)'); return
+    y = OPT_Y[k]
+    if rec:
+        sh = os.path.join(HERE, 'a.sh')
+        subprocess.Popen(['bash', sh, 'rec', rec, str(secs), '450', str(y)]).wait()
+    else:
+        subprocess.run([ADB, 'shell', 'input', 'tap', '450', str(y)])
+    print('Q:', q); print('pick:', k + 1, o[k], f'answered {time.time() - t0:.1f}s after genre tap')
+
+if __name__ == '__main__' and '--go' in sys.argv:
+    i = sys.argv.index('--go'); r = sys.argv.index('--rec') if '--rec' in sys.argv else None
+    go(int(sys.argv[i + 1]), int(sys.argv[i + 2]), sys.argv[r + 1] if r else None, int(sys.argv[r + 2]) if r and len(sys.argv) > r + 2 and sys.argv[r + 2].isdigit() else 16)
