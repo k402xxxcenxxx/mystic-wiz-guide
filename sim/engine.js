@@ -495,7 +495,8 @@ function ssEffect(st, u, f, ctx, meta) {
       targets.forEach((x) => {
         const before = maxHp(st, x);
         x.statUp = { hp: Math.min(cap, x.statUp.hp + addH), atk: Math.min(cap, x.statUp.atk + addA) };
-        x.hp = Math.max(1, x.hp + maxHp(st, x) - before);
+        // 不超過上限：施放者同時離開 L、HP 上限先變小時會溢出（2026-12-10 初心者之塔 2 實測補到全滿）
+        x.hp = Math.min(maxHp(st, x), Math.max(1, x.hp + maxHp(st, x) - before));
       });
       if (!meta.wasLB && f.selfChargeIfNotLB) addCharge(st, u, f.selfChargeIfNotLB);
       log(st, `　　能力提升（${targets.map((x) => x.name).join("、") || "無對象"}）攻 +${fmt(addA)}／HP +${fmt(addH)}`);
