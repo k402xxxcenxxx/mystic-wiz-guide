@@ -60,3 +60,17 @@ test("能力值提升（依屬性數／精靈數放大的那種）不疊加；�
   assert.deepEqual(st.party.map((u) => maxHp(st, u)), max0.map((m) => m + 3500));
   assert.deepEqual(st.party.map((u) => maxHp(st, u) - u.hp), [0, 100, 0, 0, 0]);
 });
+
+// 2026-12-10 主線 1-1（story1c/w3t1.json＋錄影 r2）：卡多琳 AS「消耗全體隊友MAXHP的10%」
+//   畫面上每人扣 350／350／322／209／194＝floor(MAXHP×10%)；放兩次後 3225→2581（不是 2580）。
+test("AS 代價：每人扣 floor(MAXHP×N%)，連放兩次各自捨去", () => {
+  const card = (name, hp, attr) => ({ name, short: name, attr, base: { hp: hp - 200, atk: 100 }, potentials: [], lPotentials: [] }); // 瑪娜 +200
+  const nurse = { ...card("卡多琳", 3225, ["水", "雷"]), as1: { fx: [{ type: "asTeamCost", pct: 10 }] } };
+  const db = { cards: { a: card("a", 3501, ["水"]), b: card("b", 3506, ["水"]), c: nurse, d: card("d", 2097, ["水"]), e: card("e", 1947, ["火"]) }, crystals: {} };
+  const st = buildParty({ team: ["a", "b", "c", "d", "e"].map((c) => ({ card: c })) }, db);
+  startBattle(st, { enemies: [{ pos: "中", hp: 1e9, attr: "火", atkTurn: 99 }] }, 1);
+  runTurn(st, { ss: [], answer: { color: "雷" } });
+  assert.deepEqual(st.party.map((u) => maxHp(st, u) - u.hp), [350, 350, 322, 209, 194]);
+  runTurn(st, { ss: [], answer: { color: "雷" } });
+  assert.deepEqual(st.party.map((u) => u.hp), [2801, 2806, 2581, 1679, 1559]);
+});

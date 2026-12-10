@@ -755,7 +755,8 @@ function asEffect(st, u, f, ctx, target, mult) {
     }
     case "asTeamCost": { // AS 的代價：消耗全體隊友 MAXHP 的 N%（累計承受傷害次數夠多時降低）
       const pct = f.reduced && condOK(st, u, { hitsTakenAtLeast: f.reduced.hitsTakenAtLeast }) ? f.reduced.pct : f.pct;
-      st.party.filter((x) => !x.dead).forEach((x) => { x.hp = Math.max(1, x.hp - maxHp(st, x) * pct / 100); });
+      // 每人扣 floor(MAXHP×N%)（2026-12-10 主線 1-1 實測：3225→扣 322、2097→209、1947→194）
+      st.party.filter((x) => !x.dead).forEach((x) => { x.hp = Math.max(1, x.hp - Math.floor(maxHp(st, x) * pct / 100)); });
       break;
     }
     case "asSelfCharge": addCharge(st, u, pick(f.value, ctx)); break;
