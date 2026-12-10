@@ -36,6 +36,11 @@ def lookup(q):
     best.sort(reverse=True)
     return [(s, items[j][1], items[j][0]) for s, j in best[:3]]
 
+def note_miss(q, o):
+    # questions the wiki bank lacks -> later contrib/ draft
+    with open(os.path.join(HERE, 'data', 'misses.jsonl'), 'a', encoding='utf-8') as f:
+        f.write(json.dumps(dict(q=q, opts=o, t=time.strftime('%F %T')), ensure_ascii=False) + '\n')
+
 def shot(path):
     with open(path, 'wb') as f: subprocess.run([ADB, 'exec-out', 'screencap', '-p'], stdout=f)
 
@@ -79,6 +84,7 @@ def choose(question, opts):
 
 if __name__ == '__main__' and '--n' not in sys.argv and '--auto' not in sys.argv:
     t0 = time.time(); q, o = read_screen(); k, hits = choose(q, o)
+    if k is None and len(q) > 6: note_miss(q, o)
     print('Q:', q); print('O:', o); print('hit:', [(round(s, 2), a) for s, a, _ in hits]); print('pick:', None if k is None else k + 1, f'{time.time()-t0:.1f}s')
     if '--tap' in sys.argv and k is not None:
         subprocess.run([ADB, 'shell', 'input', 'tap', '450', str(OPT_Y[k])])
@@ -103,7 +109,7 @@ def run(n, logf):
             print('no question on screen; stopping'); break
         t0 = time.time(); k, hits = choose(q, o)
         guess = k is None
-        if guess: k = 0
+        if guess: k = 0; note_miss(q, o)
         subprocess.run([ADB, 'shell', 'input', 'tap', '450', str(OPT_Y[k])])
         time.sleep(1.2)
         p = os.path.join(TMP, 'qa.png'); shot(p); sc = score(Image.open(p))
@@ -131,6 +137,7 @@ def battle_loop(n):
                 if k is not None: break
                 time.sleep(0.7); q, o = read_screen(); k, hits = choose(q, o)
             guess = k is None; k = 0 if guess else k
+            if guess: note_miss(q, o)
             subprocess.run([ADB, 'shell', 'input', 'tap', '450', str(OPT_Y[k])])
             stats['n'] += 1; stats['hit'] += (not guess)
             open(logf, 'a', encoding='utf-8').write(json.dumps(dict(q=q, opts=o, hit=[(round(s, 2), a) for s, a, _ in hits], pick=k + 1, guess=guess), ensure_ascii=False) + '\n')
