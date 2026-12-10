@@ -1,5 +1,5 @@
 """Read the battle state from the screen -> JSON shaped like sim/cli.js --start.
-usage: python battle_state.py [--battle=N] [--out=FILE]   (game must be on the genre-select screen)
+usage: python battle_state.py [--battle=N] [--out=FILE] [--as]   (game must be on the genre-select screen)
        python battle_state.py --offline=p1_ss,p2_ss,...    (parse saved full-res screenshots in %TEMP%/wiz)
 Spirit stats come from each spirit's detail panel (exact numbers). Enemy HP is only a bar on screen,
 so enemies get a ratio. shortcut: attack-turn digits and chain are not read (Windows OCR can't read a
@@ -81,14 +81,22 @@ def enemy_bars(path):
         s0, x0 = bars.get(k, (s, x)); bars[k] = (min(s0, s), max(x0, x))
     return [round((x - s) / (e - s), 3) for e, (s, x) in sorted(bars.items(), key=lambda t: t[1][0])]
 
-def read_state(battle=None):
+AS_TAB = (453, 805)
+
+def read_state(battle=None, with_as=False):
     from PIL import Image
     f = os.path.join(TMP, 'bs_field.png'); shot(f)
     state = {'allies': {}, 'enemies': [{'hpRatio': r} for r in enemy_bars(f)]}
     for i, x in enumerate(SPIRIT_X):
         tap(x, SPIRIT_Y); time.sleep(1.0)
         p = os.path.join(TMP, f'bs_p{i + 1}.png'); shot(p)
-        s = read_panel_image(p); tap(*CLOSE); time.sleep(0.6)
+        s = read_panel_image(p)
+        if with_as:  # AS tab text (once per battle is enough; adds ~2 s per spirit)
+            tap(*AS_TAB); time.sleep(0.8); pa = os.path.join(TMP, f'bs_p{i + 1}_as.png'); shot(pa)
+            from PIL import Image
+            q = os.path.join(TMP, 'bs_asb.png'); Image.open(pa).crop(SKILL_BOX).save(q)
+            s['as'] = [l['text'] for l in sorted(ocr([q])[0], key=lambda l: (l['y'], l['x']))]
+        tap(*CLOSE); time.sleep(0.6)
         state['allies'][s.pop('name') or f'#{i + 1}'] = s
     return {'battle': battle, 'note': f'read from screen {time.strftime("%F %T")}', 'state': state}
 
@@ -98,7 +106,7 @@ if __name__ == '__main__':
         out = {n: read_panel_image(os.path.join(TMP, n + '.png')) for n in arg('offline').split(',')}
         out['enemies'] = enemy_bars(os.path.join(TMP, 'field.png'))
     else:
-        out = read_state(int(arg('battle')) if arg('battle') else None)
+        out = read_state(int(arg('battle')) if arg('battle') else None, '--as' in sys.argv)
     js = json.dumps(out, ensure_ascii=False, indent=1)
     if arg('out'):
         open(arg('out'), 'w', encoding='utf-8').write(js)
