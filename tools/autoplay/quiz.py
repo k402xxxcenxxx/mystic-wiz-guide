@@ -1,0 +1,144 @@
+"""Answer the on-screen 4-choice quiz: screenshot -> OCR -> wiki bank lookup -> tap.
+usage: python quiz.py [--tap] [--log FILE]   (prints question, options, chosen)"""
+import json, os, re, subprocess, sys, time, unicodedata, difflib, collections
+HERE = os.path.dirname(os.path.abspath(__file__))
+ADB = os.path.expandvars(r'%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe')
+TMP = os.path.join(os.environ['TEMP'], 'wiz'); os.makedirs(TMP, exist_ok=True)
+Q_BOX = (30, 600, 870, 890); OPT_Y = [1017, 1148, 1279, 1409]
+if '--battle' in sys.argv:  # in-battle layout (question panel sits lower)
+    Q_BOX = (20, 670, 880, 895); OPT_Y = [1033, 1163, 1292, 1422]
+
+def norm(s):
+    s = unicodedata.normalize('NFKC', s)
+    return re.sub(r'[\s\W_]+', '', s).lower()
+
+_bank = None
+def bank():
+    global _bank
+    if _bank: return _bank
+    rows = json.load(open(os.path.join(HERE, 'data', 'quiz-四選一.json'), encoding='utf-8'))
+    items = []; idx = collections.defaultdict(list)
+    for r in rows:
+        if len(r) < 4: continue
+        q = norm(r[2]); items.append((q, r[3], r[1]))
+        for i in range(len(q) - 1): idx[q[i:i + 2]].append(len(items) - 1)
+    _bank = (items, idx); return _bank
+
+def lookup(q):
+    items, idx = bank(); qn = norm(q)
+    cnt = collections.Counter()
+    for i in range(len(qn) - 1):
+        post = set(idx.get(qn[i:i + 2], ()))
+        for j in post: cnt[j] += 1.0 / (1 + len(post)) ** 0.5
+    best = []
+    for j, _ in cnt.most_common(60):
+        best.append((difflib.SequenceMatcher(None, qn, items[j][0]).ratio(), j))
+    best.sort(reverse=True)
+    return [(s, items[j][1], items[j][0]) for s, j in best[:3]]
+
+def shot(path):
+    with open(path, 'wb') as f: subprocess.run([ADB, 'exec-out', 'screencap', '-p'], stdout=f)
+
+def ocr(paths):
+    r = subprocess.run(['powershell', '-NoProfile', '-File', os.path.join(HERE, 'ocr.ps1'), *paths], capture_output=True)
+    return [x['lines'] or [] for x in json.loads(r.stdout.decode('utf-8-sig') or '[]')]
+
+def text_rows(im):
+    """Row bands of light text in the question panel. OCR mis-reads a multi-line block as vertical text, so each line is OCR'd alone."""
+    import numpy as np
+    a = np.asarray(im.convert('L'))[:, 40:-40] > 190
+    on = a.sum(axis=1) >= 3; rows = []; y = 0; n = len(on)
+    while y < n:
+        if on[y]:
+            y0 = y
+            while y < n and (on[y] or (y + 1 < n and on[min(n - 1, y + 6)])): y += 1
+            if y - y0 >= 18: rows.append((max(0, y0 - 6), min(n, y + 6)))
+        y += 1
+    return rows
+
+def read_screen():
+    from PIL import Image
+    p = os.path.join(TMP, 'qs.png'); shot(p); im = Image.open(p)
+    qbox = im.crop(Q_BOX); rows = text_rows(qbox.crop((0, 0, qbox.width, qbox.height - 45)))[:4]  # drop category/score strip
+    paths = []
+    for i, (a, b) in enumerate(rows):
+        pth = os.path.join(TMP, f'ql{i}.png'); qbox.crop((0, a, qbox.width, b)).save(pth); paths.append(pth)
+    for i, y in enumerate(OPT_Y):  # one crop per option: stacked short options are otherwise read as vertical text
+        pth = os.path.join(TMP, f'qo{i}.png'); im.crop((100, y - 40, 850, y + 40)).save(pth); paths.append(pth)
+    res = ocr(paths); nq = len(rows)
+    question = ''.join(l['text'] for r in res[:nq] for l in r)
+    return question, [''.join(l['text'] for l in r) for r in res[nq:]]
+
+def choose(question, opts):
+    hits = lookup(question)
+    if not hits or hits[0][0] < 0.6: return None, hits
+    ans = norm(hits[0][1])
+    sc = [difflib.SequenceMatcher(None, ans, norm(o)).ratio() if o else 0 for o in opts]
+    k = max(range(4), key=lambda i: sc[i])
+    return (k if sc[k] >= 0.5 else None), hits
+
+if __name__ == '__main__' and '--n' not in sys.argv and '--auto' not in sys.argv:
+    t0 = time.time(); q, o = read_screen(); k, hits = choose(q, o)
+    print('Q:', q); print('O:', o); print('hit:', [(round(s, 2), a) for s, a, _ in hits]); print('pick:', None if k is None else k + 1, f'{time.time()-t0:.1f}s')
+    if '--tap' in sys.argv and k is not None:
+        subprocess.run([ADB, 'shell', 'input', 'tap', '450', str(OPT_Y[k])])
+
+def score(im):
+    # OCR can't read the lone digit; use the number box pixels (changes only when 答對數 goes up)
+    return im.crop((770, 85, 830, 130)).convert('L').resize((12, 9)).tobytes()
+
+def run(n, logf):
+    """Answer n questions in a row; log JSONL. correct = on-screen 答對數 went up."""
+    from PIL import Image
+    prev = None; stats = collections.Counter()
+    p0 = os.path.join(TMP, 'qb.png'); shot(p0); prev = score(Image.open(p0))
+    for i in range(n):
+        for _ in range(6):
+            q, o = read_screen()
+            if len(q) > 6 and all(o):
+                q2, o2 = read_screen()
+                if q2 == q and o2 == o: break
+            time.sleep(1.0)
+        else:
+            print('no question on screen; stopping'); break
+        t0 = time.time(); k, hits = choose(q, o)
+        guess = k is None
+        if guess: k = 0
+        subprocess.run([ADB, 'shell', 'input', 'tap', '450', str(OPT_Y[k])])
+        time.sleep(1.2)
+        p = os.path.join(TMP, 'qa.png'); shot(p); sc = score(Image.open(p))
+        correct = prev is not None and max(abs(a - b) for a, b in zip(sc, prev)) > 40
+        prev = sc
+        stats['n'] += 1; stats['hit'] += (not guess); stats['correct'] += correct
+        rec = dict(q=q, opts=o, hit=[(round(s, 2), a) for s, a, _ in hits], pick=k + 1, guess=guess, correct=correct)
+        open(logf, 'a', encoding='utf-8').write(json.dumps(rec, ensure_ascii=False) + '\n')
+        print(i + 1, 'hit' if not guess else 'GUESS', 'OK' if correct else 'WRONG', q[:30], flush=True)
+        time.sleep(2.5)
+    print(dict(stats))
+
+if __name__ == '__main__' and '--n' in sys.argv:
+    run(int(sys.argv[sys.argv.index('--n') + 1]), os.path.join(TMP, 'quiz-log.jsonl'))
+
+def battle_loop(n):
+    """Rough in-battle driver: pick first genre, answer, dismiss popups. Logs hit/guess per question."""
+    stats = collections.Counter(); logf = os.path.join(TMP, 'battle-quiz-log.jsonl')
+    for i in range(n * 3):
+        if stats['n'] >= n: break
+        q, o = read_screen()
+        if len(q) > 6 and all(o):
+            k, hits = choose(q, o)
+            for _ in range(3):  # garbled mid-animation read -> re-read before giving up
+                if k is not None: break
+                time.sleep(0.7); q, o = read_screen(); k, hits = choose(q, o)
+            guess = k is None; k = 0 if guess else k
+            subprocess.run([ADB, 'shell', 'input', 'tap', '450', str(OPT_Y[k])])
+            stats['n'] += 1; stats['hit'] += (not guess)
+            open(logf, 'a', encoding='utf-8').write(json.dumps(dict(q=q, opts=o, hit=[(round(s, 2), a) for s, a, _ in hits], pick=k + 1, guess=guess), ensure_ascii=False) + '\n')
+            print(stats['n'], 'hit' if not guess else 'GUESS', q[:30], flush=True); time.sleep(5)
+        else:
+            subprocess.run([ADB, 'shell', 'input', 'tap', '250', '1092']); time.sleep(1.5)  # genre button
+            subprocess.run([ADB, 'shell', 'input', 'tap', '450', '875']); time.sleep(2)
+    print(dict(stats))
+
+if __name__ == '__main__' and '--auto' in sys.argv:
+    battle_loop(int(sys.argv[sys.argv.index('--auto') + 1]))

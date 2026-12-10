@@ -2,3 +2,4 @@ __pycache__/
 *.pyc
 sim/data/wiki/*.json
 sim/data/wiki/cards/
+tools/autoplay/data/
