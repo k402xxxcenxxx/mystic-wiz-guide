@@ -151,3 +151,21 @@ test("AS 連擊：效果值平分到每一下", () => {
   runTurn(st, { ss: [], answer: { color: "火" } });
   assert.ok(Math.abs(1e9 - st.enemies[0].hp - 1000 * 2.0 * 1.01) < 1e-6);
 });
+
+// 2026-12-11 塔 5 w3t1：賽羅「回復雷屬性隊友的HP（效果值：3），屬性越多則回復更多（效果值：2）（上限：5階段）」5 屬性 → 13%，五個值完全一致
+test("AS 回復：屬性越多則回復更多（perCount）；複屬性回復更多只加在符合的隊友", async () => {
+  const { parseAS } = await import("../skillfx.js");
+  const heal = parseAS("回復雷屬性隊友的HP（效果值：3），隊伍中精靈持有的屬性越多則回復更多（效果值：2）（上限：5階段）");
+  assert.equal(heal.status, "full");
+  const attrs = [["雷", "火"], ["水", "雷"], ["光", "雷"], ["雷", "闇"], ["雷"]];
+  const maxes = [7085, 8855, 8455, 7955, 9955];
+  const cards = Object.fromEntries(attrs.map((a, i) => [i, { name: "c" + i, short: "c" + i, attr: a, base: { hp: maxes[i] - 200, atk: 1000 }, potentials: [], lPotentials: [], ...(i === 3 ? { as1: { fx: heal.fx } } : {}) }]));
+  const st = buildParty({ team: attrs.map((_, i) => ({ card: String(i) })) }, { cards, crystals: {} });
+  startBattle(st, { enemies: [{ pos: "中", hp: 1e9, attr: "火" }] }, 1);
+  st.party.forEach((u) => { u.hp = 1; });
+  runTurn(st, { answer: { color: "雷" } });
+  assert.deepEqual(st.party.map((u) => u.hp - 1), [921, 1151, 1099, 1034, 1294]);
+  const sub = parseAS("回復水屬性隊友的HP（效果值：9），複屬性為光屬性時回復更多（效果值：8）");
+  assert.equal(sub.status, "full");
+  assert.deepEqual(sub.fx[0].subBonus, { attrs: ["光"], except: false, value: 8 });
+});

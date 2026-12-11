@@ -493,6 +493,7 @@ function useSS(st, u, want) {
 }
 
 function ssEffect(st, u, f, ctx, meta) {
+  if (f.cond && !condOK(st, u, f.cond)) return; // 例：「HP100%時消耗全體隊友MAXHP」
   const alive = targetsOf(st);
   const R = st.rules.rand;
   switch (f.type) {
@@ -786,8 +787,9 @@ function asEffect(st, u, f, ctx, target, mult) {
   if (!condOK(st, u, f.cond, ctx.colors)) return;
   switch (f.type) {
     case "asHeal": {
-      const pct = (pick(f.pct, ctx) + extraSum(st, u, f.extra, "eff", ctx.colors)) * advFor(st, u).heal;
-      st.party.filter((x) => !x.dead && matches(st, f.filter, x) && attrMatch(f.filter, x)).forEach((x) => healUnit(st, x, maxHp(st, x) * pct / 100));
+      // 「屬性／精靈越多則回復更多」(perCount) 加到全體；「複屬性為 X 時回復更多」(subBonus) 只加在符合的隊友
+      const pct = (pick(f.pct, ctx) + extraSum(st, u, f.extra, "eff", ctx.colors) + perCountSum(st, f.perCount)) * advFor(st, u).heal;
+      st.party.filter((x) => !x.dead && matches(st, f.filter, x) && attrMatch(f.filter, x)).forEach((x) => healUnit(st, x, maxHp(st, x) * (pct + (f.subBonus && subBonusOK(x, f.subBonus) ? f.subBonus.value * advFor(st, u).heal : 0)) / 100));
       log(st, `　　${u.name} 回復 ${pct.toFixed(1)}%`);
       break;
     }
@@ -827,7 +829,7 @@ function asEffect(st, u, f, ctx, target, mult) {
       break;
     }
     case "asSelfCharge": addCharge(st, u, pick(f.value, ctx)); break;
-    case "asPartyReduce": st.team.asReduce = Math.min(f.cap, pick(f.value, ctx) * Math.min(ctx.attrCount, f.stages)); break;
+    case "asPartyReduce": st.team.asReduce = Math.max(st.team.asReduce || 0, Math.min(f.cap, pick(f.value, ctx) * Math.min(ctx.attrCount, f.stages))); break; // 多個來源取大（推測；未實測）
     case "asAllyBlock": st.team.allyBlock = pick(f.value, ctx); st.team.allyBlockTurns = f.turns; st.team.allyBlockMode = "subtract"; break;
     case "asChain": st.team.chainTemp = (st.team.chainTemp || 0) + pick(f.value, ctx); break; // EX-AS「增加連鎖數（持續 1 回合）」：只加在當回合的 AS 傷害，不計入敵人看的連鎖數（5-1 實戰第 2 戰沒有被 C≥10 詛咒）
     case "asRightNeighborMult": break; // 由 answer() 對右邊隊友套用
