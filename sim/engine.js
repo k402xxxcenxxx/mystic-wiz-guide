@@ -292,6 +292,7 @@ export function condOK(st, u, cond, colors = 1) {
   if (cond.hpBelow != null && hpPct > cond.hpBelow) return false;
   if (cond.hpAbove != null && hpPct < cond.hpAbove) return false;
   if (cond.cursed && !(u.curse > 0)) return false;
+  if (cond.poisoned && !(u.poison > 0)) return false;
   if (cond.leader && u.slot !== 0) return false;
   if (cond.colorsAtLeast != null && colors < cond.colorsAtLeast) return false;
   if (cond.hitsTakenAtLeast != null && (st.hitsTaken || 0) < cond.hitsTakenAtLeast) return false;
@@ -320,6 +321,7 @@ const attrMatch = (filter, u) => !filter?.attrs || u.attrs.some((a) => filter.at
 export function whoMatch(u, who) {
   if (!who) return true;
   if (who.or) return who.or.some((w) => whoMatch(u, w));
+  if (who.races) return who.races.includes(u.card.race) !== !!who.except; // 種族對象（第五批）
   if (who.pure) return u.attrs.length === 1 && u.attrs[0] === who.pure;
   if (who.hasSub) return u.attrs.length > 1;
   if (who.main && u.attrs[0] !== who.main) return false;
@@ -591,6 +593,7 @@ function ssEffect(st, u, f, ctx, meta) {
       pct += extraSum(st, u, f.extra, "value");
       if (f.extraByAttrs) pct += f.extraByAttrs * tier(ATTR_SCALE, ctx.attrCount);
       if (f.extraByPure) pct += (f.extraByPure.alt && condOK(st, u, f.extraByPure.alt.cond) ? f.extraByPure.alt.max : f.extraByPure.max) * tier(ATTR_SCALE, st.party.filter((x) => !x.dead && x.attrs.length === 1 && x.attrs[0] === f.extraByPure.attr).length);
+      if (f.perAttr) pct += f.perAttr * Math.min(5, ctx.attrCount); // 隊伍持有的屬性越多每種 +N（推測）
       if (f.perAlive) pct += f.perAlive * st.party.filter((x) => !x.dead).length;                     // 犧牲魔術：精靈數×N
       for (const b of f.byCounter || []) pct += b.max * Math.min(1, (st.counters?.[b.counter] || 0) / b.cap); // 依任務累計數字（線性；推測）
       if (f.perColor) pct += f.perColor * (ctx.colors ?? attrCount(st)); // 消耗問題類型：每種屬性給一份（推測：SS 當下盤面顏色未知，用隊伍屬性種類數）
@@ -668,7 +671,7 @@ function ssEffect(st, u, f, ctx, meta) {
     // --- 機制類 ---
     case "asMult": { // AS 倍率強化：上限 R 倍，依同屬性精靈數取 1+(R−1)×比例
       const R = f.alt && condOK(st, u, f.alt.cond) ? f.alt.max : f.max;
-      const mult = 1 + (R - 1) * tier(UNIFY_SCALE, countWho(st, f.who));
+      const mult = f.flat ? R : 1 + (R - 1) * tier(UNIFY_SCALE, countWho(st, f.who)); // flat：維基寫死倍率（不看同屬性數）
       (st.team.asMults ||= []).push({ who: f.who, mult, turns: f.turns });
       log(st, `　　AS 倍率 ×${mult.toFixed(2)}（${f.turns} 回合）`);
       break;
@@ -683,7 +686,7 @@ function ssEffect(st, u, f, ctx, meta) {
       for (const g of lastSS.ss.fx) if (g.type !== "copySkill") ssEffect(st, u, g, ctx, { ...meta, ss: lastSS.ss });
       break;
     }
-    case "regen": st.team.regen = { pct: f.pct, turns: f.turns }; break;
+    case "regen": (st.team.regens ||= []).push({ pct: f.pct, turns: f.turns }); break; // 可同時有多段（N連鎖時又再逐漸回復）
     case "chargeTeam": st.party.filter((x) => !x.dead && attrMatch(f.filter, x)).forEach((x) => addCharge(st, x, f.value)); log(st, `　　充能 +${f.value}`); break;
     case "chargeSelf": addCharge(st, u, f.value); break;
     case "chargeOne": { // 「使一位隊友縮短…」：可指定 → 給離 SS 最遠的隊友（推測的最佳用法）
@@ -697,7 +700,7 @@ function ssEffect(st, u, f, ctx, meta) {
     case "atkBuff": {
       const v = (f.value + extraSum(st, u, f.extra, "value")) * scaleOf(st, f);
       // byCounter：累計數字線性推到上限；perEvent：每發生一次（最後一擊／解答給傷）加 per、上限 cap——都在使用時才算（推測）
-      (st.team.buffs ||= []).push({ value: v, turns: f.turns, filter: f.filter, who: f.who, owner: f.self ? u : null, subBonus: f.subBonus, byCounter: f.byCounter, perEvent: (f.perEvent || []).map((p) => ({ ...p, base: st.counters?.[p.counter] || 0 })) });
+      (st.team.buffs ||= []).push({ value: v, turns: f.turns, filter: f.filter, who: f.who, owner: f.self ? u : null, subBonus: f.subBonus, raceBonus: f.raceBonus, byCounter: f.byCounter, perEvent: (f.perEvent || []).map((p) => ({ ...p, base: st.counters?.[p.counter] || 0 })) });
       log(st, `　　攻擊提升 +${fmt(v)}（${f.turns} 回合）`);
       break;
     }
@@ -732,7 +735,7 @@ function ssEffect(st, u, f, ctx, meta) {
     }
     case "crit": st.team.crit = { turns: Math.max(st.team.crit?.turns || 0, f.turns), always: f.always || st.team.crit?.always }; log(st, `　　爆擊${f.always ? "必定" : "（低機率）"} ${f.turns} 回合`); break;
     case "attrWeaken": for (const e of alive) for (const at of f.attr === "all" ? ["火", "水", "雷", "光", "闇", "無"] : [f.attr]) { e.weaken[at] = pick(f.value, ctx); e.weakenTurns[at] = f.turns; } log(st, `　　敵全體 ${f.attr === "all" ? "全屬性" : f.attr} 弱化 ×${1 + pick(f.value, ctx) / 100}`); break;
-    case "dispel": for (const e of alive) { e.barrier = {}; e.block = 0; } break;
+    case "dispel": for (const e of f.single ? alive.slice(0, 1) : alive) { /* 單體：推測＝第一隻 */ e.barrier = {}; e.block = 0; } break;
     default: unsupported(st, `SS 效果 ${f.type}`);
   }
 }
@@ -866,12 +869,16 @@ function asBuffFor(st, u) {
     for (const x of b.perEvent || []) v += Math.min(x.cap, x.per * ((st.counters?.[x.counter] || 0) - x.base));
     if (b.subBonus && subBonusOK(u, b.subBonus)) v += b.subBonus.value;
     if (b.whoBonus && whoMatch(u, b.whoBonus.who)) v += b.whoBonus.value;
-    if (b.raceBonus && b.raceBonus.races.includes(u.card.race)) v += b.raceBonus.eff;
+    if (b.raceBonus && b.raceBonus.races.includes(u.card.race) !== !!b.raceBonus.except) v += b.raceBonus.eff;
     if (b.exBonus && u.card.ex) v += b.exBonus; // EX-AS 的精靈另有數值（推測）
   }
   return v;
 }
 // 「擁有複屬性的精靈又再提升」／「複屬性為 X 屬性（以外）時」
+// hitsAlt：單一 {cond,hits} 或陣列（取最後一個成立的；第五批）
+function altHits(st, u, alt, colors) { const ok = [].concat(alt || []).filter((a) => condOK(st, u, a.cond, colors)); return ok.length ? ok[ok.length - 1].hits : null; }
+// 「給予X屬性敵方的特效傷害（X是隊伍內持有的屬性），X數量越多又再提升」：敵人屬性在隊伍裡才加；每多一隻同屬性隊友 +per，最多 5 隻（推測：X 數量＝同屬性精靈數）
+function teamSpecialOf(st, e, ts, ctx) { const k = st.party.filter((x) => !x.dead && x.attrs.includes(e.attr)).length; return k ? pick(ts.eff, ctx) + (ts.per || 0) * Math.min(5, k) : 0; }
 function subBonusOK(u, sb) {
   const sub = u.attrs[1];
   if (sb.any) return !!sub;
@@ -882,7 +889,7 @@ function subBonusOK(u, sb) {
 function perCountSum(st, list) {
   let v = 0;
   for (const p of list || []) {
-    const k = p.attrs ? attrCount(st) : p.races ? st.party.filter((x) => !x.dead && p.races.includes(x.card.race)).length : p.raceKinds ? new Set(st.party.filter((x) => !x.dead).map((x) => x.card.race)).size : st.party.filter((x) => !x.dead && (p.who?.anyPure ? x.attrs.length === 1 : whoMatch(x, p.who))).length;
+    const k = p.attrs ? attrCount(st) : p.races ? st.party.filter((x) => !x.dead && p.races.includes(x.card.race) !== !!p.except).length : p.raceKinds ? new Set(st.party.filter((x) => !x.dead).map((x) => x.card.race)).size : st.party.filter((x) => !x.dead && (p.who?.anyPure ? x.attrs.length === 1 : whoMatch(x, p.who))).length;
     v += p.eff * Math.min(5, k);
   }
   return v;
@@ -898,22 +905,23 @@ function asEffect(st, u, f, ctx, target, mult) {
     case "asHeal": {
       // 「屬性／精靈越多則回復更多」(perCount) 加到全體；「複屬性為 X 時回復更多」(subBonus) 只加在符合的隊友
       const pct = (pick(f.pct, ctx) + extraSum(st, u, f.extra, "eff", ctx.colors) + perCountSum(st, f.perCount) + asBoostOf(u, "heal").value) * advFor(st, u).heal; // 結晶：答題技能「回復」效果值 +N
-      st.party.filter((x) => !x.dead && matches(st, f.filter, x) && attrMatch(f.filter, x)).forEach((x) => healUnit(st, x, maxHp(st, x) * (pct + (f.subBonus && subBonusOK(x, f.subBonus) ? f.subBonus.value * advFor(st, u).heal : 0) + (f.exBonus && x.card.ex ? f.exBonus : 0)) / 100));
+      st.party.filter((x) => !x.dead && matches(st, f.filter, x) && attrMatch(f.filter, x)).forEach((x) => healUnit(st, x, maxHp(st, x) * (pct + (f.subBonus && subBonusOK(x, f.subBonus) ? f.subBonus.value * advFor(st, u).heal : 0) + (f.exBonus && x.card.ex ? f.exBonus : 0) + (f.raceBonus && f.raceBonus.races.includes(x.card.race) !== !!f.raceBonus.except ? f.raceBonus.eff * advFor(st, u).heal : 0)) / 100));
       log(st, `　　${u.name} 回復 ${pct.toFixed(1)}%`);
       break;
     }
     case "asDamage": {
       let eff = pick(f.eff, ctx) + (f.lowHpBonus && u.hp / maxHp(st, u) <= (f.lowHpAt ?? 50) / 100 ? f.lowHpBonus : 0) + extraSum(st, u, f.extra, "eff", ctx.colors) + asBuffFor(st, u) + (ctx.extraEff || 0);
       eff += perCountSum(st, f.perCount);
+      if (f.byCounter) eff += f.byCounter.max * Math.min(1, (f.byCounter.counter === "hitsTaken" ? st.hitsTaken || 0 : st.counters?.[f.byCounter.counter] || 0) / f.byCounter.cap); // 推測：線性累積到上限
       const abx = [f.target === "all" ? "all" : null, f.eff?.byColors || (f.extra || []).some((x) => x.cond?.colorsAtLeast != null) ? "colors" : null].filter(Boolean);
-      const ab0 = asBoostOf(u, f.perRace ? "perRace" : f.onlyAttr ? "onlyAttr" : f.target === "spread" ? "spread" : f.cond?.hpBelow != null ? "lowHp" : f.cond?.hpAbove != null ? "highHp" : typeof f.hits === "number" && f.hits > 1 ? "combo" : "none");
+      const ab0 = asBoostOf(u, f.byCounter?.counter === "hitsTaken" ? "counterAtk" : f.perRace ? "perRace" : f.onlyAttr ? "onlyAttr" : f.target === "spread" ? "spread" : f.cond?.hpBelow != null ? "lowHp" : f.cond?.hpAbove != null ? "highHp" : typeof f.hits === "number" && f.hits > 1 ? "combo" : "none");
       const ab = abx.reduce((a, k) => { const b = asBoostOf(u, k); return { value: a.value + b.value, hits: a.hits + b.hits }; }, ab0); // 全體攻擊／問題類型顏色數攻擊 的結晶加成另外疊上
       if (!f.perRace) eff += ab.value; // 屬性特效／連擊：效果值直接加；種族數攻擊：每隻加（下面）
-      if (f.raceBonus && f.raceBonus.races.includes(u.card.race)) eff += f.raceBonus.eff;
+      if (f.raceBonus && f.raceBonus.races.includes(u.card.race) !== !!f.raceBonus.except) eff += f.raceBonus.eff;
       if (f.perDead) eff += f.perDead * st.party.filter((x) => x.dead).length;            // 悲嘆的憤怒
       if (f.perRace) eff += ((f.perRace.leaderEff && u.slot === 0 ? f.perRace.leaderEff : f.perRace.eff) + ab.value) * st.party.filter((x) => !x.dead && f.perRace.races.includes(x.card.race)).length; // 種族數攻擊
       // 「問題類型擁有2種以上的顏色時／剩餘HP在50%以下時則連續攻擊N次」
-      const hits = (f.hitsAlt && condOK(st, u, f.hitsAlt.cond, ctx.colors) ? f.hitsAlt.hits : pick(f.hits ?? 1, ctx)) + ab.hits + perCountSum(st, f.perCountHits);
+      const hits = (altHits(st, u, f.hitsAlt, ctx.colors) ?? pick(f.hits ?? 1, ctx)) + ab.hits + perCountSum(st, f.perCountHits);
       const selfMult = f.selfMult ? pick(f.selfMult, ctx) : 1;
       let targets = f.target === "all" || f.target === "spread" ? targetsOf(st) : [target].filter((e) => e && !e.dead);
       // 屬性特效 AS 只打符合屬性的敵人
@@ -921,8 +929,9 @@ function asEffect(st, u, f, ctx, target, mult) {
       const split = f.target === "spread" ? Math.max(1, targets.length) : 1;
       let tot = 0;
       for (const e of targets) {
-        const sp = (f.special && f.special.attrs.includes(e.attr) ? f.special.eff : 0) + (f.raceSpecial && f.raceSpecial.races.includes(e.race) !== !!f.raceSpecial.except ? f.raceSpecial.eff : 0)
-          + (f.stateSpecial || []).filter((x) => (x.state === "poison" ? e.poison > 0 : e.block > 0)).reduce((a, x) => a + x.eff, 0); // 中毒／阻隔傷害狀態的敵人加成
+        const sp = (f.special && f.special.attrs.includes(e.attr) !== !!f.special.except ? f.special.eff : 0) + (f.raceSpecial && f.raceSpecial.races.includes(e.race) !== !!f.raceSpecial.except ? f.raceSpecial.eff : 0)
+          + (f.stateSpecial || []).filter((x) => (x.state === "poison" ? e.poison > 0 : e.block > 0)).reduce((a, x) => a + x.eff, 0)
+          + (f.teamSpecial ? teamSpecialOf(st, e, f.teamSpecial, ctx) : 0); // 中毒／阻隔傷害狀態的敵人加成；X 屬性（隊伍裡有的屬性）敵人加成
         const raw = atkOf(st, u) * (100 + eff + sp) / 100 * (1 + (st.chain + (st.team.chainTemp || 0)) / 100) * advFor(st, u).dealt * u.dmgMult * (u.colorMult && ctx.colors >= u.colorMult.colors ? u.colorMult.value : 1) * selfMult * mult * critOf(st) / split / hits;
         // AS 連擊：(100%＋效果值) 平分到每一下（塔 7、8 賽羅浦斯特 連擊 3 次：每下 ÷ 同回合戌居單發 ≈ 0.36～0.40，平分 0.37、每下完整 1.11）
         // shortcut: 「連擊數：N，傷害：X」等其他句型也一律平分，沒有實測；有反例再分開
@@ -946,11 +955,11 @@ function asEffect(st, u, f, ctx, target, mult) {
     }
     case "asHealFlat": healUnit(st, u, f.value * advFor(st, u).heal); break; // 回復自己 N 點 HP（固定值；逆境回復倍率套用：推測）
     case "asSelfCharge": addCharge(st, u, pick(f.value, ctx)); break;
-    case "asPartyReduce": st.team.asReduce = Math.max(st.team.asReduce || 0, Math.min(f.cap, pick(f.exValue != null && st.party.some((x) => !x.dead && x.card.ex) ? f.exValue : f.value, ctx) * Math.min(ctx.attrCount, f.stages))); break; // exValue：EX-AS 版數值，隊伍有 EX 卡就用（推測）
+    case "asPartyReduce": st.team.asReduce = Math.max(st.team.asReduce || 0, Math.min(f.cap, pick(f.exValue != null && st.party.some((x) => !x.dead && x.card.ex) ? f.exValue : f.leaderValue != null && u.slot === 0 ? f.leaderValue : f.value, ctx) * Math.min(ctx.attrCount, f.stages))); break; // exValue：EX-AS 版數值，隊伍有 EX 卡就用（推測）
     case "asSelfCost": u.hp = Math.max(1, u.hp - Math.floor(maxHp(st, u) * f.pct / 100)); break; // 自己的 HP 代價（推測：同 asTeamCost 的 floor）
     case "asRepeat": break; // 由 answer() 乘進發動次數 // 多個來源取大（推測；未實測）
     case "asAllyBlock": st.team.allyBlock = pick(f.value, ctx); st.team.allyBlockTurns = f.turns; st.team.allyBlockMode = "subtract"; break;
-    case "asChain": st.team.chainTemp = (st.team.chainTemp || 0) + pick(f.value, ctx); break; // EX-AS「增加連鎖數（持續 1 回合）」：只加在當回合的 AS 傷害，不計入敵人看的連鎖數（5-1 實戰第 2 戰沒有被 C≥10 詛咒）
+    case "asChain": st.team.chainTemp = (st.team.chainTemp || 0) + pick(f.value, ctx) + perCountSum(st, f.perCount); break; // EX-AS「增加連鎖數（持續 1 回合）」：只加在當回合的 AS 傷害，不計入敵人看的連鎖數（5-1 實戰第 2 戰沒有被 C≥10 詛咒）
     case "asCounter": { // AS 反擊待機（推測：效果值同 SS 物理反擊，傷害＝ATK×(100+eff)%）
       for (const x of f.who === "team" ? st.party.filter((y) => !y.dead) : [u]) x.counter = { turns: f.turns, eff: f.eff };
       break;
@@ -1029,7 +1038,8 @@ export function runTurn(st, t) {
   st.team.timed = (st.team.timed || []).filter((t) => t.after > 0);
   // 我方持續效果
   const alive = st.party.filter((u) => !u.dead);
-  if (st.team.regen?.turns > 0) { alive.forEach((u) => { u.hp = Math.min(maxHp(st, u), u.hp + maxHp(st, u) * st.team.regen.pct / 100 * advFor(st, u).heal); }); st.team.regen.turns--; }
+  for (const rg of st.team.regens || []) if (rg.turns > 0) { alive.forEach((u) => { healUnit(st, u, maxHp(st, u) * rg.pct / 100 * advFor(st, u).heal); /* 塔3實測：每回合 floor(MAXHP×%) */ }); rg.turns--; }
+  st.team.regens = (st.team.regens || []).filter((rg) => rg.turns > 0);
   if (st.team.drain?.turns > 0) { (st.team.drain.who ? alive.filter((u) => u === st.team.drain.who) : alive).forEach((u) => { u.hp = Math.max(1, u.hp - maxHp(st, u) * st.team.drain.pct / 100); }); st.team.drain.turns--; }
   for (const k of ["buffs", "reduces", "asMults", "asExtras"]) st.team[k] = (st.team[k] || []).filter((b) => --b.turns > 0);
   st.party.forEach((u) => { if (u.counter && --u.counter.turns <= 0) u.counter = null; });

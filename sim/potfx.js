@@ -63,7 +63,7 @@ export function parsePotential(raw, { isL = false } = {}) {
   if ((m = desc.match(/答題技能((?:「[^」]+」、?)+)之?的?(?:對於複屬性)?(?:效果值|連擊數)(?:上升|增加)(\d+)點?(?:，並(?:使)?(?:連擊數)?增加(\d+)(?:連擊數)?)?/))) {
     const sk = names(m[1]);
     const hitsOnly = /連擊數(?:增加|上升)/.test(m[0]) && !/效果值/.test(m[0]);
-    const kinds = [...new Set(sk.map((k) => (/種族數攻擊/.test(k) ? "perRace" : /屬性特效/.test(k) ? "onlyAttr" : /強化複屬性攻擊/.test(k) ? "subBonus" : k === "分散攻擊" ? "spread" : k === "回復" ? "heal" : k === "瀕死攻擊" ? "lowHp" : k === "精神抖擻攻擊" ? "highHp" : k === "連擊" ? "combo" : k === "全體攻擊" ? "all" : k === "問題類型顏色數攻擊" ? "colors" : "")).filter(Boolean))];
+    const kinds = [...new Set(sk.map((k) => (/種族數攻擊/.test(k) ? "perRace" : /屬性特效/.test(k) ? "onlyAttr" : /強化複屬性攻擊/.test(k) ? "subBonus" : k === "分散攻擊" ? "spread" : k === "回復" ? "heal" : k === "瀕死攻擊" ? "lowHp" : k === "精神抖擻攻擊" ? "highHp" : k === "連擊" ? "combo" : k === "全體攻擊" ? "all" : k === "問題類型顏色數攻擊" ? "colors" : k === "逆襲攻擊" ? "counterAtk" : "")).filter(Boolean))];
     if (kinds.length === sk.length || kinds.length) {
       fx.push({ type: "asBoost", kinds, value: hitsOnly ? 0 : Number(m[2]), ...(hitsOnly ? { hits: Number(m[2]) } : m[3] ? { hits: Number(m[3]) } : {}) });
       label.push(`AS「${sk.join("、")}」${hitsOnly ? `連擊數 +${m[2]}` : `效果值 +${m[2]}${m[3] ? `、連擊數 +${m[3]}` : ""}`}`); strict = true; eat(m[0]);
