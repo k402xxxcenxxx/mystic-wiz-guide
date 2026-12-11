@@ -1,0 +1,1 @@
+verify_1b: floor 1 rerun, same team as verify_1a. Earlier sample (1a): slot2 13755 at chain 6. All casters panel ATK 5332 (HP 4136/3897/3908 when cast). Casts 2 and 3 landed in the same log round (round 9); enemy survived all (hpRatio 0.603 before cast 1). Attacking rows in rounds without SS: AS only (r10: 3384/4066/4356/3878/12513).

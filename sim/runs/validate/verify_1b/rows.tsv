@@ -1,0 +1,4 @@
+cast	round	slot	icon	target	type	value	panel_ATK	chain_at_cast
+1	w1 r8	2	fire	mid 雷/火 enemy (dot 2/3)	SP技能傷害	15266	5332	6
+2	w1 r9	3	fire	mid 雷/火	SP技能傷害	14320	5332	3
+3	w1 r9 (same round as cast2)	4	fire	mid 雷/火	SP技能傷害	14551	5332	3
