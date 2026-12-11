@@ -158,9 +158,10 @@ def battle_loop(n):
 if __name__ == '__main__' and '--auto' in sys.argv:
     battle_loop(int(sys.argv[sys.argv.index('--auto') + 1]))
 
-def go(gx, gy, rec=None, secs=16):
+def go(gx, gy, rec=None, secs=16, wait=0):
     """One call per turn: tap genre (full-res gx,gy), poll until the question is readable, answer at once.
     The model round-trips between separate calls cost seconds; the in-game speed bonus needs an answer within ~4 s.
+    wait=S holds the answer until S seconds after the genre tap (slow-answer experiments).
     rec=PREFIX also screen-records the attack (a.sh rec) and starts recording before the answer tap."""
     bank()  # load before the question shows up
     subprocess.run([ADB, 'shell', 'input', 'tap', str(gx), str(gy)]); t0 = time.time()
@@ -173,6 +174,7 @@ def go(gx, gy, rec=None, secs=16):
     if k is None:
         print('Q:', q, 'O:', o, 'pick: None (not tapped)'); return
     y = OPT_Y[k]
+    time.sleep(max(0, t0 + wait - time.time()))
     if rec:
         sh = os.path.join(HERE, 'a.sh')
         bash = os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'), 'Git', 'bin', 'bash.exe')  # plain 'bash' resolves to WSL
@@ -183,4 +185,5 @@ def go(gx, gy, rec=None, secs=16):
 
 if __name__ == '__main__' and '--go' in sys.argv:
     i = sys.argv.index('--go'); r = sys.argv.index('--rec') if '--rec' in sys.argv else None
-    go(int(sys.argv[i + 1]), int(sys.argv[i + 2]), sys.argv[r + 1] if r else None, int(sys.argv[r + 2]) if r and len(sys.argv) > r + 2 and sys.argv[r + 2].isdigit() else 16)
+    go(int(sys.argv[i + 1]), int(sys.argv[i + 2]), sys.argv[r + 1] if r else None, int(sys.argv[r + 2]) if r and len(sys.argv) > r + 2 and sys.argv[r + 2].isdigit() else 16,
+       float(sys.argv[sys.argv.index('--wait') + 1]) if '--wait' in sys.argv else 0)
