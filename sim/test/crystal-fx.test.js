@@ -17,7 +17,7 @@ test("解析：SS 效果值／回合數／CD 與主屬性條件", () => {
   assert.deepEqual(fx("縮短特殊技能「比例削減」發動回合數1回合"), [{ type: "ssCut", skills: ["比例削減"], value: 1 }]);
   assert.deepEqual(fx("縮短第二次之後發動特殊技能回合數1回合"), [{ type: "quickSkill2", value: 1 }]);
   // 還有沒吃掉的效果（上限值）→ 只算部分
-  assert.equal(P("測試：特殊技能「融合強化」的強化傷害上限值上升500點，持續回合數增加1").applied, "partial");
+  assert.equal(P("測試：特殊技能「融合強化」的強化傷害下限值上升500點，持續回合數增加1").applied, "partial");
 });
 
 test("解析：答題技能加成", () => {
