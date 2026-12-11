@@ -46,9 +46,29 @@ export function parseSwitch(src) {
   return out;
 }
 
+// 模板:精靈大結晶：series → rank → {condition, skill}；註解掉的範本（<!-- -->）先去掉
+export function parseBigCrystal(src) {
+  const out = {};
+  let series = null, rank = null;
+  for (const line of src.replace(/<!--[\s\S]*?-->/g, "").split("\n")) {
+    let m;
+    if ((m = line.match(/^\t\|([^=]+)=\{\{ ?#switch: ?\{\{\{rank/))) { series = m[1].trim(); continue; }
+    if ((m = line.match(/^\t\t\|([^=]+)=\{\{ ?#switch: ?\{\{\{data/))) { rank = m[1].trim(); continue; }
+    if ((m = line.match(/^\t\t\t\|(condition|skill)=(.*)$/)) && series && rank && m[2].trim()) ((out[`${series}/${rank}`] ||= {})[m[1]] = m[2].trim());
+  }
+  return out;
+}
+
 if (process.argv[1] && process.argv[1].endsWith("wiki-snapshot.js")) {
   fs.mkdirSync(OUT, { recursive: true });
+  const only = process.argv.slice(2); // 例：node wiki-snapshot.js bigcrystal（只抓指定的集合）
+  if (!only.length || only.includes("bigcrystal")) {
+    const bc = parseBigCrystal(await source("精靈大結晶"));
+    fs.writeFileSync(path.join(OUT, "bigcrystal.json"), JSON.stringify(bc));
+    console.log(`→ bigcrystal.json：${Object.keys(bc).length} 筆`);
+  }
   for (const [key, titles] of Object.entries(SETS)) {
+    if (only.length && !only.includes(key)) continue;
     const merged = {};
     for (const t of titles) {
       const src = await source(t);
@@ -62,5 +82,5 @@ if (process.argv[1] && process.argv[1].endsWith("wiki-snapshot.js")) {
     fs.writeFileSync(path.join(OUT, `${key}.json`), JSON.stringify(slim));
     console.log(`→ ${key}.json：${Object.keys(slim).length} 筆`);
   }
-  fs.writeFileSync(path.join(OUT, "SOURCE.md"), `資料來源：中文維基 https://nekowiz.fandom.com/zh （CC-BY-SA）\n快照時間：${new Date().toISOString()}\n重新產生：node sim/tools/wiki-snapshot.js\n`);
+  if (!only.length) fs.writeFileSync(path.join(OUT, "SOURCE.md"), `資料來源：中文維基 https://nekowiz.fandom.com/zh （CC-BY-SA）\n快照時間：${new Date().toISOString()}\n重新產生：node sim/tools/wiki-snapshot.js\n`);
 }
