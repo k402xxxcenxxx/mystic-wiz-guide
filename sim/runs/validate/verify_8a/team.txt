@@ -1,0 +1,6 @@
+verify_8a: 初心者之塔 floor 8 (特殊變換問題類型). Team differs from brief: SS2 here = 火、水、雷 (not 水、雷), 希瑞爾 AS = 火、水 全體 回復 (效果值:20, not 14). Wiki texts "水、雷 / 14" are NOT this floor's team.
+slot order L->R: 1 戌居 (HP5375 ATK7346) / 2 希瑞爾 (HP7675 ATK6301) / 3 雅妮茉涅 (HP6848 ATK6684) / 4,5 賽羅浦斯特·V (HP6355 ATK7455 each)
+All SS ready at start. Full battle_state --as output: w1t1.json. Panels read at w1t1 before any cast.
+After SS2 cast by slot4: slot4 maxHp 6355->5855 (heal rows use base 5855: 潛在 585, AS 1171). After slot5 cast: slot5 maxHp 5855 too.
+ATK panel drift (unexplained): w2t3 pre-cast s1-3 7146/6101/6484 (-200 each vs w1t1), s5 7355; after slot5 cast s4,s5 6755.
+Max HP at (c): s1 5375, s2 7675, s3 6848, s4 5855(after own SS2), s5 6355 (5855 after own SS2).

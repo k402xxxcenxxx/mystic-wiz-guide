@@ -1,0 +1,3 @@
+verify_1a: 初心者之塔 floor 1 (純屬性強化), preset: slot1 拉茲瑪 HP4795 ATK9001 / slots2-4 伊格尼斯 HP4332 ATK5332 each / slot5 安格菈 HP7815 ATK4915 (w1t1.json). 伊格尼斯 SS1 大魔術 給予敵方全體終極火屬性傷害 (cd8; needed 6 more correct at start). Panel text omits [180%].
+Enemies wave1: 雷 / 雷/火 / 雷 (battle_state); two died turn 1, mid 雷/火 (hpRatio 0.473 before cast) survived.
+Panel ATK of caster slot2 at cast: 5332 (effects empty), HP 4167/4332. Chain at cast time: 6 (genre screen shows 6). Tutorial popup (use 純屬性強化) appeared each turn; tapping it away worked, I never cast other SS.

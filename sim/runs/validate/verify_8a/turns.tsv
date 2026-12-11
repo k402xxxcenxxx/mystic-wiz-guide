@@ -1,0 +1,7 @@
+turn	genre	answer	SS	hp_before	notes
+w1t1	文科(single yellow)	Y 4.5s chain1	none	full	enemy->us 1972 (3 enemies) rows in rows.tsv; our->enemy group NOT logged this round
+w1t2	動漫(tri-colour 火水雷 shield25 after SS2)	Y 3.7s	slot4 SS2	5375:4951 7675:7332 6848:6446 6355:5947 6355:5960 (s1..s5 hp; max 5375/7675/6848/6355/6355)	our->enemy 76976 killed wave1, no enemy->us group; heal 9629 (潛在回復 3208 + AS回復 6421)
+w2t1	體育 plain (accidental tap)	Y	none (SS2 genre already expired)	-	our 55371; enemy->us 1454 (thunder enemy 477 + fire enemy 977)
+w2t2	理科 plain	Y	-	-	our 8859 killed thunder enemy; enemy->us 953 (fire)
+w2t3	shield genre, question open when I opened menu; counted as timeout	N	slot5 SS2	-	enemy->us 998 (fire), our dmg 0? (round3 has no our->enemy group)
+w2t4	tri-colour shield genre	Y 3.7s	-	-	our 0 (shield enemy); heal 6321 (AS only, no 潛在); enemy->us 746 (fire; avg -22% vs 953/977/998)

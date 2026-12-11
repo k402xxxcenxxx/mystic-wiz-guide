@@ -1,0 +1,3 @@
+verify_3a: 初心者之塔 floor 3 (強化精靈(單屬性精靈)), preset team, 5 single-fire. Slots L->R: 1 拉茲瑪 HP6895 ATK8801 / 2 塔妲絲露伊特 HP9565 ATK6301 / 3 愛蜜兒 HP9945 ATK5878 / 4 芙繆 HP10015 ATK5871 / 5 安格菈 HP9415 ATK6215 (w1t1.json has --as output).
+芙繆 SS1 (cd1, ready at start) 持續回復全體隊友的HP4回合,並賦予提升攻擊力(效果值:15、100); 愛蜜兒 SS1 變換問題類型 火屬性 (cd2, ready), SS2 火、光 (cd3).
+Mid-battle (w2t3, no cast by me): max HP rose to 7095/10265/10645/11215/10115 and ATK to 10801/6801/6378/6371/6715 (source not identified; effects list only shows 芙繆's 15/100).
