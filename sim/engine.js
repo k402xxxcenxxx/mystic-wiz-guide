@@ -372,6 +372,11 @@ export function condOK(st, u, cond, colors = 1) {
   if (cond.exAs != null && st.party.filter((x) => !x.dead && x.card.ex).length < cond.exAs) return false; // 隊伍中 EX-AS 精靈數
   if (cond.statAtLeast != null && !((u.statUp?.atk || 0) >= cond.statAtLeast && (u.statUp?.hp || 0) >= cond.statAtLeast)) return false; // 「攻擊力和HP的能力數值達到 N 以上」：推測＝施放者提升量（statUp）兩項皆達標
   if (cond.hpAtLeast != null && !(u.hp >= cond.hpAtLeast)) return false; // HP 絕對值
+  if (cond.onlySelfAttr && (!u.attrs.includes(cond.onlySelfAttr) || st.party.some((x) => x !== u && x.attrs.includes(cond.onlySelfAttr)))) return false; // 第十一批：「隊伍中只有自己是X屬性」
+  if (cond.any && !cond.any.some((c0) => condOK(st, u, c0, colors))) return false; // 第十一批：任一條件成立（「攻擊力N或HP M以上」）
+  if (cond.hpStatAtLeast != null && !(maxHp(st, u) >= cond.hpStatAtLeast)) return false; // 第十一批：HP 能力數值（MAXHP）
+  if (cond.catIn && !cond.catIn.includes(st.curCat)) return false; // 第十一批：這題的問題類別（ans.cat）
+  if (cond.atkAtLeast != null && !(atkOf(st, u) >= cond.atkAtLeast)) return false; // 第十一批：攻擊力能力數值（含加成）
   if (cond.attrChanged && !(u.attrTurns > 0)) return false; // 複屬性轉換（屬性變化中）
   if (cond.crystalsAtMost != null && u.crystals.filter((x) => x.active).length > cond.crystalsAtMost) return false; // 裝備中有效的潛在結晶數
   if (cond.noDeathClock && st.rules.deathClock) return false; // 死亡秒針狀態：預設不在（rules.deathClock 才算）
@@ -1006,6 +1011,7 @@ function answer(st, ans) {
   const colors = ans.colors ?? (color === "ALL" ? 6 : 1);
   st.maxColors = Math.max(st.maxColors || 0, colors);
   count(st, "colorsTotal", Math.min(colors, 5));
+  st.curCat = ans.cat;
   if (ans.cat) count(st, "cat:" + ans.cat, 1); // 這題的類別（動漫和遊戲／生活常識／文科／理科／計算…），給「依照回答X類別的次數」用
   log(st, `　答題：${color}${colors > 1 ? `（${colors >= 6 ? "ALL" : colors + "色"}）` : ""}${ans.selfDmgPct ? `，自傷 ${ans.selfDmgPct}%` : ""}`);
   const selfDmg = () => { if (ans.selfDmgPct) alive().forEach((u) => { u.hp = Math.max(1, u.hp - maxHp(st, u) * ans.selfDmgPct / 100); }); };
@@ -1029,7 +1035,7 @@ function answer(st, ans) {
     }
     st.team.panelReduce = t.reduce || 0;
     if (t.charge) alive().forEach((u) => addCharge(st, u, t.charge));
-    if (t.chain) st.chain += t.chain;
+    if (t.chain) st.chain = Math.max(0, st.chain + t.chain); // 第十一批：「減少連鎖數」不會變負
     if (t.drain) alive().forEach((u) => { u.hp = Math.max(1, u.hp - maxHp(st, u) * t.drain / 100); }); // 盤面「消耗HP」：每答一題扣 N% MAXHP（推測）
     if (t.heal) alive().forEach((u) => healUnit(st, u, maxHp(st, u) * t.heal / 100 * advFor(st, u).heal)); // 盤面「回復」：每答對一題回復 N% MAXHP（推測）
     st.team.panelAtk = t.atk || 0;
@@ -1062,8 +1068,8 @@ function answer(st, ans) {
     const base = u.inL && u.card.as2 ? u.card.as2 : u.card.as1;
     if (!exOn(u)) return base;
     const ex = u.card.ex.fx.filter((f) => !f.exOnce);
-    const all = ex.some((f) => f.type === "exAll");
-    const pierce = ex.filter((f) => f.type === "exPierce").flatMap((f) => f.what);
+    const all = ex.some((f) => f.type === "exAll" && condOK(st, u, f.cond)); // 第十一批：達 N 次／N 種顏色後才全體化、貫穿
+    const pierce = ex.filter((f) => f.type === "exPierce" && condOK(st, u, f.cond)).flatMap((f) => f.what);
     const mods = { ...(all ? { target: "all" } : {}), ...(pierce.includes("防禦") ? { pierceIronwall: true } : {}), ...(pierce.includes("阻隔傷害") ? { pierceBlock: true } : {}), ...(pierce.some((w) => /防護/.test(w)) ? { pierceBarrier: true } : {}) };
     const exEff = ex.filter((f) => f.type === "exEff");
     const dmg = (base?.fx || []).filter((f) => f.type === "asDamage");
@@ -1143,6 +1149,7 @@ function asBuffFor(st, u) {
     for (const x of b.perEvent || []) v += Math.min(x.cap, x.per * ((st.counters?.[x.counter] || 0) - x.base));
     if (b.subBonus && subBonusOK(u, b.subBonus)) v += b.subBonus.value;
     if (b.whoBonus && whoMatch(u, b.whoBonus.who)) v += b.whoBonus.value;
+    if (b.subPerCount && u.attrs.length > 1) v += b.subPerCount.eff * Math.min(5, countWho(st, b.subPerCount.who)); // 第十一批：有複屬性的隊友，依「X」精靈數再加
     if (b.raceBonus && b.raceBonus.races.includes(u.card.race) !== !!b.raceBonus.except) v += b.raceBonus.eff;
     if (b.exBonus && u.card.ex) v += b.exBonus; // EX-AS 的精靈另有數值（推測）
   }
@@ -1263,10 +1270,10 @@ function asEffect(st, u, f, ctx, target, mult) {
     case "asChargeSide": ssEffect(st, u, { type: "chargeSide", side: f.side, value: f.value }, ctx, {}); break;
     case "asTaunt": if (st.team.taunt?.owner === u && st.team.taunt.turns > 0) st.team.taunt.turns = Math.max(st.team.taunt.turns, f.turns + 1); else { st.team.taunt = { owner: u, turns: f.turns, stat: f.stat, per: f.per, cap: f.cap }; u.tauntActs = 0; } break; // 效果還在時 AS 再發動＝只續回合、不歸零承受次數（推測；+1 抵回合結束的 −1） // 第九批：敵方行動集中於自己；每承受一次敵方行動 +per（上限 cap）
     case "asRepeat": break; // 由 answer() 乘進發動次數 // 多個來源取大（推測；未實測）
-    case "asAllyBlock": st.team.allyBlock = pick(f.value, ctx); st.team.allyBlockTurns = f.turns; st.team.allyBlockMode = "subtract"; break;
-    case "asChain": st.team.chainTemp = (st.team.chainTemp || 0) + pick(f.value, ctx) + perCountSum(st, f.perCount); break; // EX-AS「增加連鎖數（持續 1 回合）」：只加在當回合的 AS 傷害，不計入敵人看的連鎖數（5-1 實戰第 2 戰沒有被 C≥10 詛咒）
+    case "asAllyBlock": st.team.allyBlock = (f.add || (f.perCount && !f.value) ? st.team.allyBlock : 0) + pick(f.value, ctx) + perCountSum(st, f.perCount); st.team.allyBlockTurns = f.turns; st.team.allyBlockMode = "subtract"; break;
+    case "asChain": st.team.chainTemp = (st.team.chainTemp || 0) + pick(f.value, ctx) + perCountSum(st, f.perCount) + extraSum(st, u, f.extra, "eff", ctx.colors); break; // EX-AS「增加連鎖數（持續 1 回合）」：只加在當回合的 AS 傷害，不計入敵人看的連鎖數（5-1 實戰第 2 戰沒有被 C≥10 詛咒）
     case "asCounter": { // AS 反擊待機（推測：效果值同 SS 物理反擊，傷害＝ATK×(100+eff)%）
-      for (const x of f.who === "team" ? st.party.filter((y) => !y.dead) : [u]) x.counter = { turns: f.turns, eff: f.eff };
+      for (const x of f.who === "team" ? st.party.filter((y) => !y.dead) : [u]) x.counter = { turns: f.turns, eff: f.eff + perCountSum(st, f.perCount) }; // 第十一批：EX-AS 的精靈越多反擊越強
       break;
     }
     case "asGuts": st.team.guts = { pct: f.pct, turns: f.turns, only: f.self ? u : null }; st.party.forEach((x) => { x.gutsUsed = false; }); break;
