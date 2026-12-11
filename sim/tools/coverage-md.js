@@ -58,9 +58,13 @@ export function build() {
       const p = pats.get(k) || { cat, key: k, sample: e.text, type: e.type, sub: new Set(), n: 0, status: "full", rest: "" };
       const r = engineCheck(e.parse());
       p.n++; p.sub.add(e.sub);
+      // 維基沒寫數值（[?%]、[共 ?%]）的那幾筆是資料缺口：句型的解析狀態看有數值的那幾筆
+      if (/\[[^\]\d]*\?[^\]\d]*\]/.test(e.text)) { p.noNum = (p.noNum || 0) + 1; pats.set(k, p); continue; }
+      p.withNum = (p.withNum || 0) + 1;
       if (RANK[r.status] < RANK[p.status]) Object.assign(p, { status: r.status, rest: r.rest || "", sample: e.text });
       pats.set(k, p);
     }
+    for (const p of pats.values()) if (!p.withNum) Object.assign(p, { status: "none", rest: "維基沒寫數值", implStuck: "維基原文只有「小幅／大量」等字、數值是 ?，無從實作" });
     for (const t of testable.filter((t) => t.cat === cat)) {
       const p = pats.get(patternKey(t.text));
       if (p) (p.testable ||= []).push(t.src); else out.push({ cat, orphan: true, sample: t.text, src: t.src });
