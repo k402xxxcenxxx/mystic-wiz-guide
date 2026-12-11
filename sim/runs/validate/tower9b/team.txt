@@ -1,0 +1,7 @@
+Floor 9 rerun (mana cost 10 on the rerun; first clear was 0). Same team as tower9/team.txt.
+Enemy detail panels (turn 1, wave 1), all 術士 race, each with a 強化 status "還剩99回合 (耐久度:N)" with a shield icon = damage-blocking shield, durability N (N = number of hits absorbed, presumably):
+ e1 取樣偶像 塔妲絲露伊特 水  shield 耐久度 10
+ e2 Boss 賭上一門之名 愛蜜兒·波波波 水  shield 耐久度 30
+ e3 被虐的魔導王 賽羅浦斯特·V 雷  shield 耐久度 10
+No other skill text shown on the panel (no attribute absorb text).
+Tutorial reappeared on the rerun (統一隊伍 text, then "點選最左邊的精靈 使用賦予雙重AS"), but tapping an enemy dismissed the prompt and did not force the cast.

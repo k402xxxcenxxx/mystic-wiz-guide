@@ -1,0 +1,4 @@
+round(log)	genre	correct	ans_s(tap)	SS	our->enemy total	notes
+1 (turn1)	演藝(yellow 雷)	Y	4.2 (ingame avg 2.94)	none	3034 = 706 (row2, enemy e1 left black-hair girl) + 2328 (row5, enemy e3 right silver-hair man); ~40 other rows all 0	fire AS rows mostly; shield absorbs. enemy->us 1027
+2	(unclear)	prob wrong/unanswered	-	slot1 SS cast before it (double AS)	0 (no our row)	enemy->us 1024; quiz log: 3 questions total, 2 correct, max streak 1
+3	體育(yellow)	Y	3.6	(double AS active)	789 = first row only (a Cerberus slot vs boss e2, fire); ~35 other rows 0	CLEAR. avg answer 2.64s, EXCELLENT x2
