@@ -749,10 +749,11 @@ function asEffect(st, u, f, ctx, target, mult) {
         const raw = atkOf(st, u) * (100 + eff + sp) / 100 * (1 + (st.chain + (st.team.chainTemp || 0)) / 100) * advFor(st, u).dealt * u.dmgMult * selfMult * mult / split;
         // AS 連擊：每一下都是完整效果值（沿用 5-1 校驗過的算法）；SS 多重魔術才是平分
         // 複屬性：對上題目顏色的屬性打全額，另一個屬性再打一半（2026-12-11 初心者之塔 8 傷害LOG，27 組 ≈2:1，火題時倒過來）
-        // shortcut: 另一半跟主傷害打同一個目標；實戰各自挑剋制的敵人，要模擬分開選目標時再改
+        // 單體 AS 的另一半自己挑剋制的敵人（塔 8 w4t1、w4t3：火的那筆全打 雷／火、水的那筆全打 火／光）
         const main = u.attrs.includes(ctx.color) ? ctx.color : u.attrs[0];
         const parts = [[main, 1], ...u.attrs.filter((a) => a !== main).slice(0, 1).map((a) => [a, 0.5])];
-        for (let i = 0; i < hits; i++) for (const [a, k] of parts) { const d = hitEnemy(st, e, raw * k, a, "as", { pierceBarrier: f.pierceBarrier, phase: "answer" }); tot += d; if (d > 0 && k === 1) count(st, "asHits", 1); }
+        const aim = (a) => (f.target === "all" || f.target === "spread" ? e : targetsOf(st).reduce((b, x) => (aff(a, x.attr) > aff(a, b.attr) ? x : b), e));
+        for (let i = 0; i < hits; i++) for (const [a, k] of parts) { const d = hitEnemy(st, k === 1 ? e : aim(a), raw * k, a, "as", { pierceBarrier: f.pierceBarrier, phase: "answer" }); tot += d; if (d > 0 && k === 1) count(st, "asHits", 1); }
       }
       if (f.lifesteal && tot > 0) u.hp = Math.min(maxHp(st, u), u.hp + tot * f.lifesteal / 100); // 吸收（假設依造成的傷害回復）
       log(st, `　　${u.name} AS ${fmt(tot)}（未校驗）${f.lifesteal ? `，吸收 ${f.lifesteal}%` : ""}`);

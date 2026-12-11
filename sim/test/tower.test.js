@@ -97,6 +97,16 @@ test("複屬性 AS：題目顏色的屬性打全額，另一個屬性打一半",
   assert.ok(Math.abs(dealt("火") - 1000 * 1.01 * 1.75) < 1);
 });
 
+// 塔 8 w4t1／w4t3：單體 AS 的另一半各自挑剋制的敵人（火打 雷／火、水打 火／光），不跟主傷害同一個目標。
+test("複屬性 AS 另一半打它剋制的敵人", () => {
+  const card = { name: "犬", short: "犬", attr: ["水", "火"], base: { hp: 1000, atk: 1000 - 200 }, potentials: [], lPotentials: [], as1: { fx: [{ type: "asDamage", target: "single", eff: 0 }] } };
+  const st = buildParty({ team: [{ card: "a" }] }, { cards: { a: card }, crystals: {} });
+  startBattle(st, { enemies: [{ pos: "左", hp: 1e9, attr: "火" }, { pos: "右", hp: 1e9, attr: "雷" }] }, 1);
+  runTurn(st, { ss: [], answer: { color: "水", target: "左" } });
+  const [l, r] = st.enemies.map((e) => 1e9 - e.hp);
+  assert.ok(Math.abs(l - 1000 * 1.01 * 1.5) < 1 && Math.abs(r - 500 * 1.01 * 1.5) < 1, `${l} ${r}`);
+});
+
 // 2026-12-11 初心者之塔 2（tower2b/log.tsv＋w2t2.json）：回復／強化 AS 的 4 張卡答對時也各打一下，
 //   每下 ≈ ATK×1.05～1.19（連鎖 3～4，亂數 ±10%）；主線 3-1 沒有 AS 的 火之半人馬 也會打。
 test("AS 不是攻擊類、或沒有 AS 的精靈，答對時也會普通攻擊（效果值 0）", () => {
