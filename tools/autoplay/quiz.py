@@ -85,9 +85,12 @@ def read_screen():
 def choose(question, opts):
     hits = lookup(question)
     if not hits or hits[0][0] < 0.6: return None, hits
-    ans = norm(hits[0][1])
-    sc = [difflib.SequenceMatcher(None, ans, norm(o)).ratio() if o else 0 for o in opts]
+    nm = lambda s: norm(s) or re.sub(r'\s+', '', unicodedata.normalize('NFKC', s))  # symbol-only answers (○, ＋, ...) norm to ''
+    ans = nm(hits[0][1])
+    sc = [difflib.SequenceMatcher(None, ans, nm(o)).ratio() if o else 0 for o in opts]
     k = max(range(4), key=lambda i: sc[i])
+    if sc[k] < 0.5 and [bool(o) for o in opts].count(False) == 1 and max(sc) < 0.3:
+        k = [bool(o) for o in opts].index(False); sc[k] = 1  # answer not among the 3 options OCR could read -> the unreadable one
     return (k if sc[k] >= 0.5 else None), hits
 
 if __name__ == '__main__' and not {'--n', '--auto', '--go'} & set(sys.argv):
@@ -168,7 +171,7 @@ def go(gx, gy, rec=None, secs=16, wait=0):
     k = None; q, o = '', []
     while time.time() - t0 < 8:
         q, o = read_screen()
-        if len(q) > 6 and sum(map(bool, o)) == 4:
+        if len(q) > 6 and sum(map(bool, o)) >= 3:
             k, hits = choose(q, o)
             if k is not None: break
     if k is None:
