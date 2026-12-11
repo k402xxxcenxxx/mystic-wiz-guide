@@ -132,3 +132,13 @@ test("AS 傷害 ＝ ATK ×（100%＋效果值＋隊友 AS 強化）×（1＋連�
   // 拉茲瑪 10801×(1＋0.5＋0.2)＋塔妲 普通攻擊 6801×(1＋0.2)，都 ×1.03
   assert.ok(Math.abs(1e9 - st.enemies[0].hp - 1.03 * (10801 * 1.7 + 6801 * 1.2)) < 1);
 });
+
+// 回復量捨去小數：塔 6 AS 回復 15%（HP 上限 8585 → 1287）、SS 回復 25%（→ 2146）；塔 8 潛在回復 10%（6355 → 635）。
+test("AS 回復量捨去小數", () => {
+  const card = { name: "回", short: "回", attr: ["火"], base: { hp: 8585 - 200, atk: 100 }, potentials: [], lPotentials: [], as1: { fx: [{ type: "asHeal", pct: 15 }] } };
+  const st = buildParty({ team: [{ card: "a" }] }, { cards: { a: card }, crystals: {} });
+  startBattle(st, { enemies: [{ pos: "中", hp: 1e9, attr: "光" }] }, 1);
+  st.party[0].hp = 1000;
+  runTurn(st, { ss: [], answer: { color: "火" } });
+  assert.equal(st.party[0].hp, 1000 + 1287);
+});

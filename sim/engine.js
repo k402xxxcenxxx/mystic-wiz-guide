@@ -278,7 +278,8 @@ function extraSum(st, u, list, key, colors) {
 }
 // 任務中的累計數字（依任務累計加重的技能用）
 function count(st, k, v) { (st.counters ||= {})[k] = (st.counters[k] || 0) + v; }
-function healUnit(st, x, amt) { const before = x.hp; x.hp = Math.min(maxHp(st, x), x.hp + amt); count(st, "healed", x.hp - before); }
+// 回復量捨去小數（塔 6：SS 25% 8585→2146、AS 15%→1287；塔 8 潛在回復 10% 6355→635）
+function healUnit(st, x, amt) { const before = x.hp; x.hp = Math.min(maxHp(st, x), x.hp + Math.floor(amt)); count(st, "healed", x.hp - before); }
 const attrMatch = (filter, u) => !filter?.attrs || u.attrs.some((a) => filter.attrs.includes(a));
 // 「對象」比對：{main, sub("any")}、{pure}、{hasSub}、{or:[...]}
 export function whoMatch(u, who) {
