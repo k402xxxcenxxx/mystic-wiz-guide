@@ -1,0 +1,28 @@
+wave	turn	group	type	value	slot	target	color	note
+1	1	我方敵人	AS傷害	2009	4or5	L	red	red-hair man 連擊 fire part hit1
+1	1	我方敵人	AS傷害	2061	4or5	L	red	
+1	1	我方敵人	AS傷害	2230	4or5	L	red	
+1	1	我方敵人	AS傷害	1917	4or5	L	red	
+1	1	我方敵人	AS傷害	1862	4or5	L	red	
+1	1	我方敵人	AS傷害	2133	4or5	L	red	
+1	1	我方敵人	AS傷害	6330	4or5	L	blue	water part
+1	1	我方敵人	AS傷害	6582	4or5	L	blue	
+1	1	我方敵人	AS傷害	5840	4or5	L	blue	
+1	1	我方敵人	AS傷害	6074	4or5	L	blue	
+1	1	我方敵人	AS傷害	5903	4or5	L	blue	
+1	1	我方敵人	AS傷害	3185	3	L	red	slot3 雅妮茉涅 fire part (blue part 0 to L? see zero rows)
+1	1	我方敵人	AS傷害	2239	4or5	R	blue	last hit vs R (blue-hair man yellow border)
+1	1	我方敵人	AS傷害	3495	2	M	red	slot2 fire part vs M (boss red-hair man)
+1	1	我方敵人	AS傷害	0	3	L	blue	zero row
+1	1	我方敵人	AS傷害	0	1	R	red	zero row
+1	1	我方敵人	AS傷害	0	1	L	red	zero row
+1	1	我方敵人	AS傷害	0	1	M	red	zero row
+1	1	我方敵人	AS傷害	0	2	L	blue	zero row
+1	1	我方敵人	AS傷害	0	1	R	blue	zero row
+1	1	我方敵人	AS傷害	0	1	L	blue	zero row
+1	1	我方敵人	AS傷害	0	1	M	blue	zero row
+1	1	敵人我方	傷害	204	L	slot5	red	
+1	1	敵人我方	傷害	216	L	slot4	red	
+1	1	敵人我方	傷害	182	L	slot3	red	
+1	1	敵人我方	傷害	176	L	slot2	red	
+1	1	敵人我方	傷害	217	L	slot1	red	

@@ -1,0 +1,20 @@
+wave	turn	group	type	value	slot	target	color	note
+1	1	我方敵人	AS傷害	11397	4or5	L	red	red-hair man hit(s)
+1	1	我方敵人	AS傷害	10452	4or5	L	red	
+1	1	我方敵人	AS傷害	12468	4or5	L	red	
+1	1	我方敵人	AS傷害	11802	4or5	L	red	
+1	1	我方敵人	AS傷害	11223	4or5	L	red	
+1	1	我方敵人	AS傷害	11982	3	L	blue	brown-haired woman 雅妮茉涅
+1	1	我方敵人	AS傷害	12420	4or5	L	red	
+1	1	我方敵人	AS傷害	9861	2	L	blue	希瑞爾
+1	1	我方敵人	AS傷害	17421	3	L	red	
+1	1	我方敵人	AS傷害	16473	1	L	blue	戌居
+1	1	我方敵人	AS傷害	20139	2	M	red	
+1	1	我方敵人	AS傷害	32718	1	R	red	
+1	1	我方敵人	AS傷害	0	1	L	red	zero row
+1	1	我方敵人	AS傷害	0	1	M	red	zero row
+1	1	我方我方	潛在回復	585	2	slot5	-	
+1	1	我方我方	潛在回復	585	2	slot4	-	
+1	1	我方我方	潛在回復	634	2	slot3	-	
+1	1	我方我方	潛在回復	717	2	slot2	-	
+1	1	我方我方	潛在回復	537	2	slot1	-	

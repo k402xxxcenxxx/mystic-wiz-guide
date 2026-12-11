@@ -1,0 +1,7 @@
+wave	turn	group	type	value	slot	target	color	note
+1	2	我方敵人	SP技能傷害	714428	1	M	yellow	SS2 融合大魔術 killing hit (label SP技能傷害)
+1	2	我方我方	潛在回復	1095	2	slot5	-	
+1	2	我方我方	潛在回復	945	2	slot4	-	
+1	2	我方我方	潛在回復	945	2	slot3	-	
+1	2	我方我方	潛在回復	1035	2	slot2	-	
+1	2	我方我方	潛在回復	858	2	slot1	-	

@@ -1,0 +1,16 @@
+wave	turn	group	type	value	slot	target	color	note
+2	2	我方我方	SP技能回復	2488	4	slot5	-	slot4 SS 回復異常狀態
+2	2	我方我方	SP技能回復	2113	4	slot4	-	
+2	2	我方我方	SP技能回復	2113	4	slot3	-	
+2	2	我方我方	SP技能回復	2213	4	slot2	-	
+2	2	我方我方	SP技能回復	1771	4	slot1	-	
+2	2	敵人我方	傷害	97	R	slot5	blue	
+2	2	敵人我方	傷害	98	R	slot4	blue	
+2	2	敵人我方	傷害	93	R	slot3	blue	
+2	2	敵人我方	傷害	84	R	slot2	blue	
+2	2	敵人我方	傷害	106	R	slot1	blue	
+2	2	敵人我方	傷害	103	L	slot5	red	
+2	2	敵人我方	傷害	90	L	slot4	red	
+2	2	敵人我方	傷害	83	L	slot3	red	
+2	2	敵人我方	傷害	83	L	slot2	red	
+2	2	敵人我方	傷害	99	L	slot1	red	

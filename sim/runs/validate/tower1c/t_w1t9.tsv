@@ -1,0 +1,14 @@
+wave	turn	group	type	value	slot	target	color	note
+1	9	我方敵人	AS傷害	15749	3	M	red	ally slot read from dots (3rd lit)
+1	9	我方敵人	AS傷害	16300	2	M	red	slot from dots (2nd lit)
+1	9	我方敵人	AS傷害	16767	1	M	red	killing hit
+1	9	我方我方	潛在回復	1131	5	slot5	-	
+1	9	我方我方	潛在回復	833	5	slot4	-	
+1	9	我方我方	潛在回復	833	5	slot3	-	
+1	9	我方我方	潛在回復	833	5	slot2	-	
+1	9	我方我方	潛在回復	879	5	slot1	-	
+1	9	我方我方	AS回復	1131	5	slot5	-	
+1	9	我方我方	AS回復	833	5	slot4	-	
+1	9	我方我方	AS回復	833	5	slot3	-	
+1	9	我方我方	AS回復	833	5	slot2	-	
+1	9	我方我方	AS回復	879	5	slot1	-	

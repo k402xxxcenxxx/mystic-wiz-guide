@@ -175,3 +175,8 @@ test("引擎：AS 句型變體——句中連鎖條件、擁有複屬性再提�
   const base = team([{ as1: { fx: parseAS("提升給予敵方單體的傷害（效果值：100）").fx } }, idle, idle]); base.chain = 0; runTurn(base, { ss: [], answer: { color: "火" } });
   assert.ok(Math.abs(dealt(p) / dealt(base) - 350 / 200) < 1e-9); // 3 隻單屬性 × 50
 });
+
+test("融合大魔術：文字只寫上限 3500，實測 5 屬性 ≈ ATK×4000%（基本 500）", () => {
+  const d = parseSS("無視技能反彈給予敵方全體雷屬性傷害，隊伍中精靈持有的屬性越多則再加重傷害（上限值：5屬性3500）").fx[0];
+  assert.equal(d.pct + d.extraByAttrs, 4000);
+});

@@ -144,7 +144,7 @@ export function parseSS(info, { type = "" } = {}) {
     d.special = { attrs: attrList(m[1]), except: !!m[2], eff: n(m[3]) }; d.plus100 = true;
   });
   take(c, R("並給予鄰近敵人(AT)屬性傷害（效果值：(\\d+)）"), (m) => { fx.push({ type: "damage", target: "neighbors", attrs: attrList(m[1]), pct: n(m[2]), ignoreReflect }); });
-  take(c, /，?隊伍中精靈持有的屬性越多則再加重傷害（上限值：5屬性(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByAttrs = n(m[1]); });
+  take(c, /，?隊伍中精靈持有的屬性越多則再加重傷害（上限值：5屬性(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByAttrs = n(m[1]); d.pct ||= 500; }); // 實測：融合大魔術 5 屬性 ≈ ATK×4000%（塔 4／5／6 七發平均 39.4 倍），文字的上限 3500 外另有基本 500（推測）
   take(c, /，?單(.)屬性的精靈越多則再加重傷害（上限值：(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByPure = { attr: m[1], max: n(m[2]) }; });
   // 比例削減
   take(c, /減少敵方(單體|全體)的?HP（效果值：(\d+)(?:，(\d+)次以上：(\d+))?）/, (m) => { fx.push({ type: "ratioDamage", target: T(m[1]), pct: n(m[2]) }); });
@@ -201,7 +201,7 @@ export function parseSS(info, { type = "" } = {}) {
   // 純屬性／融合／統一大魔術：沒寫基本效果值，只寫加重上限
   take(c, R("給予敵方(全體|單體)(AT)屬性傷害(?=，(?:單.屬性的精靈越多|隊伍中精靈持有的))"), (m) => { fx.push({ type: "damage", target: T(m[1]), attrs: attrList(m[2]), pct: 0, ignoreReflect }); });
   take(c, /，?單(.)屬性的精靈越多則再加重傷害（上限值：(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByPure = { attr: m[1], max: n(m[2]) }; });
-  take(c, /，?隊伍中精靈持有的屬性越多則再加重傷害（上限值：5屬性(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByAttrs = n(m[1]); });
+  take(c, /，?隊伍中精靈持有的屬性越多則再加重傷害（上限值：5屬性(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByAttrs = n(m[1]); d.pct ||= 500; }); // 實測：融合大魔術 5 屬性 ≈ ATK×4000%（塔 4／5／6 七發平均 39.4 倍），文字的上限 3500 外另有基本 500（推測）
   take(c, R("給予敵方全體(AT)屬性傷害，隊伍中精靈持有的(AT)屬性越多則再加重傷害（上限值：(\\d+)、(\\d+)）"), (m) => {
     fx.push({ type: "damage", target: "all", attrs: attrList(m[1]), pct: 0, extraByUnify: { caps: [n(m[3]), n(m[4])] }, ignoreReflect });
   });

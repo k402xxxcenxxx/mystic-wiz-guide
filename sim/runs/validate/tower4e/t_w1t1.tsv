@@ -1,0 +1,28 @@
+wave	turn	group	type	value	slot	target	color	note
+1	1	我方敵人	AS傷害	4230	5	M	purple	
+1	1	我方敵人	AS傷害	3693	4	M	blue	
+1	1	我方敵人	AS傷害	11697	5	M	yellow	
+1	1	我方敵人	AS傷害	3379	3	M	white	
+1	1	我方敵人	AS傷害	9856	4	M	yellow	
+1	1	我方敵人	AS傷害	3535	2	M	blue	
+1	1	我方敵人	AS傷害	10797	3	M	yellow	
+1	1	我方敵人	AS傷害	7841	1	M	red	
+1	1	我方敵人	AS傷害	11297	2	M	yellow	
+1	1	我方敵人	AS傷害	13939	1	R	yellow	
+1	1	我方敵人	AS傷害	15457	1	M	yellow	
+1	1	我方敵人	AS傷害	13692	1	L	yellow	dlog CHECK failed first (merged ally ids); whole turn transcribed by hand, sums verified
+1	1	我方我方	AS回復	1424	4	slot5	-	
+1	1	我方我方	AS回復	1229	4	slot4	-	
+1	1	我方我方	AS回復	1229	4	slot3	-	
+1	1	我方我方	AS回復	1346	4	slot2	-	
+1	1	我方我方	AS回復	1116	4	slot1	-	
+1	1	我方我方	AS回復	1424	3	slot5	-	
+1	1	我方我方	AS回復	1229	3	slot4	-	
+1	1	我方我方	AS回復	1229	3	slot3	-	
+1	1	我方我方	AS回復	1346	3	slot2	-	
+1	1	我方我方	AS回復	1116	3	slot1	-	
+1	1	敵人我方	傷害	199	M	slot5	blue	
+1	1	敵人我方	傷害	192	M	slot4	blue	
+1	1	敵人我方	傷害	183	M	slot3	blue	
+1	1	敵人我方	傷害	179	M	slot2	blue	
+1	1	敵人我方	傷害	187	M	slot1	blue	

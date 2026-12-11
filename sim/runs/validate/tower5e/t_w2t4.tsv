@@ -1,0 +1,8 @@
+wave	turn	group	type	value	slot	target	color	note
+2	4	我方敵人	SP技能傷害	653744	1	R	yellow	slot1 SS2 融合大魔術 (5 attribute team, cap 3500)
+2	4	 only R alive so single row, killing						
+2	4	我方我方	潛在回復	995	2	slot5	-	
+2	4	我方我方	潛在回復	795	2	slot4	-	
+2	4	我方我方	潛在回復	845	2	slot3	-	
+2	4	我方我方	潛在回復	885	2	slot2	-	
+2	4	我方我方	潛在回復	708	2	slot1	-	

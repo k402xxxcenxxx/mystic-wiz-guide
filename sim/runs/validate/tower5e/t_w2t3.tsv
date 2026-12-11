@@ -1,0 +1,15 @@
+wave	turn	group	type	value	slot	target	color	note
+2	3	我方敵人	AS傷害	3264	4	R	yellow	attacker identified by portrait (blue-hair slot4)
+2	3	我方敵人	AS傷害	3051	2	R	yellow	portrait (dark-red hair slot2)
+2	3	我方敵人	AS傷害	4423	4	R	blue	
+2	3	我方敵人	AS傷害	5603	2	L	blue	L killed
+2	3	我方我方	AS回復	1294	4	slot5	-	
+2	3	我方我方	AS回復	1034	4	slot4	-	
+2	3	我方我方	AS回復	1034	4	slot3	-	
+2	3	我方我方	AS回復	1151	4	slot2	-	
+2	3	我方我方	AS回復	921	4	slot1	-	
+2	3	敵人我方	傷害	102	R	slot5	blue	
+2	3	敵人我方	傷害	97	R	slot4	blue	
+2	3	敵人我方	傷害	92	R	slot3	blue	
+2	3	敵人我方	傷害	83	R	slot2	blue	
+2	3	敵人我方	傷害	106	R	slot1	blue	
