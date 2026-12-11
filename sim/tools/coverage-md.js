@@ -75,6 +75,8 @@ export function build() {
       if (v.status) Object.assign(p, { verify: v.status, evidence: v.evidence || "", note: v.note || "" });
       if (v.implStuck && p.status !== "full") p.implStuck = v.implStuck;
     }
+    // 還沒完整、也沒有手寫原因的：用剩下的原文當原因（缺什麼一目了然）
+    for (const p of pats.values()) if (p.status !== "full" && !p.implStuck) p.implStuck = /引擎未實作/.test(p.rest) && !p.rest.replace(/引擎未實作：[^｜]*/, "").replace(/[ ｜]/g, "") ? "解析了但引擎沒有這種效果" : "原文還有沒解析的部分（見「未解析部分」），機制要另外建模";
     out.push(...pats.values());
   }
   return out;
