@@ -251,10 +251,11 @@ test("SS 覆蓋：延遲＋傷害、連擊（單體）、全屬性弱化、HP100
   assert.equal(parseSS("刪除1個答案選項，消耗4連鎖可找出答案").status, "full");
   assert.equal(parseSS("使敵方的異常狀態攻擊失效2回合，消耗5連鎖時又再失效3回合").status, "full");
 });
-test("SS 覆蓋：每回合消耗 MAXHP＋自我攻擊提升只取提升（自損仍在 rest）", () => {
+test("SS 覆蓋：每回合消耗自己 MAXHP＋自我攻擊提升（含消耗連鎖加成）", () => {
   const r = parseSS("每回合消耗MAXHP的15%，提升攻擊力5回合（效果值：600），消耗5連鎖時又再提升（效果值：600），並有極低機率發動爆擊");
-  assert.equal(r.status, "partial");
-  assert.deepEqual(r.fx[0], { type: "atkBuff", self: true, value: 600, turns: 5, extra: [{ cond: { consumeChain: 5 }, value: 600 }] });
+  assert.equal(r.status, "full");
+  assert.deepEqual(r.fx.find((f) => f.type === "hpDrain"), { type: "hpDrain", pct: 15, self: true });
+  assert.deepEqual(r.fx.find((f) => f.type === "atkBuff"), { type: "atkBuff", self: true, value: 600, turns: 5, extra: [{ cond: { consumeChain: 5 }, value: 600 }] });
 });
 
 test("AS 覆蓋：連鎖回復更多、顏色數前置條件、種族夥伴數、以外特效、敵方種族加重、吸收＆", () => {
@@ -293,4 +294,15 @@ test("SS 覆蓋：鄰近精靈縮短回合、全體隊友縮短＋延遲、回�
   assert.deepEqual(ssFx("縮短全體隊友發動特殊技能回合數1回合，並使敵方全體的攻擊延遲3回合"), [{ type: "delay", turns: 3 }, { type: "chargeTeam", value: 1 }]);
   assert.deepEqual(ssFx("縮短發動特殊技能回合數1回合，並使敵方全體攻擊延遲1回合").map((f) => f.type).sort(), ["chargeTeam", "delay"]);
   assert.deepEqual(ssFx("回復全體隊友的HP，並回復異常狀態 [50%]"), [{ type: "heal", pct: 50 }]);
+});
+
+test("每回合消耗（自己 HP／連鎖）、攻擊全部失效、回合結束後傷害、複製左方 AS", () => {
+  const a = parseSS("每回合消耗MAXHP的15%，提升攻擊力5回合（效果值：1200），並有極低機率發動爆擊");
+  assert.equal(a.status, "full");
+  assert.deepEqual(a.fx, [{ type: "hpDrain", pct: 15, self: true }, { type: "atkBuff", self: true, value: 1200, turns: 5 }]);
+  assert.deepEqual(parseSS("每回合消耗2連鎖，提升隊友的攻擊力10回合（效果值：200）").fx[0], { type: "chainDrain", value: 2 });
+  assert.equal(parseSS("使攻擊或異常狀態攻擊等效果失效3回合（技能發動中無法行動）").fx[0].type, "allyBlock");
+  const d = parseSS("無視技能反彈，在回合結束後給予敵方全體火屬性傷害（效果值：70）；消耗全部連鎖並依照消耗數再加重傷害（上限值：50連鎖1500）");
+  assert.equal(d.status, "full"); assert.equal(d.fx[0].atTurnEnd, true);
+  assert.deepEqual(parseAS("發動左方相鄰精靈的答題技能").fx, [{ type: "asCopyLeft" }]);
 });

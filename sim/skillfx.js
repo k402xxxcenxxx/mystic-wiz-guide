@@ -124,6 +124,11 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, /，?(?:陷入|處於)詛咒(?:狀態)?或異常狀態時又再提升（效果值：\d+）/, () => { c.note.push("詛咒／異常時再提升（未模擬）"); });
 
   // --- 代價 ---
+  take(c, /每回合消耗(?:自己的?)?MAXHP的(\d+)%/, (m) => { fx.push({ type: "hpDrain", pct: n(m[1]), self: true }); });
+  take(c, /，提升攻擊力(\d+)回合（效果值：(\d+)）/, (m) => { if (!fx.some((f) => f.type === "hpDrain" && f.self)) return false; fx.push({ type: "atkBuff", self: true, value: n(m[2]), turns: n(m[1]) }); }); // 自己扣血換自己攻擊
+  take(c, /每回合消耗(\d+)連鎖/, (m) => { fx.push({ type: "chainDrain", value: n(m[1]) }); });
+  take(c, /使攻擊或異常狀態攻擊等效果失效(\d+)回合/, (m) => { fx.push({ type: "allyBlock", value: 1e12, turns: n(m[1]) }); }); // 敵方攻擊全部無效
+  take(c, R("在回合結束後給予敵方(全體|單體)(AT)屬性傷害（效果值：(\\d+)）"), (m) => { fx.push({ type: "damage", target: T(m[1]), attrs: attrList(m[2]), pct: n(m[3]), ignoreReflect, atTurnEnd: true }); });
   take(c, /每回合消耗(?:全體)?隊友MAXHP的(\d+)%/, (m) => { fx.push({ type: "hpDrain", pct: n(m[1]) }); });
   take(c, /使用(?:全體)?隊友MAXHP的(\d+)%與每回合(\d+)%/, (m) => { fx.push({ type: "teamDamagePct", pct: n(m[1]) }, { type: "hpDrain", pct: n(m[2]) }); });
   take(c, /(?<!每回合)(?:HP100%時)?(?:使用|消耗)(?:自己)?(?:的)?MAXHP的(\d+)%/, (m) => { fx.push({ type: "selfDamagePct", pct: n(m[1]) }); });
@@ -372,6 +377,7 @@ export function parseAS(info) {
     push({ type: "asDamage", target: T(m[1]), eff: { byAsHits: tiers }, hits: n(m[2]) });
   });
   take(c, R("回復(AT)屬性隊友的HP，(\\d+)連鎖時回復更多\\s*\\[(\\d+)%,\\s*(\\d+)%\\]"), (m) => { push({ type: "asHeal", pct: n(m[3]), filter: { attrs: attrList(m[1]) }, extra: [{ cond: { chainAtLeast: n(m[2]) }, eff: n(m[4]) - n(m[3]) }] }); });
+  take(c, /^發動左方相鄰精靈的答題技能$/, () => { push({ type: "asCopyLeft" }); });
   markConds(c);
 
   // --- 句型變體（2026-11-30 第二批）---

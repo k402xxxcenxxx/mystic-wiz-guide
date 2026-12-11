@@ -530,6 +530,8 @@ function ssEffect(st, u, f, ctx, meta) {
     case "reservePanels": st.team.reserve = f.turns; if (!f.needAttrs || ctx.attrCount >= f.needAttrs) addCharge(st, u, f.selfCharge || 0); break;
     case "panelSpecial": st.team.panelSpecial = { ...f }; break;
     case "damage": {
+      // 「在回合結束後給予…傷害」：整個效果延到敵方行動後再結算（連鎖消耗也在那時）
+      if (f.atTurnEnd && !meta.deferred) { (st.team.endSS ||= []).push({ u, f }); log(st, `　　${u.name}：回合結束後再結算傷害`); break; }
       // 基本倍率：死中（少的 HP）／依結晶數／一般效果值；條件替代值（詛咒時、隊長時）；條件加成；融合／純屬性加重
       let pct = f.pct?.missingHp ? Math.max(1, Math.min(f.pct.missingHp, maxHp(st, u) - u.hp)) : pick(f.pct, ctx);
       if (f.alt && condOK(st, u, f.alt.cond)) pct = f.alt.pct;
@@ -583,7 +585,8 @@ function ssEffect(st, u, f, ctx, meta) {
     case "selfDamagePct": u.hp = Math.max(0, u.hp - maxHp(st, u) * f.pct / 100); if (u.hp <= 0) { u.dead = true; log(st, `　★ ${u.name} 犧牲倒下`); } break;
     case "selfDamageFlat": u.hp = Math.max(0, u.hp - f.value); if (u.hp <= 0) u.dead = true; break;
     case "teamDamagePct": st.party.filter((x) => !x.dead).forEach((x) => { x.hp = Math.max(0, x.hp - maxHp(st, x) * f.pct / 100); if (x.hp <= 0) x.dead = true; }); break;
-    case "hpDrain": st.team.drain = { pct: f.pct, turns: Math.max(...(meta.ss.fx.filter((g) => g.turns).map((g) => g.turns)), 1) }; break;
+    case "hpDrain": st.team.drain = { pct: f.pct, turns: Math.max(...((meta.ss?.fx || [f]).filter((g) => g.turns).map((g) => g.turns)), 1), who: f.self ? u : null }; break;
+    case "chainDrain": st.team.chainDrain = { value: f.value, turns: Math.max(...((meta.ss?.fx || [f]).filter((g) => g.turns).map((g) => g.turns)), 1) }; break; // 每回合消耗 N 連鎖（回合結束時扣）
     case "chargeUp": st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的 SS 要蓄力 ${f.turns} 回合（模擬器先當作立刻發動）`); break;
     case "chainAdd": st.chain += f.value; break;
     case "chainByTargets": { const k = alive.length; st.chain += f.list[Math.min(k, f.list.length) - 1] || 0; break; } // 一閃斬擊
@@ -719,9 +722,11 @@ function answer(st, ans) {
     const extras = (st.team.asExtras || []).filter((x) => whoMatch(u, x.who));
     const times = (1 + extras.reduce((a, x) => a + x.times, 0)) * (as.times || 1);
     ctx.extraEff = extras.reduce((a, x) => a + x.eff, 0);
-    for (let k = 0; k < times; k++) for (const f of as.fx) if (f.type !== "asTeamBuff") asEffect(st, u, f, ctx, target, mult);
+    // 「發動左方相鄰精靈的答題技能」：用左邊隊友的 AS（左邊沒有隊友或也是複製就不動）
+    const fxList = as.fx.some((f) => f.type === "asCopyLeft") ? (left && !left.dead ? (asOf(left)?.fx || []).filter((f) => f.type !== "asCopyLeft") : []) : as.fx;
+    for (let k = 0; k < times; k++) for (const f of fxList) if (f.type !== "asTeamBuff") asEffect(st, u, f, ctx, target, mult);
     // AS 不是攻擊類（回復、強化…）的精靈也會普通攻擊一下（2026-12-11 初心者之塔 2、3 傷害LOG，倍率見 rules.normalAttackEff）
-    if (!as.fx.some((f) => f.type === "asDamage")) asEffect(st, u, { type: "asDamage", target: "single", eff: st.rules.normalAttackEff }, ctx, target, mult);
+    if (!fxList.some((f) => f.type === "asDamage")) asEffect(st, u, { type: "asDamage", target: "single", eff: st.rules.normalAttackEff }, ctx, target, mult);
   }
   for (const u of actors) if (exOn(u) && Number.isFinite(u.exLeft)) u.exLeft--;
   bigCheck(st);
@@ -880,6 +885,9 @@ export function runTurn(st, t) {
       if (--e.curse.turns <= 0) e.curse = null;
     }
   }
+  for (const { u, f } of st.team.endSS || []) if (!u.dead) ssEffect(st, u, f, ctxOf(st, u), { deferred: true });
+  st.team.endSS = [];
+  if (st.team.chainDrain?.turns > 0) { st.chain = Math.max(0, st.chain - st.team.chainDrain.value); st.team.chainDrain.turns--; }
   // 殘滅（領域）與時限大魔術：敵方行動後結算
   for (const d of st.team.dots || []) { for (const e of targetsOf(st)) hitEnemy(st, e, d.raw, d.attr, "ss", { phase: "turnEnd" }); d.turns--; }
   st.team.dots = (st.team.dots || []).filter((d) => d.turns > 0);
@@ -896,7 +904,7 @@ export function runTurn(st, t) {
   // 我方持續效果
   const alive = st.party.filter((u) => !u.dead);
   if (st.team.regen?.turns > 0) { alive.forEach((u) => { u.hp = Math.min(maxHp(st, u), u.hp + maxHp(st, u) * st.team.regen.pct / 100 * advFor(st, u).heal); }); st.team.regen.turns--; }
-  if (st.team.drain?.turns > 0) { alive.forEach((u) => { u.hp = Math.max(1, u.hp - maxHp(st, u) * st.team.drain.pct / 100); }); st.team.drain.turns--; }
+  if (st.team.drain?.turns > 0) { (st.team.drain.who ? alive.filter((u) => u === st.team.drain.who) : alive).forEach((u) => { u.hp = Math.max(1, u.hp - maxHp(st, u) * st.team.drain.pct / 100); }); st.team.drain.turns--; }
   for (const k of ["buffs", "reduces", "asMults", "asExtras"]) st.team[k] = (st.team[k] || []).filter((b) => --b.turns > 0);
   st.party.forEach((u) => { if (u.counter && --u.counter.turns <= 0) u.counter = null; });
   if (st.team.guts && --st.team.guts.turns <= 0) st.team.guts = null;

@@ -169,3 +169,21 @@ test("AS 回復：屬性越多則回復更多（perCount）；複屬性回復更
   assert.equal(sub.status, "full");
   assert.deepEqual(sub.fx[0].subBonus, { attrs: ["光"], except: false, value: 8 });
 });
+
+test("引擎：回合結束後的 SS 傷害在敵方行動後才結算；連鎖每回合扣；左方 AS 複製", () => {
+  const mk = (n, extra) => ({ name: n, short: n, attr: ["火"], base: { hp: 9800, atk: 9800 }, potentials: [], lPotentials: [], ...extra });
+  const db = { cards: {
+    a: mk("a", { as1: { fx: [{ type: "asDamage", target: "single", eff: 100 }] } }),
+    b: mk("b", { as1: { fx: [{ type: "asCopyLeft" }] }, ss1: { cd: 1, fx: [{ type: "damage", target: "all", attrs: ["火"], pct: 100, atTurnEnd: true }, { type: "chainDrain", value: 2, turns: 3 }] } }),
+  }, crystals: {} };
+  const st = buildParty({ team: [{ card: "a" }, { card: "b" }] }, db, { normalAttackEff: 0 });
+  startBattle(st, { enemies: [{ pos: "中", hp: 1e9, attr: "火" }] }, 1);
+  st.party[1].charge = 1; st.chain = 5;
+  runTurn(st, { ss: [{ pos: 2, which: 1 }], answer: { color: "火" } });
+  const log = st.log.map((l) => l.msg).join("\n");
+  assert.match(log, /b：回合結束後再結算傷害/);
+  // a、b 各打一發 AS（b 複製 a 的 200%），再加 SS 100%；連鎖 5→6（答題）→4（回合結束扣 2）
+  assert.equal(st.chain, 4);
+  const asDmg = 10000 * 2 * 1.06 * 2, ss = 10000;
+  assert.ok(Math.abs((1e9 - st.enemies[0].hp) / (asDmg + ss) - 1) < 0.02, String(1e9 - st.enemies[0].hp));
+});
