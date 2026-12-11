@@ -142,3 +142,12 @@ test("AS 回復量捨去小數", () => {
   runTurn(st, { ss: [], answer: { color: "火" } });
   assert.equal(st.party[0].hp, 1000 + 1287);
 });
+
+// 塔 7、8（tower7c、tower7d、tower8b）：賽羅浦斯特「連續攻擊敵方單體3次（效果值：100）」每一下 ＝ 總倍率 (100%＋100) 的 1/3。
+test("AS 連擊：效果值平分到每一下", () => {
+  const card = { name: "連", short: "連", attr: ["火"], base: { hp: 1000, atk: 1000 - 200 }, potentials: [], lPotentials: [], as1: { fx: [{ type: "asDamage", target: "single", eff: 100, hits: 3 }] } };
+  const st = buildParty({ team: [{ card: "a" }] }, { cards: { a: card }, crystals: {} });
+  startBattle(st, { enemies: [{ pos: "中", hp: 1e9, attr: "光" }] }, 1);
+  runTurn(st, { ss: [], answer: { color: "火" } });
+  assert.ok(Math.abs(1e9 - st.enemies[0].hp - 1000 * 2.0 * 1.01) < 1e-6);
+});

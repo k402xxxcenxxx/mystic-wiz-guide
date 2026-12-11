@@ -749,8 +749,9 @@ function asEffect(st, u, f, ctx, target, mult) {
       let tot = 0;
       for (const e of targets) {
         const sp = (f.special && f.special.attrs.includes(e.attr) ? f.special.eff : 0) + (f.raceSpecial && f.raceSpecial.races.includes(e.race) ? f.raceSpecial.eff : 0);
-        const raw = atkOf(st, u) * (100 + eff + sp) / 100 * (1 + (st.chain + (st.team.chainTemp || 0)) / 100) * advFor(st, u).dealt * u.dmgMult * selfMult * mult / split;
-        // AS 連擊：每一下都是完整效果值（沿用 5-1 校驗過的算法）；SS 多重魔術才是平分
+        const raw = atkOf(st, u) * (100 + eff + sp) / 100 * (1 + (st.chain + (st.team.chainTemp || 0)) / 100) * advFor(st, u).dealt * u.dmgMult * selfMult * mult / split / hits;
+        // AS 連擊：(100%＋效果值) 平分到每一下（塔 7、8 賽羅浦斯特 連擊 3 次：每下 ÷ 同回合戌居單發 ≈ 0.36～0.40，平分 0.37、每下完整 1.11）
+        // shortcut: 「連擊數：N，傷害：X」等其他句型也一律平分，沒有實測；有反例再分開
         // 複屬性：對上題目顏色的屬性打全額，另一個屬性再打一半（2026-12-11 初心者之塔 8 傷害LOG，27 組 ≈2:1，火題時倒過來）
         // 單體 AS 的另一半自己挑剋制的敵人（塔 8 w4t1、w4t3：火的那筆全打 雷／火、水的那筆全打 火／光）
         const main = u.attrs.includes(ctx.color) ? ctx.color : u.attrs[0];
