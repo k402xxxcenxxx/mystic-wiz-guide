@@ -49,3 +49,9 @@ test("傳奇型態條件", () => {
   assert.deepEqual(parseLCondition("達成「連鎖數達20次以上」"), { type: "chain", n: 20 });
   assert.deepEqual(parseLCondition("達成「正確答題2次、正確回答2色以上的問題類型1次」任何一個"), { any: [{ type: "answers", n: 2 }, { type: "colorsAnswered", n: 2 }] });
 });
+
+test("覆蓋：結晶「提升複屬性為闇屬性的全體隊友600攻擊力」、COST／經驗值不影響模擬", () => {
+  assert.deepEqual(parsePotential("提升複屬性為闇屬性的全體隊友600攻擊力").fx, [{ type: "teamStat", stat: "atk", value: 600, filter: { subAttr: "闇" } }]);
+  assert.deepEqual(parsePotential("提升複屬性為水屬性的全體隊友300攻擊力和HP").fx.map((f) => f.stat), ["atk", "hp"]);
+  for (const t of ["COST-1", "隊伍COST-10", "提升獲得的經驗值50%", "微幅提升獲得的金幣 [+10%]"]) { const r = parsePotential(t); assert.equal(r.applied, true, t); assert.deepEqual(r.fx, []); }
+});

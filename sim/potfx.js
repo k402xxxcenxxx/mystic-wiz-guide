@@ -3,7 +3,7 @@
 // isL：傳奇型態頁的潛能（只在 L 中有效）→ 能力值改成 lSelfStat／lTeamStat。
 
 const ATTRS = "火|水|雷|光|闇";
-const NOOP = [/問題類型屬性提昇/, /心眼/, /較容易出現/];
+const NOOP = [/問題類型屬性提昇/, /心眼/, /較容易出現/, /COST-\d+/, /經驗值/, /金幣/, /寶箱出現率/, /掉寶率/, /延長\d+秒EXCELLENT回答時間/];
 const IMMUNE = [
   [/消除技能充填/, "skillDischarge"], [/毒/, "poison"], [/屬性弱化/, "attrWeaken"],
   [/特殊技能封印/, "ssSeal"], [/答題技能封印/, "asSeal"], [/死亡秒針/, "deathTimer"],
@@ -53,6 +53,12 @@ export function parsePotential(raw, { isL = false } = {}) {
       fx.push(f);
     }
     label.push(`${sub ? "複屬性" : attr ? (which || "") + attr + "屬" : "全體"}隊友 ${stat.replace("攻擊力", "攻擊")} +${v}${bonus ? `（5 屬性再 +${bonus[1]}）` : ""}${need5 ? "（5 屬性時）" : ""}${isL ? "（L 中）" : ""}`);
+  }
+  // 結晶：提升複屬性為闇屬性的全體隊友600攻擊力（和HP）
+  for (const s of desc.matchAll(/提升複屬性為(.)屬性的全體隊友(\d+)(攻擊力和HP|攻擊力|HP)/g)) {
+    team = true;
+    for (const st of s[3] === "攻擊力和HP" ? ["atk", "hp"] : [s[3] === "HP" ? "hp" : "atk"]) fx.push({ type: isL ? "lTeamStat" : "teamStat", stat: st, value: Number(s[2]), filter: { subAttr: s[1] } });
+    label.push("複屬性為" + s[1] + "屬隊友 " + s[3].replace("攻擊力", "攻擊") + " +" + s[2]);
   }
   if (!team && !fx.some((f) => f.type === "dmgMult")) {
     for (const s of desc.matchAll(/(攻擊力|HP)上升(\d+)點/g)) {

@@ -180,3 +180,117 @@ test("融合大魔術：文字只寫上限 3500，實測 5 屬性 ≈ ATK×4000%
   const d = parseSS("無視技能反彈給予敵方全體雷屬性傷害，隊伍中精靈持有的屬性越多則再加重傷害（上限值：5屬性3500）").fx[0];
   assert.equal(d.pct + d.extraByAttrs, 4000);
 });
+
+// ---------- 覆蓋率提升（2026-12-11）：維基原文 → fx；每條新規則至少一個斷言 ----------
+const asFx = (t) => { const r = parseAS(t); assert.equal(r.status, "full", `${t} → ${r.rest}`); return r.fx; };
+const ssFx = (t) => { const r = parseSS(t); assert.equal(r.status, "full", `${t} → ${r.rest}`); return r.fx; };
+
+test("AS 覆蓋：回復＋並提升攻擊力（同對象）、隊長再減輕", () => {
+  const a = asFx("回復水屬性隊友的HP（效果值：5），並提升攻擊力（效果值：30），複屬性為光屬性時又再提升（效果值：50）");
+  assert.deepEqual(a[1], { type: "asTeamBuff", value: 30, filter: { attrs: ["水"] }, subBonus: { attr: "光", except: false, value: 50 } });
+  const b = asFx("回復全體隊友的HP（效果值：11），並減輕5％全屬性傷害，若為隊長時再減輕5%");
+  assert.deepEqual(b[2], { type: "asPartyReduce", value: 10, stages: 1, cap: 10, cond: { leader: true } });
+});
+test("AS 覆蓋：敵方種族／自己種族加成、進一步提升、範圍、方括號、頓號分段", () => {
+  assert.deepEqual(asFx("4連鎖時可提升給予敵方的傷害（效果值：300），敵方若為天使或魔族時又再提升（效果值：350）")[0].raceSpecial, { races: ["天使", "魔族"], eff: 350 });
+  assert.deepEqual(asFx("提升雷屬性隊友的攻擊力（效果值：30），若為神族或術士時又再提升（效果值：60）")[0].raceBonus, { races: ["神族", "術士"], eff: 60 });
+  assert.deepEqual(asFx("提升給予敵方單體的傷害（效果值：500），10連鎖時又再提升（效果值：500），20連鎖時又再進一步提升（效果值：500）")[0].eff, { byChain: [[0, 500], [10, 1000], [20, 1500]] });
+  assert.deepEqual(asFx("連續攻擊敵方單體3次 [共 120~150% ?]")[0], { type: "asDamage", target: "single", eff: 50, hits: 3 });
+  assert.deepEqual(asFx("大幅提升水屬性隊友的攻擊力 [+20% ?]")[0], { type: "asTeamBuff", value: 20, filter: { attrs: ["水"] } });
+  assert.deepEqual(asFx("依照連鎖數連續攻擊敵方單體5次（效果值：100、10ch以上：800、20ch以上：1500）")[0].eff, { byChain: [[0, 100], [10, 800], [20, 1500]] });
+  assert.deepEqual(asFx("3連鎖且問題類型擁有2種顏色，可提升給予敵方的傷害（效果值：200）；擁有3種顏色時又再提升（效果值：100）")[0], { type: "asDamage", target: "single", eff: 200, cond: { chainAtLeast: 3, colorsAtLeast: 2 }, extra: [{ cond: { colorsAtLeast: 3 }, eff: 100 }] });
+});
+test("AS 覆蓋：依顏色回復、低 HP 回復更多、詛咒減傷、純屬性提升攻擊、憑運氣、特效（‧）", () => {
+  assert.deepEqual(asFx("依照問題類型的顏色數量回復火、水屬性全體隊友的HP（效果值：12，2種顏色以上：19）")[0], { type: "asHeal", pct: { byColors: [[1, 12], [2, 19]] }, filter: { attrs: ["火", "水"] } });
+  assert.deepEqual(asFx("問題類型擁有2種或3種顏色時，可回復火、雷屬性全體隊友的HP（效果值：30、34）")[0].pct, { byColors: [[1, 0], [2, 30], [3, 34]] });
+  assert.deepEqual(asFx("回復雷屬性隊友的HP，剩餘HP在20%以下時回復更多 [11%, 36%]")[0], { type: "asHeal", pct: 11, filter: { attrs: ["雷"] }, extra: [{ cond: { hpBelow: 20 }, eff: 25 }] });
+  const r = asFx("回復全體隊友的HP（效果值：10）。減輕全體隊友的全屬性傷害（效果值：5，處於詛咒或異常狀態時：10）");
+  assert.deepEqual(r[2], { type: "asPartyReduce", value: 10, stages: 1, cap: 10, cond: { cursed: true } });
+  assert.deepEqual(asFx("減輕8%全屬性傷害，隊伍中單屬性的精靈越多，水屬性隊友提升越多攻擊力（效果值：15）（上限：5階段）")[1], { type: "asTeamBuff", value: 0, perCount: [{ who: { anyPure: true }, eff: 15 }], filter: { attrs: ["水"] } });
+  assert.equal(asFx("憑運氣提升給予敵方的傷害（效果值：500~1000）")[0].eff, 750);
+  assert.deepEqual(asFx("7連鎖時可給予火‧闇屬性敵方單體特效傷害（效果值：800）")[0].onlyAttr, { attrs: ["火", "闇"], except: false });
+  assert.equal(asFx("依照問題類型的顏色數量，提升給予敵方單體的傷害（效果值：100，2色：800，3色：1500）")[0].eff.byColors[2][1], 1500);
+  assert.equal(asFx("極大幅提升給予敵方單體的傷害 [125%]")[0].eff, 25);
+});
+test("SS 覆蓋：方括號寫法（毒、回復、持續回復、攻擊提升、連續傷害）", () => {
+  assert.deepEqual(ssFx("給予敵方全體毒攻擊傷害3回合 [每回合 800 ?]")[0], { type: "enemyPoison", target: "all", value: 800, turns: 3 });
+  assert.deepEqual(ssFx("回復全體隊友中量HP [50% ?]")[0], { type: "heal", pct: 50 });
+  assert.deepEqual(ssFx("回復全體隊友中量HP，並回復異常狀態 [50%]")[0], { type: "heal", pct: 50 });
+  assert.deepEqual(ssFx("逐漸回復全體隊友的HP4回合 [每回合 10% ?]")[0], { type: "regen", pct: 10, turns: 4 });
+  assert.deepEqual(ssFx("大幅提升雷屬性隊友的攻擊力 [+30%, 持續 3 回合]")[0], { type: "atkBuff", value: 30, turns: 3, filter: { attrs: ["雷"] } });
+  assert.deepEqual(ssFx("提升火屬性隊友的攻擊力3回合 [+50%]")[0], { type: "atkBuff", value: 50, turns: 3, filter: { attrs: ["火"] } });
+  assert.deepEqual(ssFx("大幅提升自己的攻擊力1回合 [+200%]")[0], { type: "atkBuff", self: true, value: 200, turns: 1 });
+  const d = ssFx("給予敵方單體連續10次火屬性傷害 [共 180%]")[0];
+  assert.equal(d.pct, 180); assert.equal(d.hits, 10);
+  assert.equal(ssFx("無視技能反彈給予敵方全體火、闇屬性傷害 [分別共 150%]")[0].pct, 150);
+});
+test("SS 覆蓋：盤面（連鎖數加N、3 色以上、依顏色數）、加重上限融合（水、光）", () => {
+  assert.deepEqual(ssFx("賦予問題類型連鎖數加2的效果")[0], { type: "panelSpecial", c1: { chain: 2 }, c2: { chain: 2 }, c3: { chain: 2 } });
+  assert.deepEqual(ssFx("賦予問題類型提升攻擊力的效果（效果值：30），問題類型擁有3種顏色以上時又再提升（效果值：270）")[0].c3, { atk: 300 });
+  assert.deepEqual(ssFx("依照問題類型顏色數量賦予問題類型增加連鎖數及技能充填的效果（1種顏色效果值：2、1）（2種顏色效果值：3、1）（3種顏色效果值：5、2）")[0].c3, { chain: 5, charge: 2 });
+  assert.deepEqual(ssFx("賦予問題類型增加連鎖數與技能充填的效果（效果值：1、1），問題類型的顏色越多時則又再提升（上限值：3、2）")[0].c3, { chain: 3, charge: 2 });
+  const f = ssFx("無視技能反彈給予敵方全體水、光屬性傷害，隊伍中精靈持有的水、光屬性越多則再加重傷害（上限值：2000、250）")[0];
+  assert.deepEqual(f.extraByUnify, { caps: [2000, 250] });
+});
+test("SS 覆蓋：延遲＋傷害、連擊（單體）、全屬性弱化、HP100% 加重、回答越快、復活變體", () => {
+  const a = ssFx("使敵方單體的攻擊延遲1回合，並給予雷屬性傷害（效果值：800）");
+  assert.deepEqual(a[1], { type: "damage", target: "single", attrs: ["雷"], pct: 800, ignoreReflect: false });
+  const b = ssFx("無視技能反彈給予敵方單體雷、闇屬性的5連擊（效果值：380），再依照連擊數增加連鎖數");
+  assert.equal(b[0].hits, 5); assert.deepEqual(b[1], { type: "chainAdd", value: 10 });
+  const w = ssFx("無視技能反彈給予敵方全體雷屬性傷害（效果值：300），再使敵方對光、闇屬性的防禦力弱化5回合（效果值：150）");
+  assert.deepEqual(w.slice(1).map((x) => x.attr), ["光", "闇"]);
+  assert.equal(ssFx("無視技能反彈給予敵方全體水屬性傷害（效果值：1000），再使敵方對全屬性的防禦力弱化5回合（效果值：50）")[1].attr, "all");
+  const h = ssFx("無視技能反彈給予敵方全體水、光屬性傷害（效果值：150），HP100%時消耗全體隊友MAXHP的50%，再加重傷害（效果值：1500）");
+  assert.deepEqual(h[0].extra, [{ cond: { hpAbove: 100 }, value: 1500 }]);
+  assert.deepEqual(h[1], { type: "teamDamagePct", pct: 50 });
+  const q = ssFx("無視技能反彈給予敵方單體雷屬性傷害（效果值：1000）；若5題問答的回答時間越快則再加重傷害（效果值：500）（上限值：4階段）");
+  assert.deepEqual(q[0].extra, [{ cond: { fastAnswer: true }, value: 2000 }]);
+  assert.deepEqual(ssFx("犧牲自己使其他隊友以75%HP狀態復活"), [{ type: "revive", pct: 75 }, { type: "selfDamagePct", pct: 100 }]);
+  assert.deepEqual(ssFx("3回合內，使遭受致命傷害的隊友精靈以80%HP狀態復活（僅限一次）"), [{ type: "guts", pct: 80, turns: 3 }]);
+  assert.equal(ssFx("無視技能反彈，於一次任務中，僅限10次無視技能反彈，發動火、闇屬性的5連擊（效果值：650），再依照連擊數增加連鎖數").length, 2);
+  assert.equal(parseSS("刪除1個答案選項，消耗4連鎖可找出答案").status, "full");
+  assert.equal(parseSS("使敵方的異常狀態攻擊失效2回合，消耗5連鎖時又再失效3回合").status, "full");
+});
+test("SS 覆蓋：每回合消耗 MAXHP＋自我攻擊提升只取提升（自損仍在 rest）", () => {
+  const r = parseSS("每回合消耗MAXHP的15%，提升攻擊力5回合（效果值：600），消耗5連鎖時又再提升（效果值：600），並有極低機率發動爆擊");
+  assert.equal(r.status, "partial");
+  assert.deepEqual(r.fx[0], { type: "atkBuff", self: true, value: 600, turns: 5, extra: [{ cond: { consumeChain: 5 }, value: 600 }] });
+});
+
+test("AS 覆蓋：連鎖回復更多、顏色數前置條件、種族夥伴數、以外特效、敵方種族加重、吸收＆", () => {
+  assert.deepEqual(asFx("回復雷屬性隊友的HP，7連鎖時回復更多 [8%, 15%]")[0], { type: "asHeal", pct: 8, filter: { attrs: ["雷"] }, extra: [{ cond: { chainAtLeast: 7 }, eff: 7 }] });
+  assert.deepEqual(asFx("問題類型擁有2種顏色以上時，回復雷屬性隊友的HP（效果值：17）")[0].cond, { colorsAtLeast: 2 });
+  assert.deepEqual(asFx("依照戰士夥伴數中幅提升給予敵方的傷害 [x30%]")[0].perRace, { races: ["戰士"], eff: 30 });
+  assert.deepEqual(asFx("提升給予敵方單體的傷害（效果值：100），並依照天使與妖精夥伴數又再提升（效果值：100）")[0].perRace, { races: ["天使", "妖精"], eff: 100 });
+  assert.deepEqual(asFx("給予雷屬性以外的敵方單體特效傷害（效果值：375）")[0].onlyAttr, { attrs: ["雷"], except: true });
+  assert.deepEqual(asFx("給予敵方全體傷害（效果值：20），敵方若為戰士時再加重傷害（效果值：150）")[0].raceSpecial, { races: ["戰士"], eff: 150 });
+  assert.equal(asFx("給予雷屬性敵方單體特效傷害（效果值：250），並依照無法戰鬥的夥伴數提升攻擊力（效果值：600）＆吸收敵人的HP（效果值：4）")[0].lifesteal, 4);
+  assert.deepEqual(asFx("提升給予敵方單體的傷害（效果值：800），問題類型擁有3種以上的顏色時又再加重傷害（效果值：1200）")[0].extra, [{ cond: { colorsAtLeast: 3 }, eff: 1200 }]);
+  assert.equal(asFx("憑運氣提升給予敵方的傷害（效果值：50～100）")[0].eff, 75);
+});
+test("SS 覆蓋：逐漸回復＋減傷／強化＋發動中無法行動；賦予雙重 AS（<>、提升為2次）", () => {
+  assert.deepEqual(ssFx("逐漸回復全體隊友的HP5回合（效果值：20），並提升250攻擊力和HP（上限值：3000）（發動中無法行動）"), [{ type: "regen", pct: 20, turns: 5 }, { type: "statUp", value: 250, cap: 3000 }, { type: "selfSeal", turns: 5 }]);
+  assert.deepEqual(ssFx("逐漸回復全體隊友的HP6回合並減輕傷害（效果值：20、20），又再提升500攻擊力和HP（上限值：3000）（發動中無法行動）")[2], { type: "statUp", value: 500, cap: 3000 });
+  assert.deepEqual(ssFx("逐漸回復全體隊友的HP4回合並減輕傷害（效果值：20、10）（發動中無法行動）").map((f) => f.type), ["regen", "teamReduce", "selfSeal"]);
+  assert.equal(ssFx("蓄力1回合後，逐漸回復全體隊友的HP3回合，並減輕傷害，又再提升攻擊力（效果值：30、10、150）(發動中無法行動)")[4].type, "selfSeal");
+  assert.deepEqual(ssFx("提升隊友的攻擊力4回合，並減輕傷害（效果值：150、20）（發動中無法行動）").map((f) => f.type), ["atkBuff", "teamReduce", "selfSeal"]);
+  assert.deepEqual(ssFx("隊伍中「主屬性：水、複屬性：雷」精靈的AS攻擊次數提升為2次，持續3回合，並提升同屬性精靈的攻擊力（效果值：350）")[0], { type: "asExtra", who: { main: "水", sub: "雷" }, times: 1, turns: 3, eff: 350 });
+  assert.equal(ssFx("隊伍中<主屬性：光、複屬性：雷>精靈的AS攻擊次數+1效果持續10回合，並提升同屬性精靈的攻擊力（效果值：500）")[0].turns, 10);
+});
+
+test("AS 覆蓋：隊長／種族再提升方括號、特效連擊、連鎖回復（多屬性）、顏色回復（全體）、回答快上限、N 色時", () => {
+  assert.deepEqual(asFx("提升水屬性隊友的攻擊力，若為隊長時又再提升 [+30%, +40%]")[0], { type: "asTeamBuff", value: 30, filter: { attrs: ["水"] }, extra: [{ cond: { leader: true }, eff: 10 }] });
+  assert.deepEqual(asFx("大幅提升水屬性隊友的攻擊力，若為戰士時又再提升 [+20% ?, +40% ?]")[0].raceBonus, { races: ["戰士"], eff: 20 });
+  assert.deepEqual(asFx("對火屬性敵方單體發動特效2連擊 [共 400%]")[0], { type: "asDamage", target: "single", eff: 300, hits: 2, onlyAttr: { attrs: ["火"], except: false } });
+  assert.deepEqual(asFx("依照連鎖數回復水、雷屬性全體隊友的HP（效果值：14，20ch以上：33）")[0], { type: "asHeal", pct: { byChain: [[0, 14], [20, 33]] }, filter: { attrs: ["水", "雷"] } });
+  assert.deepEqual(asFx("依照問題類型的顏色數量回復全體隊友的HP（效果值：12，2種顏色以上：18）")[0].pct, { byColors: [[1, 12], [2, 18]] });
+  assert.deepEqual(asFx("4連鎖時可提升給予敵方的傷害（效果值：250），若回答快則又再提升（效果值：50）（上限值：200）")[0].extra, [{ cond: { fastAnswer: true }, eff: 200 }]);
+  assert.deepEqual(asFx("提升給予敵方單體的傷害（效果值：700），問題類型擁有3種顏色時又再提升（效果值：1000）")[0].extra, [{ cond: { colorsAtLeast: 3 }, eff: 1000 }]);
+  assert.deepEqual(asFx("提升給予敵方單體的傷害（效果值：50），問題類型擁有2種顏色時又再加重傷害（效果值：1200）")[0].extra, [{ cond: { colorsAtLeast: 2 }, eff: 1200 }]);
+});
+test("SS 覆蓋：鄰近精靈縮短回合、全體隊友縮短＋延遲、回復異常狀態 [N%]", () => {
+  assert.deepEqual(ssFx("使鄰近精靈縮短發動特殊技能回合數3回合"), [{ type: "chargeNeighbors", value: 3 }]);
+  assert.deepEqual(ssFx("縮短全體隊友發動特殊技能回合數1回合，並使敵方全體的攻擊延遲3回合"), [{ type: "delay", turns: 3 }, { type: "chargeTeam", value: 1 }]);
+  assert.deepEqual(ssFx("縮短發動特殊技能回合數1回合，並使敵方全體攻擊延遲1回合").map((f) => f.type).sort(), ["chargeTeam", "delay"]);
+  assert.deepEqual(ssFx("回復全體隊友的HP，並回復異常狀態 [50%]"), [{ type: "heal", pct: 50 }]);
+});
