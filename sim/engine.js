@@ -178,8 +178,9 @@ function teamStat(st, u, stat) {
   }
   return v;
 }
-export function maxHp(st, u) { return u.cardHp * (u.baseMult || 1) + teamStat(st, u, "hp") + u.statUp.hp - u.curse + (u.tmpStat?.hp || 0); }
-export function atkOf(st, u) { return u.cardAtk * (u.baseMult || 1) + teamStat(st, u, "atk") + u.statUp.atk - u.curse + (u.tmpStat?.atk || 0); } // 第八批：tmpStat＝限時基礎能力數值提升（不受詛咒影響：加在減詛咒之外；不重複＝取代）
+export function maxHp(st, u) { return u.cardHp * (u.baseMult || 1) + teamStat(st, u, "hp") + u.statUp.hp - u.curse + (u.tmpStat?.hp || 0) + tauntBonus(st, u, "hp"); }
+function tauntBonus(st, u, stat) { const t = st.team.taunt; return t && t.owner === u && t.stat === stat ? Math.min(t.cap, t.per * (u.tauntActs || 0)) : 0; }
+export function atkOf(st, u) { return u.cardAtk * (u.baseMult || 1) + teamStat(st, u, "atk") + u.statUp.atk - u.curse + (u.tmpStat?.atk || 0) + tauntBonus(st, u, "atk"); } // 第八批：tmpStat＝限時基礎能力數值提升（不受詛咒影響：加在減詛咒之外；不重複＝取代）
 const ssBase = (t) => (t || "").replace(/\((全體|單體|自身|指定屬性)\)/g, ""); // SS 類型名去掉「(全體)」「(單體)」後比對
 function maxCd(u) { return Math.max(ssCd(u, u.card.ss1), ssCd(u, u.card.ss2)); }
 function ssCd(u, ss) {
@@ -241,7 +242,7 @@ function hitEnemy(st, e, raw, attr, kind, opts = {}) {
   if (kind === "as") d *= e.asTaken;
   if (e.ironwall && !opts.pierceIronwall) d = 1; // 鐵壁：每下記 1（塔 10 實測 26 下全是 1）
   const b = e.barrier[attr];
-  if (b && b.value > 0 && !(kind === "as" && opts.pierceBarrier) && !(kind === "fixed" && !st.rules.fixedDmgHitsBarrier)) {
+  if (b && b.value > 0 && !((kind === "as" || kind === "ss") && opts.pierceBarrier) && !(kind === "fixed" && !st.rules.fixedDmgHitsBarrier)) {
     if (b.mode === "layers") { b.value -= 1; if (b.value <= 0) delete e.barrier[attr]; return 0; }
     const absorbed = Math.min(b.value, d);
     b.value -= absorbed; if (b.value <= 0) delete e.barrier[attr];
@@ -253,6 +254,13 @@ function hitEnemy(st, e, raw, attr, kind, opts = {}) {
   if (opts.leaveOne && hp < 1) hp = 1;
   const dealt = e.hp - Math.max(hp, 0);
   e.hp = Math.max(hp, 0);
+  if (dealt > 0 && kind === "as") count(st, "asDmg", dealt); // 第九批：答題攻擊累計傷害（dmgCharge 用）
+  if (dealt > 0 && opts.by && (kind === "as" || kind === "ss")) for (const fl of st.team.dmgFields || []) { // 領域：累計屬性傷害每達門檻 → 連鎖數 +V（每回合上限）
+    const th = fl.thr[kind][attr]; if (!th || !whoMatch(opts.by, fl.who)) continue;
+    const key = kind + attr, acc = ((opts.by.fieldAcc ||= {})[key] = (opts.by.fieldAcc[key] || 0) + dealt), k = Math.floor(acc / th);
+    if (k > 0) { opts.by.fieldAcc[key] = acc - k * th; const g = Math.min(k * fl.value, fl.cap[kind] - (fl.gained[kind] || 0)); if (g > 0) { st.chain += g; fl.gained[kind] = (fl.gained[kind] || 0) + g; } }
+  }
+  if (kind === "as") for (const th of [100000, 250000]) if (dealt >= th) count(st, "big" + th, 1); // 第九批：一次給予 N 以上傷害的次數（計量表）
   if (dealt > 0 && (kind === "as" || kind === "ss")) { count(st, "hit_" + attr, 1); count(st, "hitAll", 1); } // 計量表（屬性傷害次數）用
   // 死亡時行動在這一下打完就觸發，逆境的減傷用「當下」的敵方總 HP
   // （實測：結晶彈同時打死 5 隻時偷竊 ×0.75 → 中間是最先被結算的那隻）
@@ -331,6 +339,17 @@ export function condOK(st, u, cond, colors = 1) {
   if (cond.ctrAtLeast && ctrOf(st, cond.ctrAtLeast.k) < cond.ctrAtLeast.n) return false; // 第七批：依累計次數的條件
   if (cond.baseUp && !((u.baseMult || 1) > 1)) return false; // 基礎能力數值提升狀態（反轉屬性的倍率）
   if (cond.abnormal && !(u.curse > 0 || u.poison > 0 || u.sealed > 0)) return false; // 異常狀態（詛咒／中毒／封印）
+  if (cond.limitBreak && !(st.team.limitBreak > 0)) return false; // 第九批：突破極限狀態
+  if (cond.exAs != null && st.party.filter((x) => !x.dead && x.card.ex).length < cond.exAs) return false; // 隊伍中 EX-AS 精靈數
+  if (cond.statAtLeast != null && !((u.statUp?.atk || 0) >= cond.statAtLeast && (u.statUp?.hp || 0) >= cond.statAtLeast)) return false; // 「攻擊力和HP的能力數值達到 N 以上」：推測＝施放者提升量（statUp）兩項皆達標
+  if (cond.hpAtLeast != null && !(u.hp >= cond.hpAtLeast)) return false; // HP 絕對值
+  if (cond.attrChanged && !(u.attrTurns > 0)) return false; // 複屬性轉換（屬性變化中）
+  if (cond.crystalsAtMost != null && u.crystals.filter((x) => x.active).length > cond.crystalsAtMost) return false; // 裝備中有效的潛在結晶數
+  if (cond.noDeathClock && st.rules.deathClock) return false; // 死亡秒針狀態：預設不在（rules.deathClock 才算）
+  if (cond.colorsExactly != null && colors !== cond.colorsExactly) return false;
+  if (cond.colorsAtMost != null && colors > cond.colorsAtMost) return false;
+  if (cond.subSealed && !(u.subSeal > 0)) return false; // 複屬性封印狀態
+  if (cond.sealedOrCursed && !(u.curse > 0 || u.subSeal > 0)) return false;
   if (cond.fastAnswer && !st.rules.assumeFastAnswer) return false; // 「若回答快則…」：預設假設都答得快
   return true;
 }
@@ -344,9 +363,10 @@ function extraSum(st, u, list, key, colors) {
 function count(st, k, v) { (st.counters ||= {})[k] = (st.counters[k] || 0) + v; }
 // 爆擊：「必定」＝×critMult；「極低機率」＝期望值 1+critRate×(critMult−1)（推測；critRate 預設 0＝不計）
 function critOf(st) {
-  const c = st.team.crit; if (!c || !(c.turns > 0)) return 1;
-  const k = st.rules.critMult ?? 1.5;
-  return c.always ? k : 1 + (st.rules.critRate || 0) * (k - 1);
+  const c = st.team.crit, r = st.team.critRate, k = st.rules.critMult ?? 1.5;
+  if (c?.turns > 0 && c.always) return k;
+  const rate = Math.min(1, (c?.turns > 0 ? st.rules.critRate || 0 : 0) + (r?.turns > 0 ? r.rate : 0)); // 第九批：critRate＝技能給的爆擊率（期望值；推測）
+  return rate > 0 ? 1 + rate * (k - 1) : 1;
 }
 // 第七批：「從隊友受到的傷害變化為固定 N／N% 的比例傷害（低於時無變化）」＝隊友造成的自傷（消耗 MAXHP）取上限 N 或 MAXHP×N%；f 自帶 capFixed／capRatio 優先，否則看這題 AS 已生效的 st.team.allyDmgCap（推測：只管 AS 的消耗）
 function capAlly(st, x, amt, f) {
@@ -365,6 +385,8 @@ export function whoMatch(u, who) {
   if (who.races) return who.races.includes(u.card.race) !== !!who.except; // 種族對象（第五批）
   if (who.pure) return u.attrs.length === 1 && u.attrs[0] === who.pure;
   if (who.hasSub) return u.attrs.length > 1;
+  if (who.single) return u.attrs.length === 1; // 單屬性（不分屬性）
+  if (who.hasAttr) return u.attrs.includes(who.hasAttr); // 第九批：持有該屬性（主或複）
   if (who.main && u.attrs[0] !== who.main) return false;
   if (who.sub === "any") return true; // 複屬性：不限
   if (who.sub && u.attrs[1] !== who.sub) return false;
@@ -408,7 +430,9 @@ function hurtAlly(st, u, raw, phase, why, src) {
 // ---------- 敵方行動 ----------
 const curseMult = (e) => (e.curse?.turns > 0 ? 1 - e.curse.atkDown / 100 : 1);
 function enemyAction(st, e, a, phase) {
-  const alive = st.party.filter((u) => !u.dead);
+  const tn = st.team.taunt, taunter = tn?.turns > 0 && !tn.owner.dead ? tn.owner : null; // 第九批：集中（嘲諷）＝敵方行動只打施放者，並累計承受次數
+  if (taunter && phase === "enemy") taunter.tauntActs = (taunter.tauntActs || 0) + 1;
+  const alive = taunter ? [taunter] : st.party.filter((u) => !u.dead);
   switch (a.type) {
     case "attackAll": case "pierceAttackAll": {
       const extra = a.perDead ? a.perDead * st.enemies.filter((o) => o.dead).length : 0;
@@ -607,7 +631,29 @@ function useSS(st, u, want) {
 }
 
 const STATUS_ICON_FX = new Set(["atkBuff", "teamReduce", "regen", "guts", "chainOnHit", "teamBlock", "asBoostBuff", "timeBuff", "drainBuff"]);
+// 第九批：「上限值提升為／至」＝依序評估條件，成立就換掉上限（後面的覆蓋前面；推測）。attr：只換該屬性那一格
+function applyCapRaise(st, u, f) {
+  const g = { ...f }; if (g.extraByUnify) g.extraByUnify = { ...g.extraByUnify, caps: [...g.extraByUnify.caps] };
+  for (const r of f.capRaise) {
+    if (!condOK(st, u, r.cond)) continue;
+    if (r.cond?.consumeChain) st.chain -= r.cond.consumeChain;
+    const [v, w] = r.vals;
+    if (g.extraByUnify) { const i = r.attr ? [...r.attr].map((a) => (f.attrs || []).indexOf(a)).filter((x) => x >= 0) : g.extraByUnify.caps.map((_, k) => k); i.forEach((k, j) => { g.extraByUnify.caps[k] = r.vals[r.attr ? 0 : j] ?? v; }); }
+    else if (g.extraByPure) g.extraByPure = { ...g.extraByPure, max: v, alt: undefined };
+    else if (g.extraByAttrs != null) g.extraByAttrs = v;
+    else if (g.type === "asMult") g.max = v;
+    else if (g.type === "statUp") { if (g.atk === f.cap) g.atk = v; if (g.hp === f.cap) g.hp = v; g.cap = v; } // 能力數值上限＝攻擊力＆HP 的最大值：一起提高
+    else if (g.perWho) g.perWho = { ...g.perWho, caps: r.vals };
+    else if (g.consumeAnswers) g.consumeAnswers = { ...g.consumeAnswers, max: v };
+    else if (g.consumeAllChain) g.consumeAllChain = { ...g.consumeAllChain, max: v };
+    else if (g.gaugeSum) g.gaugeSum = { ...g.gaugeSum, max: v, alt: undefined };
+    else if (g.byCounter) g.byCounter = g.byCounter.map((b, k) => ({ ...b, max: r.vals[k] ?? v, alt: undefined }));
+    else if (g.perCap != null) g.perCap = r.vals;
+  }
+  return g;
+}
 function ssEffect(st, u, f, ctx, meta) {
+  if (f.capRaise) f = applyCapRaise(st, u, f);
   if (f.cond && !condOK(st, u, f.cond)) return; // 例：「HP100%時消耗全體隊友MAXHP」
   if (f.cond?.consumeChain) st.chain -= f.cond.consumeChain; // 「消耗N連鎖時又再…」：條件成立才真的扣
   if (STATUS_ICON_FX.has(f.type)) count(st, "statusIcons", st.party.filter((x) => !x.dead).length); // 「隊友獲得狀態圖示的次數」：每個限時強化效果 × 全體活著的隊友（推測）
@@ -660,9 +706,14 @@ function ssEffect(st, u, f, ctx, meta) {
       if (f.perAttr) pct += f.perAttr * Math.min(5, ctx.attrCount); // 隊伍持有的屬性越多每種 +N（推測）
       if (f.perCount) pct += perCountSum(st, f.perCount); // 第六批：隊伍中某類精靈越多每隻 +N，最多 5（推測：同 AS）
       if (f.byNeighbor) { const k = [st.party[u.slot - 1], st.party[u.slot + 1]].filter((x) => x && !x.dead && x.attrs[0] === u.attrs[0]).length; if (k) pct += f.byNeighbor[Math.min(k, 2) - 1]; } // 鄰近同屬性隊友：1 名／2 名的總加成（推測：同主屬性）
+      if (f.gaugeSum) { // 第九批：計量表由多種累計加總（每達一次 +N），到 cap 滿；上限值隨某類精靈數再提升（推測：每隻 +per，最多 5）
+        const g = f.gaugeSum, lv = g.parts.reduce((a, p) => a + p.per * (st.counters?.[p.counter] || 0), 0);
+        const mx = (g.alt && condOK(st, u, g.alt.cond) ? g.alt.max : g.max) + (g.maxPer ? g.maxPer.per * Math.min(5, countWho(st, g.maxPer.who)) : 0);
+        pct += mx * Math.min(1, lv / g.cap);
+      }
       if (f.gauge) { const g = f.gauge, a = st.counters?.["hit_" + g.attr] || 0, o = (st.counters?.hitAll || 0) - a; pct += g.max * Math.min(1, Math.max(0, g.per * a - g.other * o) / g.cap); } // 計量表：推測＝本屬性命中數×每次值−其他屬性命中數×扣除值（不照時序夾 0）
       if (f.perAlive) pct += f.perAlive * st.party.filter((x) => !x.dead).length;                     // 犧牲魔術：精靈數×N
-      for (const b of f.byCounter || []) pct += (b.alt && condOK(st, u, b.alt.cond) ? b.alt.max : b.max) * Math.min(1, (st.counters?.[b.counter] || 0) / b.cap); // 依任務累計數字（線性；推測）；alt：N 連鎖以上時上限改值
+      for (const b of f.gaugeSum ? [] : f.byCounter || []) pct += (b.alt && condOK(st, u, b.alt.cond) ? b.alt.max : b.max) * Math.min(1, (st.counters?.[b.counter] || 0) / b.cap); // 依任務累計數字（線性；推測）；alt：N 連鎖以上時上限改值
       if (f.perColor) pct += f.perColor * (ctx.colors ?? attrCount(st)); // 消耗問題類型：每種屬性給一份（推測：SS 當下盤面顏色未知，用隊伍屬性種類數）
       if (f.consumeAnswers) { // 消耗隊友的全部回答正確數（推測：＝其他隊友目前的 SS 充能數，上限 cap；扣光）
         const got = Math.min(f.consumeAnswers.cap, sum(st.party.filter((x) => !x.dead && x !== u).map((x) => x.charge)));
@@ -683,6 +734,9 @@ function ssEffect(st, u, f, ctx, meta) {
       const attrs = (f.attrs || [f.attr]).map((a) => (a === "self" ? u.attrs[0] : a === "sub" ? u.attrs[1] : a)).filter(Boolean);
       const hits = (f.hits || 1) + chainHits;
       let reflOK = f.ignoreReflect !== false;
+      if (!reflOK && f.reflectIf && condOK(st, u, f.reflectIf)) reflOK = true; // 第九批：「若處於複屬性封印／詛咒狀態則無視技能反彈」
+      const gFull = f.gauge && (() => { const g = f.gauge, a = st.counters?.["hit_" + g.attr] || 0, o = (st.counters?.hitAll || 0) - a; return g.per * a - (g.otherAlt && condOK(st, u, g.otherAlt.cond) ? g.otherAlt.other : g.other) * o >= g.cap; })();
+      const gp = gFull && f.gauge.pierce && (!f.gauge.pierce.cond || condOK(st, u, f.gauge.pierce.cond)) ? { pierceIronwall: f.gauge.pierce.kinds.includes("ironwall") || (f.gauge.pierce.extraIronwall || []).some((c0) => condOK(st, u, c0)), pierceBlock: f.gauge.pierce.kinds.includes("block"), pierceBarrier: f.gauge.pierce.kinds.includes("barrier") } : {}; // 計量表達上限：貫穿
       if (!reflOK && f.reflectChain && st.chain >= f.reflectChain && alive.some((e) => e.reflect)) { st.chain -= f.reflectChain; reflOK = true; } // 消耗 N 連鎖才無視技能反彈
       let targets = alive;
       if (f.target === "single") targets = [st.ssTarget && !st.ssTarget.dead ? st.ssTarget : alive[0]].filter(Boolean);
@@ -697,7 +751,7 @@ function ssEffect(st, u, f, ctx, meta) {
         attrs.forEach((at, ai) => {
           // 統一大魔術：每個屬性依「持有該屬性的隊友數」各自取上限的比例
           const pu = f.extraByUnify ? f.extraByUnify.caps[ai] * tier(UNIFY_SCALE, st.party.filter((x) => !x.dead && x.attrs.includes(at)).length) : 0;
-          for (let h = 0; h < hits; h++) tot.set(e, (tot.get(e) || 0) + hitEnemy(st, e, atkOf(st, u) * (p + pu) / 100 / hits * ssMult(st, u) * R * critOf(st), at, "ss", { leaveOne }));
+          for (let h = 0; h < hits; h++) tot.set(e, (tot.get(e) || 0) + hitEnemy(st, e, atkOf(st, u) * (p + pu) / 100 / hits * ssMult(st, u) * R * critOf(st), at, "ss", { leaveOne, ...gp, by: u }));
         });
       }
       if (f.chainPerKill) st.chain += f.chainPerKill * (st.enemies.filter((e) => e.dead).length - kills0);
@@ -726,7 +780,7 @@ function ssEffect(st, u, f, ctx, meta) {
     case "teamDamagePct": st.party.filter((x) => !x.dead).forEach((x) => { x.hp = Math.max(0, x.hp - maxHp(st, x) * f.pct / 100); if (x.hp <= 0) x.dead = true; }); break;
     case "hpDrain": st.team.drain = { pct: f.pct, turns: Math.max(...((meta.ss?.fx || [f]).filter((g) => g.turns).map((g) => g.turns)), 1), who: f.self ? u : null }; break;
     case "chainDrain": st.team.chainDrain = { value: f.value, turns: Math.max(...((meta.ss?.fx || [f]).filter((g) => g.turns).map((g) => g.turns)), 1) }; break; // 每回合消耗 N 連鎖（回合結束時扣）
-    case "chargeUp": st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的 SS 要蓄力 ${f.turns} 回合（模擬器先當作立刻發動）`); break;
+    case "chargeUp": if (f.skipIf && condOK(st, u, f.skipIf)) break; st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的 SS 要蓄力 ${f.turns} 回合（模擬器先當作立刻發動）`); break;
     case "chainAdd": st.chain += f.value; break;
     case "chainByTargets": { const k = alive.length; st.chain += f.list[Math.min(k, f.list.length) - 1] || 0; break; } // 一閃斬擊
     case "chainPerKill": break; // 由 damage 結算
@@ -741,7 +795,7 @@ function ssEffect(st, u, f, ctx, meta) {
     case "asMult": { // AS 倍率強化：上限 R 倍，依同屬性精靈數取 1+(R−1)×比例
       const R = f.alt && condOK(st, u, f.alt.cond) ? f.alt.max : f.max;
       const mult = f.flat ? R : 1 + (R - 1) * tier(UNIFY_SCALE, countWho(st, f.who)); // flat：維基寫死倍率（不看同屬性數）
-      (st.team.asMults ||= []).push({ who: f.who, mult, turns: f.turns });
+      (st.team.asMults ||= []).push({ who: f.who, mult, turns: f.turns, ...(f.self ? { owner: u } : {}) }); // 第九批：self＝只加給施放者
       log(st, `　　AS 倍率 ×${mult.toFixed(2)}（${f.turns} 回合）`);
       break;
     }
@@ -808,6 +862,7 @@ function ssEffect(st, u, f, ctx, meta) {
     // --- 第六批（模型假設標「推測」）---
     case "cdReduce": u.cdRed = f; refreshCd(st); break; // 每 N 次事件 −V，下限 F
     case "stealGuard": st.team.stealGuard = { pct: f.pct, who: f.who, self: f.self, owner: u }; break; // 推測：who 沒寫（特定主複屬性）時全隊適用；一次性，回合結束扣 MAXHP N% 直到用掉
+    case "drainFlat": (st.team.drains ||= []).push({ flat: f.value, pct: 0, turns: f.turns, units: st.party.filter((x) => !x.dead && attrMatch(f.filter, x)) }); log(st, `　　每回合 HP −${f.value}（${f.turns} 回合）`); break; // 第九批：固定值消耗（每回合 HP 減少 N）
     case "drainBuff": { // 每回合消耗 N% MAXHP、提升攻擊力：鄰近＝u.slot±1；一名隊友＝右邊第一位活著的（沒有則左邊）（推測）
       const units = f.scope === "neighbors" ? [st.party[u.slot - 1], st.party[u.slot + 1]].filter((x) => x && !x.dead) : [st.party.find((x) => x !== u && !x.dead && x.slot > u.slot) || st.party.find((x) => x !== u && !x.dead)].filter(Boolean);
       (st.team.drains ||= []).push({ pct: f.pct, turns: f.turns, units });
@@ -859,6 +914,15 @@ function ssEffect(st, u, f, ctx, meta) {
     case "allyFixedDamage": for (const x of st.party.filter((y) => !y.dead && !(f.excludeSelf && y === u) && whoMatch(y, f.who))) { x.hp = Math.max(0, x.hp - f.value); if (x.hp <= 0) { x.dead = true; x.inL = false; log(st, `　★ ${x.name} 倒下（固定傷害）`); } } break; // 貫穿防禦固定傷害：直接扣 HP（推測：不吃減傷／阻隔）
     case "ailmentGuard": st.team.ailmentGuard = Math.max(st.team.ailmentGuard || 0, f.turns); break; // 異常狀態（詛咒／中毒／技能放電）失效
     case "hitCharge": st.team.hitCharge = { turns: f.turns, per: f.per, cursed: f.cursed }; break;
+    case "dmgCharge": (st.team.dmgCharges ||= []).push({ total: f.total, value: f.value, turns: f.turns, filter: f.filter, base: st.counters?.asDmg || 0, given: 0 }); break; // 第九批
+    case "dmgCritCost": { // 第九批：提升傷害和爆擊率，回合結束消耗 MAXHP；分段取最後一個成立的
+      let t = f.tiers[0]; for (const x of f.tiers.slice(1)) if (condOK(st, u, x.cond)) t = x; if (t.cond?.consumeChain) st.chain -= t.cond.consumeChain;
+      ssEffect(st, u, { type: "atkBuff", value: t.atk, turns: f.turns, ...(f.self ? { self: true } : {}), ...(f.filter ? { filter: f.filter } : {}) }, ctx, meta);
+      st.team.critRate = { turns: f.turns, rate: t.crit / 100 };
+      (st.team.drains ||= []).push({ pct: t.cost, turns: f.turns, units: f.self ? [u] : st.party.filter((x) => !x.dead && attrMatch(f.filter, x)) });
+      break;
+    }
+    case "dmgField": (st.team.dmgFields ||= []).push({ ...f, gained: {} }); break;
     case "asHitCharge": (st.team.asHitCharges ||= []).push({ every: f.every, value: f.value, turns: f.turns, filter: f.filter, base: st.counters?.asHits || 0, given: 0 }); break;
     case "chargeSide": { const x = st.party[u.slot + f.side]; if (x) addCharge(st, x, f.value); break; } // 左／右方相鄰隊友充填
     case "asBoostBuff": for (const x of st.party.filter((y) => !y.dead && (f.self ? y === u : !f.attrs.length || y.attrs.some((a) => f.attrs.includes(a))))) (x.tmpAsBoost ||= []).push({ names: f.names, value: f.value, hits: f.hits, heal: f.heal, reduce: f.reduce, turns: f.turns }); break;
@@ -886,6 +950,14 @@ function answer(st, ans) {
     for (const x of sp.extra || []) if (condOK(st, st.party[0], x.cond, colors)) { // 第八批：連鎖數夠（或消耗連鎖）時盤面效果再加一份
       t = { ...t }; for (const [k, v] of Object.entries(x.add)) t[k] = (t[k] || 0) + v;
       if (x.cond.consumeChain) st.chain -= x.cond.consumeChain;
+    }
+    if (sp.jackpot) { // 稀有機率：以 p 改用中獎值（沒中獎＝以 p 改用較低值）；t 已是每種 1/N 的期望值
+      const jb = sp.jackpot.pBoost, p = Math.min(1, (sp.jackpot.p ?? st.rules.rareRate ?? 0.02) + (jb && condOK(st, st.party[0], jb.cond) ? jb.add : 0)), jt = sp.jackpot.t;
+      t = { ...t }; for (const k of new Set([...Object.keys(t), ...Object.keys(jt)])) t[k] = (t[k] || 0) * (1 - p) + (jt[k] || 0) * p;
+    }
+    if (sp.perWho) { // 第九批：某類精靈越多再提升（每種 cap × 比例）
+      const pw = sp.perWho, cnt = pw.attrs ? attrCount(st) : countWho(st, pw.who), k = tier(pw.scale === "attr" || pw.attrs ? ATTR_SCALE : UNIFY_SCALE, cnt);
+      t = { ...t }; pw.keys.forEach((key, i) => { t[key] = (t[key] || 0) + pw.caps[i] * k; });
     }
     st.team.panelReduce = t.reduce || 0;
     if (t.charge) alive().forEach((u) => addCharge(st, u, t.charge));
@@ -934,7 +1006,7 @@ function answer(st, ans) {
   };
   // 強化攻擊（含隊友）的 AS 先算，這一題全員的 AS 都吃得到
   st.team.asTeamBuff = [];
-  for (const u of actors) for (const f of asOf(u)?.fx || []) if (f.type === "asTeamBuff" && condOK(st, u, f.cond, colors)) st.team.asTeamBuff.push({ ...f, value: f.value + extraSum(st, u, f.extra, "eff", colors), ...(f.subBonus ? { subBonus: { ...f.subBonus, value: f.subBonus.value + asBoostOf(u, "subBonus").value } } : {}) });
+  for (const u of actors) for (const f of (asOf(u)?.fx || []).flatMap((g) => (g.type === "asTier" && condOK(st, u, g.cond, colors) ? tierOfAs(st, g) : [g]))) if (f.type === "asTeamBuff" && condOK(st, u, f.cond, colors)) st.team.asTeamBuff.push({ ...f, value: f.value + extraSum(st, u, f.extra, "eff", colors), ...(f.subBonus ? { subBonus: { ...f.subBonus, value: f.subBonus.value + asBoostOf(u, "subBonus").value } } : {}) });
   for (const u of actors) {
     const as = asOf(u) || { fx: [] }; // 沒有 AS 的卡也會普通攻擊（主線 3-1 火之半人馬）
     const ctx = { ...ctxOf(st, u), colors, color };
@@ -943,11 +1015,11 @@ function answer(st, ans) {
     const pen = left && !left.dead && asOf(left)?.fx.find((g) => g.type === "asRightNeighborMult");
     if (pen) mult *= pick(pen.value, ctxOf(st, left));
     // AS 倍率強化：多個來源「相加再減 1」（維基）
-    const mults = (st.team.asMults || []).filter((m) => whoMatch(u, m.who));
+    const mults = (st.team.asMults || []).filter((m) => (m.owner ? m.owner === u : whoMatch(u, m.who)));
     if (mults.length) mult *= 1 + mults.reduce((a, m) => a + (m.mult - 1), 0);
     // 賦予雙重 AS：多發動幾次，並加傷害
     const extras = (st.team.asExtras || []).filter((x) => whoMatch(u, x.who) && (!x.owner || x.owner === u));
-    const times = (1 + extras.reduce((a, x) => a + x.times, 0)) * (as.times || 1) * (as.fx || []).filter((f) => f.type === "asRepeat").reduce((a, f) => a * f.times, 1);
+    const times = (1 + extras.reduce((a, x) => a + x.times, 0)) * (as.times || 1) * (as.fx || []).filter((f) => f.type === "asRepeat" && condOK(st, u, f.cond, colors)).reduce((a, f) => a * (f.bySecs ? secTierOf(st, f.bySecs)?.times ?? f.times : f.times), 1);
     ctx.extraEff = extras.reduce((a, x) => a + x.eff, 0);
     // 「發動左方相鄰精靈的答題技能」：用左邊隊友的 AS（左邊沒有隊友或也是複製就不動）
     const fxList = as.fx.some((f) => f.type === "asCopyLeft") ? (left && !left.dead ? (asOf(left)?.fx || []).filter((f) => f.type !== "asCopyLeft") : []) : as.fx;
@@ -1040,8 +1112,14 @@ function asBoostOf(u, kind) {
   }
   return r;
 }
+// 依回答時間分段（secTiers：{sec,hits?,eff?}，sec 越小越快）：rules.answerSecs，沒給時假設快＝1 秒、否則 4 秒；挑第一個 secs ≤ sec 的（「N 秒以上」＝sec: Infinity）
+const secsOf = (st) => st.rules.answerSecs ?? (st.rules.assumeFastAnswer ? 1 : 4);
+const secTierOf = (st, tiers) => [...tiers].sort((a, b) => a.sec - b.sec).find((t) => secsOf(st) <= t.sec);
+// 依精靈數／屬性數取分段效果（1～5 名）
+const tierOfAs = (st, f) => f.tiers[Math.min(5, f.attrs ? attrCount(st) : countWho(st, f.who)) - 1] || [];
 function asEffect(st, u, f, ctx, target, mult) {
   if (!condOK(st, u, f.cond, ctx.colors)) return;
+  if (f.secTiers) { const t = secTierOf(st, f.secTiers); if (t) f = { ...f, ...(t.eff != null ? { eff: t.eff } : {}), ...(t.hits != null ? { hits: t.hits } : {}) }; }
   if (f.condFlags) for (const cf of f.condFlags) if (condOK(st, u, cf.cond, ctx.colors)) f = { ...f, ...cf.set }; // 第七批：達 N 次後貫穿／全體化
   switch (f.type) {
     case "asHeal": {
@@ -1093,7 +1171,7 @@ function asEffect(st, u, f, ctx, target, mult) {
         const main = u.attrs.includes(ctx.color) ? ctx.color : u.attrs[0];
         const parts = [[main, 1], ...(u.subSeal > 0 ? [] : u.attrs.filter((a) => a !== main).slice(0, 1).map((a) => [a, 0.5]))]; // subSeal：複屬性攻擊被封印
         const aim = (a) => (f.target === "all" || f.target === "spread" ? e : targetsOf(st).reduce((b, x) => (aff(a, x.attr) > aff(a, b.attr) ? x : b), e));
-        for (let i = 0; i < hits; i++) for (const [a, k] of parts) { const tg = k === 1 ? e : aim(a), was = tg.dead; const d = hitEnemy(st, tg, raw * k, a, "as", { pierceBarrier: f.pierceBarrier, pierceIronwall: f.pierceIronwall, pierceBlock: f.pierceBlock, phase: "answer" }); tot += d; if (st.team.chainOn?.length) chainHit(st, u, d, !was && tg.dead); if (d > 0) count(st, "extraDmg", d * (eff + sp) / (100 + eff + sp)); // 追加傷害量（推測：AS 傷害中超過基本 100% 的部分）
+        for (let i = 0; i < hits; i++) for (const [a, k] of parts) { const tg = k === 1 ? e : aim(a), was = tg.dead; const d = hitEnemy(st, tg, raw * k, a, "as", { pierceBarrier: f.pierceBarrier, pierceIronwall: f.pierceIronwall, pierceBlock: f.pierceBlock, phase: "answer", by: u }); tot += d; if (st.team.chainOn?.length) chainHit(st, u, d, !was && tg.dead); if (d > 0) count(st, "extraDmg", d * (eff + sp) / (100 + eff + sp)); // 追加傷害量（推測：AS 傷害中超過基本 100% 的部分）
          if (d > 0 && k === 1) count(st, "asHits", 1); }
       }
       if (f.lifesteal && tot > 0) u.hp = Math.min(maxHp(st, u), u.hp + tot * f.lifesteal / 100); // 吸收（假設依造成的傷害回復）
@@ -1112,6 +1190,10 @@ function asEffect(st, u, f, ctx, target, mult) {
     case "asSelfCost": u.hp = Math.max(1, u.hp - capAlly(st, u, Math.floor(maxHp(st, u) * f.pct / 100), f)); break;
     case "asStatUp": ssEffect(st, u, { type: "statUp", atk: f.atk, hp: f.hp, cap: f.cap }, ctxOf(st, u), {}); break; // 第七批：AS 的能力數值提升（累加到上限）
     case "asAllyDmgCap": st.team.allyDmgCap = { capFixed: f.capFixed, capRatio: f.capRatio }; break; // 之後（同一題 AS）的隊友自傷取上限 // 自己的 HP 代價（推測：同 asTeamCost 的 floor）
+    case "asTier": for (const g of tierOfAs(st, f)) if (g.type !== "asTeamBuff") asEffect(st, u, g, ctx, target, mult); break; // 第九批：asTeamBuff 已在 answer() 開頭收集
+    case "asShorten": for (const k of ["buffs", "reduces", "asMults", "asExtras", "chainOn", "regens", "drains", "dmgCharges", "dmgFields", "asHitCharges"]) if (st.team[k]) { st.team[k].forEach((b) => { b.turns -= f.turns; }); st.team[k] = st.team[k].filter((b) => b.turns > 0); } log(st, `　　技能效果縮短 ${f.turns} 回合`); break; // 第九批（推測：隊伍身上限時效果的剩餘回合減 N，歸零就消失）
+    case "asChargeSide": ssEffect(st, u, { type: "chargeSide", side: f.side, value: f.value }, ctx, {}); break;
+    case "asTaunt": if (st.team.taunt?.owner === u && st.team.taunt.turns > 0) st.team.taunt.turns = Math.max(st.team.taunt.turns, f.turns + 1); else { st.team.taunt = { owner: u, turns: f.turns, stat: f.stat, per: f.per, cap: f.cap }; u.tauntActs = 0; } break; // 效果還在時 AS 再發動＝只續回合、不歸零承受次數（推測；+1 抵回合結束的 −1） // 第九批：敵方行動集中於自己；每承受一次敵方行動 +per（上限 cap）
     case "asRepeat": break; // 由 answer() 乘進發動次數 // 多個來源取大（推測；未實測）
     case "asAllyBlock": st.team.allyBlock = pick(f.value, ctx); st.team.allyBlockTurns = f.turns; st.team.allyBlockMode = "subtract"; break;
     case "asChain": st.team.chainTemp = (st.team.chainTemp || 0) + pick(f.value, ctx) + perCountSum(st, f.perCount); break; // EX-AS「增加連鎖數（持續 1 回合）」：只加在當回合的 AS 傷害，不計入敵人看的連鎖數（5-1 實戰第 2 戰沒有被 C≥10 詛咒）
@@ -1201,7 +1283,7 @@ export function runTurn(st, t) {
   for (const x of st.team.absorb || []) if (!x.u.dead) healUnit(st, x.u, x.amt); // 第七批：「回合結束後吸收所消耗的 HP」給施放者（推測：吸收的對象＝自己）
   st.team.absorb = [];
   if (st.team.drain?.turns > 0) { (st.team.drain.who ? alive.filter((u) => u === st.team.drain.who) : alive).forEach((u) => { u.hp = Math.max(1, u.hp - maxHp(st, u) * st.team.drain.pct / 100); }); st.team.drain.turns--; }
-  for (const d of st.team.drains || []) { d.units.filter((x) => !x.dead).forEach((x) => { x.hp = Math.max(1, x.hp - maxHp(st, x) * d.pct / 100); }); d.turns--; }
+  for (const d of st.team.drains || []) { d.units.filter((x) => !x.dead).forEach((x) => { x.hp = Math.max(1, x.hp - maxHp(st, x) * d.pct / 100 - (d.flat || 0)); }); d.turns--; }
   st.team.drains = (st.team.drains || []).filter((d) => d.turns > 0);
   if (st.team.stealGuard) for (const x of alive.filter((y) => (st.team.stealGuard.self ? y === st.team.stealGuard.owner : whoMatch(y, st.team.stealGuard.who)))) x.hp = Math.max(1, x.hp - maxHp(st, x) * st.team.stealGuard.pct / 100);
   st.party.forEach((x) => { if (x.attrTurns > 0 && --x.attrTurns <= 0) endAttrChange(st, x); if (x.tmpAsBoost) x.tmpAsBoost = x.tmpAsBoost.filter((b) => --b.turns > 0); if (x.ssBuff) x.ssBuff = x.ssBuff.filter((b) => --b.turns > 0); if (x.subSeal > 0) x.subSeal--; if (x.tmpStat && --x.tmpStat.turns <= 0) { x.tmpStat = null; x.hp = Math.min(x.hp, maxHp(st, x)); } });
@@ -1212,7 +1294,17 @@ export function runTurn(st, t) {
     if (tot > h.given) { st.party.filter((x) => !x.dead && attrMatch(h.filter, x)).forEach((x) => addCharge(st, x, h.value * (tot - h.given))); h.given = tot; }
     h.turns--;
   }
+  for (const h of st.team.dmgCharges || []) { // 累計 AS 傷害每 total → 技能充填 +V（可重複）
+    const tot = Math.floor(((st.counters?.asDmg || 0) - h.base) / h.total);
+    if (tot > h.given) { st.party.filter((x) => !x.dead && attrMatch(h.filter, x)).forEach((x) => addCharge(st, x, h.value * (tot - h.given))); h.given = tot; }
+    h.turns--;
+  }
+  if (st.team.dmgCharges) st.team.dmgCharges = st.team.dmgCharges.filter((h) => h.turns > 0);
+  for (const fl of st.team.dmgFields || []) { fl.turns--; fl.gained = {}; }
+  if (st.team.dmgFields) st.team.dmgFields = st.team.dmgFields.filter((fl) => fl.turns > 0);
   if (st.team.asHitCharges) st.team.asHitCharges = st.team.asHitCharges.filter((h) => h.turns > 0);
+  if (st.team.critRate && --st.team.critRate.turns <= 0) st.team.critRate = null;
+  if (st.team.taunt && --st.team.taunt.turns <= 0) st.team.taunt = null;
   for (const k of ["buffs", "reduces", "asMults", "asExtras", "chainOn"]) st.team[k] = (st.team[k] || []).filter((b) => --b.turns > 0);
   st.party.forEach((u) => { if (u.counter && --u.counter.turns <= 0) u.counter = null; });
   if (st.team.guts && --st.team.guts.turns <= 0) st.team.guts = null;
