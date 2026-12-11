@@ -47,6 +47,11 @@ export function parsePotential(raw, { isL = false } = {}) {
     label.push(`SS「${skills.join("、")}」${s[2] ? "特效" : s[3] ? "持續傷害" : ""}效果值 +${s[4]}`);
     eat(s[0]);
   }
+  // 第七批：「裝備此結晶之精靈的隊伍顯示位置於任務開始時自左數來為第N位，則效果值上升M點」＝在第 N 位時改用 M（取代；推測，同主屬性的寫法）。原本被當成沒有這句而漏算。
+  if ((m = desc.match(/，?裝備此結晶之精靈的隊伍顯示位置於任務開始時自左數來為第(\d)位，則效果值上升(\d+)點(?!，?連擊數)/))) {
+    for (const f of fx) if (f.type === "ssBoost" && !f.field) Object.assign(f, { slotAt: Number(m[1]) - 1, slotValue: Number(m[2]) });
+    eat(m[0]);
+  }
   // 「裝備此結晶之精靈的主屬性若為水屬性，則效果值上升1200點」：主屬性符合就改用這個值（推測：取代、不是再加）
   if ((m = desc.match(/主屬性若為((?:[火水雷光闇][、，]?)+)屬性，則(?:初期|傷害|特效傷害)?效果值上升(\d+)點/))) {
     const attrs = [...m[1].matchAll(/[火水雷光闇]/g)].map((x) => x[0]);
@@ -64,7 +69,7 @@ export function parsePotential(raw, { isL = false } = {}) {
     if (tm) { Object.assign(fx[fx.length - 1], { mainAttrs: [...tm[1].matchAll(/[火水雷光闇]/g)].map((x) => x[0]), mainValue: Number(tm[2]) }); eat(tm[0]); eat(/，?裝備此結晶之精靈(?:的|若)?/); }
   }
   // 縮短特殊技能「比例削減」發動回合數1回合
-  if ((m = desc.match(/縮短特殊技能((?:「[^」]+」、?)+)發動回合數(\d+)回合/))) {
+  if ((m = desc.match(/縮短特殊技能((?:「[^」]+」、?)+)發動(?:所需的蓄力)?回合數(\d+)回合/))) {
     fx.push({ type: "ssCut", skills: names(m[1]), value: Number(m[2]) }); label.push(`SS「${names(m[1]).join("、")}」CD −${m[2]}`); strict = true; eat(m[0]);
   }
   // 縮短第二次之後發動特殊技能回合數N回合（首次的是 quickSkill）
@@ -94,6 +99,47 @@ export function parsePotential(raw, { isL = false } = {}) {
     if ((b = desc.match(new RegExp(SK + "的效果值上升(\\d+)$")))) addB(b[1], "ratio", b[2], b[0]);
     if ((b = desc.match(new RegExp(SK + "的弱化效果值上升(\\d+)點")))) addB(b[1], "weaken", b[2], b[0]);
     if ((b = desc.match(new RegExp(SK + "的傷害上升效果值上升(\\d+)點")))) { fx.push({ type: "ssBoost", skills: [b[1]], value: Number(b[2]) }); label.push(`SS「${b[1]}」傷害上升 +${b[2]}`); strict = true; eat(b[0]); }
+  }
+  // 第七批：特殊技能「X」的其他欄位。查表：說明用語 → ssBoost 的 field（val＝一般效果值：初期／初始／提升傷害／無屬性傷害…；mult＝AS 倍率強化的倍率；stat＝強化攻擊力與HP；hits＝連擊數；selfPct＝自傷 %）。
+  // 引擎在 useSS 依 fx 類型套用（asMult.max／statUp／damage.hits…）。條件子句：「主屬性若為X，則…上升N」＝取代（推測），「再上升N」＝加在基礎值上。
+  {
+    const FIELDS = [
+      ["stat", /強化(?:攻擊力與HP)?效果值(?:再)?(?:上升|提升)(\d+)點/],
+      ["cap", /(?:上限(?:效果)?值|效果上限值|提升效果值上限|效果值上限)(?:再)?(?:上升|提升|增加)(\d+)點?/],
+      ["val", /(?<![限弱強化]|持續傷害|特效傷害)(?:(?:初期|初始|傷害初始|基礎|提升傷害|提升攻擊力|無屬性傷害)(?:效果)?|效果)值(?:再)?(?:上升|提升|增加)(\d+)點?/],
+      ["mult", /強化倍率(?:再)?增加([\d.]+)倍/],
+      ["hits", /連擊數(?:再)?(?:增加|上升)(\d+)/],
+      ["selfDown", /自傷傷害值下降(\d+)[%％]/],
+      ["selfUp", /自傷傷害值(?:再)?上升(\d+)[%％]/],
+    ];
+    const sm = desc.match(/特殊技能((?:「[^」]+」、?)+)/); // 用 desc：前面的規則可能已經把「特殊技能「X」的…」吃掉
+    if (sm && !/不會因詛咒解除|每1題回答正確|發動時，問答|任務開始時|貫穿防禦固定|封印延長|對鄰近敵人|主屬性效果值|複屬性效果值|強化HP效果值|強化攻擊力效果值/.test(rest)) {
+      const cm = rest.match(/(?:，|；|。)?(?:裝備此結晶之精靈(?:的|若)?)(?:若)?主屬性(?:若為|為)((?:[火水雷光闇][、，或]?)+)屬性，?(?:則)?([^。]*)/);
+      let baseTxt = cm ? rest.slice(0, cm.index) : rest, condTxt = cm ? cm[2] : "";
+      const mattrs = cm ? [...cm[1].matchAll(/[火水雷光闇]/g)].map((x) => x[0]) : null;
+      const added = [];
+      for (const [field, re] of FIELDS) {
+        const b = baseTxt.match(re); if (!b) continue;
+        const c2 = condTxt.match(re), sg = field === "selfDown" ? -1 : 1, bv = Number(b[1]) * sg, fname = field === "selfDown" || field === "selfUp" ? "selfPct" : field;
+        const f = { type: "ssBoost", skills: names(sm[1]), value: bv, ...(field === "val" ? {} : { field: fname }) };
+        if (c2 && mattrs) Object.assign(f, { mainAttrs: mattrs, mainValue: /再/.test(c2[0]) ? bv + Number(c2[1]) * sg : Number(c2[1]) * sg });
+        baseTxt = baseTxt.replace(re, ""); condTxt = condTxt.replace(re, ""); // 吃掉已認得的片段（後面的欄位規則才不會重複比對）
+        added.push(f); label.push(`SS「${names(sm[1]).join("、")}」${fname} ${bv >= 0 ? "+" : ""}${bv}`);
+      }
+      // 基礎句的欄位前面的規則已經收走了（例：提昇的傷害上升效果值）：條件句裡的同欄位加到那一筆上
+      if (mattrs) for (const [field, re] of FIELDS) {
+        const c2 = condTxt.match(re); if (!c2) continue;
+        const sg = field === "selfDown" ? -1 : 1, fname = field === "selfDown" || field === "selfUp" ? "selfPct" : field;
+        const ex = fx.find((g) => g.type === "ssBoost" && !g.mainAttrs && g.skills.join() === names(sm[1]).join() && !g.special && (field === "val" ? !g.field : g.field === fname));
+        if (!ex) continue;
+        Object.assign(ex, { mainAttrs: mattrs, mainValue: /再/.test(c2[0]) ? ex.value + Number(c2[1]) * sg : Number(c2[1]) * sg });
+        condTxt = condTxt.replace(re, "");
+      }
+      // 只有「全部」認得才收（半吃會讓畫面誤以為都算進去）：基礎句與條件句裡還剩沒認得的「上升／增加／下降」就整批放棄，維持只顯示
+      const left = (baseTxt + condTxt).replace(/特殊技能(?:「[^」]+」、?)+(?:的|之)?/g, "").replace(/持續回合數(?:增加|提升)\d+(?:回合)?/g, "");
+      if (added.length && !/(?:上升|增加|提升|下降|減少)/.test(left)) { fx.push(...added); strict = true; eat(rest.slice(0, cm ? cm.index + cm[0].length : rest.length)); }
+      else label.length -= added.length;
+    }
   }
   // 減輕10%火屬性傷害／減輕10%術士敵人造成的傷害／減輕500點全屬性傷害（推測：依「敵人的屬性／種族」判定，只算自己）
   const RACES = "龍族|神族|魔族|天使|妖精|亞人|物質|魔法生物|戰士|術士|鬥士|鬼族|機械|AbCd";
@@ -210,7 +256,7 @@ export function parsePotential(raw, { isL = false } = {}) {
   }
   // 有沒模擬的條件（種族、技能型態、機率、回合後…）→ 部分套用
   const descP = desc.replace(/「[^」]*」/g, "").replace(raceDone || selfRaces ? /種族/g : /$^/, "");
-  const partial = /種族|型態，|技能型態|機率|回合後|若裝備|裝備此結晶之精靈若/.test(descP) || (strict && /(上升|增加|提升|減少|縮短|下降)/.test(rest.replace(/^[^：]*：/, "")));
+  const partial = /種族|型態，|技能型態|機率|回合後|若裝備/.test(descP) || /裝備此結晶之精靈若/.test(rest) || (strict && /(上升|增加|提升|減少|縮短|下降)/.test(rest.replace(/^[^：]*：/, "")));
   if (/種族的全體隊友/.test(desc) && !raceDone) return { text: raw, fx: [], applied: false, label: "未套用（種族條件）" };
   if (fx.length) return { text: raw, fx, applied: partial ? "partial" : true, label: label.join("；") + (partial ? "（條件部分未模擬）" : "") };
   if (NOOP.some((re) => re.test(text))) return { text: raw, fx: [], applied: true, label: "不影響模擬" };
