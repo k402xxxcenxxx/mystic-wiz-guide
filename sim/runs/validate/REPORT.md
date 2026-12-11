@@ -168,7 +168,7 @@
 - ◐ 8. 回復（AS 回復、潛在回復、SS 回復、上限）（差異 #7：捨去小數）
 - ☐ 9. 敵人攻擊（減傷、浮動）
 - ☐ 10. 「還不確定／未定」項目
-- ◐ 11. 工具（☑ 傷害LOG → TSV：`tools/autoplay/dlog.py`；☑ quiz `--wait S` 慢答實驗；☐ quiz 選項 OCR；☐ 敵人屬性）
+- ◐ 11. 工具（☑ 傷害LOG → TSV：`tools/autoplay/dlog.py`；☑ quiz `--wait S` 慢答實驗；☑ quiz 選項 OCR：符號選項、唯一讀不到的選項用刪去法（`test_quiz.py`）；☑ 敵人屬性：`battle_state` 讀屬性球，左半主、右半副（`test_enemy_attr.py`，只驗過主屬性雷，護盾光暈會擋住）；☑ dlog 合計檢查）
 - ☐ 12. 重跑 sim/runs、更新 MECHANICS.md
 
 ## 舊資料重看（2026-12-11）

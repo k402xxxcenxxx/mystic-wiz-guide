@@ -84,12 +84,47 @@ def enemy_bars(path):
             bars[k] = max(bars.get(k, 0), int(seg[-1] - seg[0] + 1))
     return [round(min(1.0, w / BAR_W), 3) for _, w in sorted(bars.items())]
 
+# Enemy attribute orb at each enemy card's top-left (full-res boxes measured 2026-12-11, sim/runs/validate/enemy_attr_icons.txt).
+ICON_BOX = {1: [(318, 190, 395, 262)], 2: [(105, 190, 185, 262), (527, 186, 607, 258)],
+            3: [(8, 188, 92, 262), (313, 190, 397, 264), (622, 190, 706, 264)]}
+ATTR_OF = {'R': '火', 'B': '水', 'Y': '雷', 'P': '闇', 'W': '光'}
+
+def _colors(px):
+    import colorsys
+    c = {}
+    for r, g, b in px.reshape(-1, 3) / 255.0:
+        h, s, v = colorsys.rgb_to_hsv(r, g, b)
+        if v > 0.85 and s < 0.2: k = 'W'
+        elif s < 0.35 or v < 0.35: continue
+        else:
+            h *= 360; k = 'R' if h < 25 or h > 340 else 'Y' if h < 70 else 'G' if h < 170 else 'B' if h < 250 else 'P'
+        c[k] = c.get(k, 0) + 1
+    return c
+
+def enemy_attrs(path, n):
+    """Attribute orb -> '雷' or '雷/水' per enemy, left to right. Left half of the orb = main, right half = sub.
+    shortcut: thresholds fitted on main-雷 orbs only (tower 2/3/7) and shield glow can hide an orb; re-check on other mains."""
+    import numpy as np
+    from PIL import Image
+    if n not in ICON_BOX: return [None] * n
+    a = np.asarray(Image.open(path).convert('RGB'))
+    out = []
+    for x0, y0, x1, y1 in ICON_BOX[n]:
+        xm, c, r = (x0 + x1) // 2, (y0 + y1) // 2, (x1 - x0) // 2 - 16
+        L = {k: v for k, v in _colors(a[c - r:c + r, xm - r:xm - 2]).items() if k in ATTR_OF}
+        R = {k: v for k, v in _colors(a[c - r:c + r, xm + 2:xm + r]).items() if k in ATTR_OF}
+        main = max(L, key=L.get) if L else None
+        sub = max((k for k in R if k != main and R[k] >= 100), key=R.get, default=None)
+        out.append('/'.join(ATTR_OF[k] for k in (main, sub) if k))
+    return out
+
 AS_TAB = (453, 805)
 
 def read_state(battle=None, with_as=False):
     from PIL import Image
     f = os.path.join(TMP, 'bs_field.png'); shot(f)
-    state = {'allies': {}, 'enemies': [{'hpRatio': r} for r in enemy_bars(f)]}
+    bars = enemy_bars(f)
+    state = {'allies': {}, 'enemies': [{'hpRatio': r, 'attr': a} for r, a in zip(bars, enemy_attrs(f, len(bars)))]}
     for i, x in enumerate(SPIRIT_X):
         tap(x, SPIRIT_Y); time.sleep(1.0)
         p = os.path.join(TMP, f'bs_p{i + 1}.png'); shot(p)
