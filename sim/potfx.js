@@ -4,6 +4,16 @@
 
 const ATTRS = "火|水|雷|光|闇";
 const NOOP = [/問題類型屬性提昇/, /心眼/, /較容易出現/, /COST-\d+/, /經驗值/, /金幣/, /寶箱出現率/, /掉寶率/, /延長\d+秒EXCELLENT回答時間/];
+// 第六批：明確的 NOOP（不影響戰鬥數值的模擬），附原因；applied:true 但 label 寫明「不建模」
+export const NOOP_WHY = [
+  [/^詳細敘述請見\W{0,4}資產魔法\W{0,4}頁面$/, "只是指向資產魔法頁面的連結，原文沒有效果可以建模（有【條件】的資產魔法另外算，還沒實作）"],
+  [/容易出現/, "只改變題目類別的出現率"],
+  [/難易度.{0,3}下降|得知問答的答題成績|得知敵方的HP|看穿敵方|識破敵人|強制前進失效|不會發動答對難題時的暴擊|將解題狀態回復為選擇問題類型/, "答題輔助／資訊顯示，不影響傷害與 HP"],
+  [/保護連鎖數/, "保護連鎖數：敵方斷連鎖的行動未模擬（同 SS 的保護連鎖數）"],
+  [/僅於一般地區/, "只在一般地區生效"],
+  [/進入頭目戰時，有(?:極低|低|極高|\d+%)(?:機率)?/, "頭目戰開場抽選（機率事件）：不計入期望值"],
+  [/若此結晶因敵方技能或隊友技能被無效化/, "結晶被無效化的情形（敵技「結晶無效化」）未模擬"],
+];
 const IMMUNE = [
   [/消除技能充填/, "skillDischarge"], [/毒/, "poison"], [/屬性弱化/, "attrWeaken"],
   [/特殊技能封印/, "ssSeal"], [/答題技能封印/, "asSeal"], [/死亡秒針/, "deathTimer"],
@@ -97,6 +107,23 @@ export function parsePotential(raw, { isL = false } = {}) {
     const attrs = m[2] === "全屬性" ? undefined : [...m[2].matchAll(/[火水雷光闇]/g)].map((x) => x[0]);
     fx.push({ type: "dmgTakenFlat", value: Number(m[1]), ...(attrs ? { attrs } : {}) }); label.push(`每下少受 ${m[1]} 點${attrs ? attrs.join("") + "屬性" : ""}`);
   }
+  // 第六批：減輕來自 X 族敵人的全屬性傷害N%（同「減輕N%X族敵人造成的傷害」）；任務開始時增加連鎖數；降低對敵傷害（推測：自己的 dmgMult）
+  if ((m = desc.match(new RegExp(`^減輕來自((?:(?:${RACES})[、‧．・與]?)+)敵人的全屬性傷害(\\d+)[%％]$`)))) {
+    const races = m[1].match(new RegExp(RACES, "g"));
+    fx.push({ type: "dmgTakenMult", value: 1 - Number(m[2]) / 100, races }); label.push(`受${races.join("、")}敵人傷害 −${m[2]}%`);
+  }
+  if ((m = desc.match(/^任務開始時賦予增加連鎖數(\d+)的效果$/))) { fx.push({ type: "chainStart", value: Number(m[1]) }); label.push(`開場連鎖 +${m[1]}`); }
+  if ((m = desc.match(/^降低(\d+)[%％]對敵方的傷害/))) { fx.push({ type: "dmgMult", value: 1 - Number(m[1]) / 100 }); label.push(`對敵傷害 ×${1 - Number(m[1]) / 100}`); }
+  // 第六批：進入傳奇型態時（onLEnter）的效果：回復自己、全隊減傷、傷害失效、攻擊延遲、全體防禦弱化（推測：進入 L 的當下發動一次；引擎沿用 SS 效果）
+  if (/^傳奇型態時/.test(desc)) {
+    const lf = [];
+    if ((m = desc.match(/^傳奇型態時回復(\d+)[%％]HP$/))) { lf.push({ type: "heal", pct: Number(m[1]), self: true }); label.push(`進 L 回復 ${m[1]}%HP`); }
+    if ((m = desc.match(/賦予隊友減輕傷害(\d+)[%％]效果(\d+)回合/))) { lf.push({ type: "teamReduce", value: Number(m[1]), turns: Number(m[2]) }); label.push(`進 L 全隊減傷 ${m[1]}%×${m[2]}`); }
+    if ((m = desc.match(/(?:給予隊友|使)(\d+)以下的全屬性傷害失效(\d+)回合/))) { lf.push({ type: "allyBlock", value: Number(m[1]), turns: Number(m[2]) }); label.push(`進 L ${m[1]} 以下傷害失效×${m[2]}`); }
+    if ((m = desc.match(/^傳奇型態時使攻擊延遲(\d+)回合$/))) { lf.push({ type: "delay", turns: Number(m[1]) }); label.push(`進 L 攻擊延遲 ${m[1]}`); }
+    if ((m = desc.match(/使敵方全體對(全屬性|[火水雷光闇](?:、[火水雷光闇])*屬性)的防禦力弱化(\d+)回合（效果值：(\d+)\)?）?/))) for (const at of m[1] === "全屬性" ? ["all"] : [...m[1].matchAll(/[火水雷光闇]/g)].map((x) => x[0])) lf.push({ type: "attrWeaken", attr: at, value: Number(m[3]), turns: Number(m[2]) });
+    if (lf.length) fx.push({ type: "onLEnter", fx: lf });
+  }
   // 答對3色問題類型時，將給予敵方的傷害變為1.3倍（只算 AS 傷害：推測）
   if ((m = desc.match(/^答對(\d)色問題類型時，將給予敵方的傷害變為([\d.]+)倍/))) { fx.push({ type: "dmgMultColors", colors: Number(m[1]), value: Number(m[2]) }); label.push(`答對${m[1]}色時傷害×${m[2]}`); }
   // 每當打倒N個敵人時：連鎖數加減／隊友 HP 回復／MAXHP 消耗／自己攻擊力提升
@@ -187,6 +214,8 @@ export function parsePotential(raw, { isL = false } = {}) {
   if (/種族的全體隊友/.test(desc) && !raceDone) return { text: raw, fx: [], applied: false, label: "未套用（種族條件）" };
   if (fx.length) return { text: raw, fx, applied: partial ? "partial" : true, label: label.join("；") + (partial ? "（條件部分未模擬）" : "") };
   if (NOOP.some((re) => re.test(text))) return { text: raw, fx: [], applied: true, label: "不影響模擬" };
+  const why = NOOP_WHY.find(([re]) => re.test(text));
+  if (why) return { text: raw, fx: [], applied: true, label: "不影響模擬（不建模：" + why[1] + "）", noop: why[1] };
   return { text: raw, fx: [], applied: false, label: "未套用（只顯示）" };
 }
 
