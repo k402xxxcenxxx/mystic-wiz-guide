@@ -34,7 +34,7 @@ test("L 潛能：神雷與 L 中的能力值", () => {
 test("潛在結晶文字", () => {
   assert.deepEqual(parsePotential("守護者：亞德維利塔斯：將給予敵方的傷害變為1.2倍，並減少1000點HP").fx, [{ type: "dmgMult", value: 1.2, hp: -1000 }]);
   assert.deepEqual(parsePotential("天邪鬼結晶【HP‧攻擊力反轉】：HP與攻擊力的值對調（潛在能力的上升值不會對調）").fx, [{ type: "swapHpAtk" }]);
-  assert.equal(parsePotential("福音結晶【因佩拉托拉斯】：賦予特殊技能「強化精靈」的效果，並逐漸回復全體隊友的HP4回合(效果值：10)").applied, false);
+  assert.deepEqual(parsePotential("福音結晶【因佩拉托拉斯】：賦予特殊技能「強化精靈」的效果，並逐漸回復全體隊友的HP4回合(效果值：10)").fx, [{ type: "ssExtra", skills: ["強化精靈"], fx: [{ type: "regen", pct: 10, turns: 4 }] }]); // 第十批起已建模（round10）
   // 維基潛在結晶清單的原文
   assert.deepEqual(parsePotential("煌眼的碎片：傳奇型態時隊友的攻擊力上升100點，並回復25%HP").fx, [{ type: "lTeamStat", stat: "atk", value: 100 }]);
   assert.deepEqual(parsePotential("羊寶結晶【咩咩‧法恩三世為您服務】：減少534HP，隊伍COST-34").fx, [{ type: "selfStat", hp: -534 }]);

@@ -185,8 +185,8 @@ const SSB = [
   ["縮短特殊技能「賦予雙重技能」發動所需的蓄力回合數1回合", true, (r) => assert.deepEqual(r.fx, [{ type: "ssCut", skills: ["賦予雙重技能"], value: 1 }])],
   ["特殊技能「回答時間停止」的持續回合數增加1，裝備此結晶之精靈若主屬性為火屬性，則持續回合數增加2", true, (r) => assert.equal(r.fx[0].mainValue, 2)],
   // 沒全部認得的維持只顯示（不半吃）
-  ["特殊技能「強化傷害・連」不會因詛咒解除，初期效果值上升280點，上限值提升600點", false, () => {}],
-  ["任務開始時，特殊技能「蓄積解放大魔術‧破」以累積100％的狀態開始", false, () => {}],
+  ["特殊技能「強化傷害・連」不會因詛咒解除，初期效果值上升280點，上限值提升600點", true, (r) => assert.equal(r.fx[0].type, "curseProof")], // 第十批：不會因詛咒解除已建模（round10）
+  ["任務開始時，特殊技能「蓄積解放大魔術‧破」以累積100％的狀態開始", true, (r) => assert.equal(r.fx[0].type, "gaugeStart")], // 第十批：開場計量表已建模（round10）
 ];
 test("潛能／結晶：特殊技能其他欄位（查表）", () => {
   for (const [t, applied, check] of SSB) { const r = P(t); assert.equal(r.applied, applied, `${t} → ${r.label}`); check(r); }

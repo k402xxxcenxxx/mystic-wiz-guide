@@ -1266,6 +1266,8 @@ export function parseBig(info) {
   take(c, /賦予全體隊友〈阻隔傷害〉的效果(\d+)回合（效果值：(\d+)）/, (m) => { fx.push({ type: "allyBlock", value: n(m[2]), turns: n(m[1]), mode: "subtract" }); });
   take(c, /(\d+)回合內隊友精靈受到毒傷害時，賦予其傷害量(\d+)倍的回復效果/, (m) => { fx.push({ type: "poisonHeal", turns: n(m[1]), mult: n(m[2]) }); });
   take(c, /賦予全體隊友消除技能充填失效的效果(\d+)回合/, (m) => { fx.push({ type: "dischargeGuard", turns: n(m[1]) }); });
+  // 第十批：「強制前進」＝隊伍自動前進／跳關，維基沒有任何傷害、HP、充填數值；NOOP（不建模：推測只是跳過一波，不改變我方傷害／HP／充填）。note 留下原因
+  take(c, /使全體隊友「強制前進」(\d+)回合/, (m) => { fx.push({ type: "note", noop: true, why: `強制前進 ${m[1]} 回合：只讓隊伍前進（跳過一波；推測），沒有傷害／HP／充填數值，不建模` }); });
   take(c, /，?每次發動效果值提升(\d+)倍（上限：(\d+)階段）/, (m) => { const d = last(fx, "bigDamage"); if (!d) return false; d.staged = { mult: n(m[1]), stages: n(m[2]) }; });
   take(c, /，?依照大結晶問題類型出現為止的累積回復量再加重傷害（上限值：(\d+)萬回復(\d+)）（大結晶問題類型出現時無法累計）/, (m) => { const d = last(fx, "bigDamage"); if (!d) return false; d.byHealed = { cap: n(m[1]) * 1e4, max: n(m[2]) }; });
   take(c, /，?再依照連擊數增加連鎖數/, () => { const d = last(fx, "bigDamage"); if (!d) return false; fx.push({ type: "chainAdd", value: d.hits || 1 }); });
