@@ -187,3 +187,13 @@ test("引擎：回合結束後的 SS 傷害在敵方行動後才結算；連鎖�
   const asDmg = 10000 * 2 * 1.06 * 2, ss = 10000;
   assert.ok(Math.abs((1e9 - st.enemies[0].hp) / (asDmg + ss) - 1) < 0.02, String(1e9 - st.enemies[0].hp));
 });
+
+// 2026-12-11 塔 10 第 2 波：鐵壁中答對，26 下傷害全部是 1
+test("鐵壁：每一下 1 點傷害", () => {
+  const db = { cards: { a: { name: "a", short: "a", attr: ["火"], base: { hp: 5000, atk: 5000 }, potentials: [], lPotentials: [], as1: { fx: [{ type: "asDamage", target: "single", eff: 100, hits: 3 }] } } }, crystals: {} };
+  const st = buildParty({ team: [{ card: "a" }] }, db, { normalAttackEff: 0 });
+  startBattle(st, { enemies: [{ pos: "中", hp: 1000, attr: "雷" }] }, 1);
+  st.enemies[0].ironwall = true;
+  runTurn(st, { answer: { color: "火" } });
+  assert.equal(st.enemies[0].hp, 997);
+});

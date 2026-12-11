@@ -41,7 +41,7 @@ test("潛在結晶文字", () => {
   assert.deepEqual(parsePotential("美味結晶【毒一無餓的蛋糕】：服用後失去戰鬥力，並更換為候補清單中的精靈").fx, [{ type: "swapToHelper" }]);
   assert.equal(parsePotential("擅自演出【子川分】：賦予裝備的精靈中毒效果（效果值：1000，持續回合數：∞）").fx[0].type, "selfPoison");
   assert.deepEqual(parsePotential("旋風之劍【蛋糕切割器】：複屬性為火屬性的全體隊友攻擊力上升200點，裝備此結晶之精靈若為特殊技能型態，又再上升200點").fx[0].filter, { subAttr: "火" });
-  assert.equal(parsePotential("100%黑巧克力蛋糕：提升隊伍中神族種族的全體隊友500點HP").applied, false);
+  assert.deepEqual(parsePotential("100%黑巧克力蛋糕：提升隊伍中神族種族的全體隊友500點HP").fx, [{ type: "teamStat", stat: "hp", value: 500, filter: { races: ["神族"] } }]); // 種族限定隊友（原本標未套用）
 });
 
 test("傳奇型態條件", () => {

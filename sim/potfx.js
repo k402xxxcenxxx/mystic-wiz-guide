@@ -18,18 +18,93 @@ export function parsePotential(raw, { isL = false } = {}) {
   const label = [];
   let m;
 
-  if ((m = desc.match(/傷害變為([\d.]+)倍，並減少(\d+)點HP/))) { fx.push({ type: "dmgMult", value: Number(m[1]), hp: -Number(m[2]) }); label.push(`傷害×${m[1]}、HP−${m[2]}`); }
+  if (!/答對\d色/.test(desc) && (m = desc.match(/傷害變為([\d.]+)倍，並(減少|增加)(\d+)點HP/))) { const sg = m[2] === "減少" ? -1 : 1; fx.push({ type: "dmgMult", value: Number(m[1]), hp: sg * Number(m[3]) }); label.push(`傷害×${m[1]}、HP${sg < 0 ? "−" : "+"}${m[3]}`); }
   if ((m = desc.match(/縮短首次發動特殊技能回合數(\d+)回合/))) { fx.push({ type: "quickSkill", value: Number(m[1]) }); label.push(`首次 SS −${m[1]}`); }
   if ((m = desc.match(/減輕(\d+)%全屬性傷害/))) { fx.push({ type: "dmgTakenMult", value: 1 - Number(m[1]) / 100 }); label.push(`受傷 −${m[1]}%`); }
-  if ((m = desc.match(/連鎖數加(\d+)/))) { fx.push({ type: "chainStart", value: Number(m[1]) }); label.push(`開場連鎖 +${m[1]}`); }
+  if (!/^每當打倒/.test(desc) && (m = desc.match(/連鎖數加(\d+)/))) { fx.push({ type: "chainStart", value: Number(m[1]) }); label.push(`開場連鎖 +${m[1]}`); }
   if ((m = desc.match(/HP與攻擊力的值對調/))) { fx.push({ type: "swapHpAtk" }); label.push("HP／攻擊互換"); }
   if ((m = desc.match(/^減少(\d+)HP/))) { fx.push({ type: "selfStat", hp: -Number(m[1]) }); label.push(`自己 HP −${m[1]}`); }
   if ((m = desc.match(/賦予裝備的精靈中毒效果（效果值：(\d+)/))) { fx.push({ type: "selfPoison", value: Number(m[1]) }); label.push(`自己中毒 ${m[1]}／回合`); }
   // 秘技結晶：特殊技能「大魔術」的效果值上升400點（依 SS 類型加成，可能有多個類型）
-  for (const s of desc.matchAll(/特殊技能((?:「[^」]+」、?)+)的(?:初期傷害)?效果值(?:和持續傷害效果值)?上升(\d+)點/g)) {
-    const skills = [...s[1].matchAll(/「([^」]+)」/g)].map((x) => x[1]);
-    fx.push({ type: "ssBoost", skills, value: Number(s[2]) });
-    label.push(`SS「${skills.join("、")}」效果值 +${s[2]}`);
+  const names = (s) => [...s.matchAll(/「([^」]+)」/g)].map((x) => x[1]);
+  let strict = false; // 這一批新規則：句子裡還有沒吃掉的「上升／增加…」就只算部分
+  let rest = desc;
+  const eat = (re) => { rest = rest.replace(re, ""); };
+  for (const s of desc.matchAll(/特殊技能((?:「[^」]+」、?)+)(?:的|之)(?:(特效)傷害|(持續傷害)|初期傷害|初期|傷害)?效果值(?:和持續傷害效果值)?上升(\d+)[點%％]/g)) {
+    const skills = names(s[1]);
+    // special：加在「特效傷害」的效果值（特效大魔術）；field "dot"：持續傷害（殘滅大魔術）
+    fx.push({ type: "ssBoost", skills, value: Number(s[4]), ...(s[2] ? { special: true } : {}), ...(s[3] ? { field: "dot" } : {}) });
+    label.push(`SS「${skills.join("、")}」${s[2] ? "特效" : s[3] ? "持續傷害" : ""}效果值 +${s[4]}`);
+    eat(s[0]);
+  }
+  // 「裝備此結晶之精靈的主屬性若為水屬性，則效果值上升1200點」：主屬性符合就改用這個值（推測：取代、不是再加）
+  if ((m = desc.match(/主屬性若為((?:[火水雷光闇][、，]?)+)屬性，則(?:初期|傷害|特效傷害)?效果值上升(\d+)點/))) {
+    const attrs = [...m[1].matchAll(/[火水雷光闇]/g)].map((x) => x[0]);
+    for (const f of fx) if (f.type === "ssBoost") { f.mainAttrs = attrs; f.mainValue = Number(m[2]); }
+    eat(m[0]); eat(/，?裝備此結晶之精靈的?/);
+  }
+  // 特殊技能「毒」的傷害上升15000點（毒每回合傷害）
+  for (const p of desc.matchAll(/特殊技能((?:「[^」]+」、?)+)的傷害上升(\d+)點/g)) { fx.push({ type: "ssBoost", skills: names(p[1]), value: Number(p[2]), field: "poison" }); label.push(`SS「${names(p[1]).join("、")}」傷害 +${p[2]}`); strict = true; eat(p[0]); }
+  // 特殊技能「X」的持續回合數增加N（毒、阻隔傷害…）
+  if ((m = desc.match(/特殊技能((?:「[^」]+」、?)+)[^，。]*?持續回合數(?:增加|提升)(\d+)/)) || (m = desc.match(/特殊技能((?:「[^」]+」、?)+)[^。]*?，持續回合數(?:增加|提升)(\d+)/))) {
+    fx.push({ type: "ssTurns", skills: names(m[1]), value: Number(m[2]) }); label.push(`SS「${names(m[1]).join("、")}」持續 +${m[2]} 回合`); strict = true;
+    eat(/持續回合數(?:增加|提升)\d+(?:回合)?/);
+    // 「裝備此結晶之精靈的主屬性若為雷屬性，則持續回合數改為提升N」：主屬性符合就改用這個值（推測：取代）
+    const tm = desc.match(/主屬性(?:若為|為)((?:[火水雷光闇][、，或]?)+)屬性，?則持續回合數(?:改為)?(?:增加|提升)(\d+)/) || desc.match(/若主屬性為((?:[火水雷光闇][、，或]?)+)屬性，?則持續回合數(?:改為)?(?:增加|提升)(\d+)/);
+    if (tm) { Object.assign(fx[fx.length - 1], { mainAttrs: [...tm[1].matchAll(/[火水雷光闇]/g)].map((x) => x[0]), mainValue: Number(tm[2]) }); eat(tm[0]); eat(/，?裝備此結晶之精靈(?:的|若)?/); }
+  }
+  // 縮短特殊技能「比例削減」發動回合數1回合
+  if ((m = desc.match(/縮短特殊技能((?:「[^」]+」、?)+)發動回合數(\d+)回合/))) {
+    fx.push({ type: "ssCut", skills: names(m[1]), value: Number(m[2]) }); label.push(`SS「${names(m[1]).join("、")}」CD −${m[2]}`); strict = true; eat(m[0]);
+  }
+  // 縮短第二次之後發動特殊技能回合數N回合（首次的是 quickSkill）
+  if ((m = desc.match(/縮短第二次之後發動特殊技能回合數(\d+)回合/))) { fx.push({ type: "quickSkill2", value: Number(m[1]) }); label.push(`第 2 次起 SS −${m[1]}`); strict = true; eat(m[0]); }
+  // 答題技能「種族數攻擊」、「連擊」的效果值上升N點（並增加M連擊數）
+  if ((m = desc.match(/答題技能((?:「[^」]+」、?)+)之?的?(?:對於複屬性)?(?:效果值|連擊數)(?:上升|增加)(\d+)點?(?:，並(?:使)?(?:連擊數)?增加(\d+)(?:連擊數)?)?/))) {
+    const sk = names(m[1]);
+    const hitsOnly = /連擊數(?:增加|上升)/.test(m[0]) && !/效果值/.test(m[0]);
+    const kinds = [...new Set(sk.map((k) => (/種族數攻擊/.test(k) ? "perRace" : /屬性特效/.test(k) ? "onlyAttr" : /強化複屬性攻擊/.test(k) ? "subBonus" : k === "分散攻擊" ? "spread" : k === "回復" ? "heal" : k === "瀕死攻擊" ? "lowHp" : k === "精神抖擻攻擊" ? "highHp" : k === "連擊" ? "combo" : "")).filter(Boolean))];
+    if (kinds.length === sk.length || kinds.length) {
+      fx.push({ type: "asBoost", kinds, value: hitsOnly ? 0 : Number(m[2]), ...(hitsOnly ? { hits: Number(m[2]) } : m[3] ? { hits: Number(m[3]) } : {}) });
+      label.push(`AS「${sk.join("、")}」${hitsOnly ? `連擊數 +${m[2]}` : `效果值 +${m[2]}${m[3] ? `、連擊數 +${m[3]}` : ""}`}`); strict = true; eat(m[0]);
+    }
+  }
+  // 減輕10%火屬性傷害／減輕10%術士敵人造成的傷害／減輕500點全屬性傷害（推測：依「敵人的屬性／種族」判定，只算自己）
+  const RACES = "龍族|神族|魔族|天使|妖精|亞人|物質|魔法生物|戰士|術士|鬥士|鬼族|機械|AbCd";
+  if ((m = desc.match(new RegExp(`^減輕(\\d+)[%％]((?:${ATTRS})(?:[、‧．・](?:${ATTRS}))*)屬性傷害$`)))) {
+    const attrs = [...m[2].matchAll(/[火水雷光闇]/g)].map((x) => x[0]);
+    fx.push({ type: "dmgTakenMult", value: 1 - Number(m[1]) / 100, attrs }); label.push(`受${attrs.join("")}屬性傷害 −${m[1]}%`);
+  } else if ((m = desc.match(new RegExp(`^減輕(\\d+)[%％]((?:(?:${RACES})[、‧．・與]?)+)敵人造成的(?:全屬性)?傷害$`)))) {
+    const races = m[2].match(new RegExp(RACES, "g"));
+    fx.push({ type: "dmgTakenMult", value: 1 - Number(m[1]) / 100, races }); label.push(`受${races.join("、")}敵人傷害 −${m[1]}%`);
+  } else if ((m = desc.match(new RegExp(`^減輕(\\d+)點(全屬性|(?:${ATTRS})(?:[、‧．・](?:${ATTRS}))*屬性)傷害$`)))) {
+    const attrs = m[2] === "全屬性" ? undefined : [...m[2].matchAll(/[火水雷光闇]/g)].map((x) => x[0]);
+    fx.push({ type: "dmgTakenFlat", value: Number(m[1]), ...(attrs ? { attrs } : {}) }); label.push(`每下少受 ${m[1]} 點${attrs ? attrs.join("") + "屬性" : ""}`);
+  }
+  // 答對3色問題類型時，將給予敵方的傷害變為1.3倍（只算 AS 傷害：推測）
+  if ((m = desc.match(/^答對(\d)色問題類型時，將給予敵方的傷害變為([\d.]+)倍/))) { fx.push({ type: "dmgMultColors", colors: Number(m[1]), value: Number(m[2]) }); label.push(`答對${m[1]}色時傷害×${m[2]}`); }
+  // 每當打倒N個敵人時：連鎖數加減／隊友 HP 回復／MAXHP 消耗／自己攻擊力提升
+  if ((m = desc.match(/^每當打倒(\d+)個敵人時[，,]?([^（]+?)。?$/))) {
+    let g, k;
+    const b = m[2];
+    if ((k = b.match(/^連鎖數加(\d+)$/))) g = { type: "chainAdd", value: Number(k[1]) };
+    else if ((k = b.match(/^連鎖數(?:減|扣)(\d+)$/))) g = { type: "chainAdd", value: -Number(k[1]) };
+    else if ((k = b.match(/^隊友的HP回復(\d+)[%％]$/))) g = { type: "teamHealPct", pct: Number(k[1]) };
+    else if ((k = b.match(/^隊友的MAXHP消耗(\d+)[%％]$/))) g = { type: "teamDamagePct", pct: Number(k[1]) };
+    if (g) { fx.push({ type: "onKill", n: Number(m[1]), fx: [g] }); label.push(`每打倒 ${m[1]} 隻：${b}`); }
+  }
+  if ((m = desc.match(/^每當打倒(\d+)個敵人時[，,]?提升自己的攻擊力(\d+)回合（效果值：(\d+)）$/))) { fx.push({ type: "onKill", n: Number(m[1]), fx: [{ type: "atkBuff", self: true, turns: Number(m[2]), value: Number(m[3]) }] }); label.push(`每打倒 ${m[1]} 隻：自己攻擊 +${m[3]}（${m[2]} 回合）`); }
+  // 戰鬥結束後回復全體隊友10%HP
+  if ((m = desc.match(/^戰鬥結束後回復全體隊友(\d+)[%％]HP/))) { fx.push({ type: "endHeal", pct: Number(m[1]) }); label.push(`戰鬥結束回復 ${m[1]}%`); }
+  // 種族限定的隊友能力值：提升隊伍中天使種族的全體隊友500點HP／種族為龍族、戰士的全體隊友攻擊力和HP上升500點
+  let raceDone = false, selfRaces = false;
+  const statsOf = (t) => (t === "攻擊力和HP" || t === "攻擊力及HP" ? ["atk", "hp"] : [t === "HP" ? "hp" : "atk"]);
+  for (const s of [...desc.matchAll(new RegExp(`提升隊伍中((?:(?:${RACES})[、‧．・或與]?)+)種族的全體隊友(\\d+)點(攻擊力|HP)`, "g")).map((x) => [x[1], x[3], x[2], x[0]]),
+    ...desc.matchAll(new RegExp(`種族為((?:(?:${RACES})[、‧．・或與]?)+)的全體隊友(攻擊力和HP|攻擊力|HP)上升(\\d+)點`, "g")).map((x) => [x[1], x[2], x[3], x[0]])]) {
+    raceDone = true;
+    const races = s[0].match(new RegExp(RACES, "g"));
+    for (const st of statsOf(s[1])) fx.push({ type: isL ? "lTeamStat" : "teamStat", stat: st, value: Number(s[2]), filter: { races } });
+    label.push(`${races.join("、")}隊友 ${s[1].replace("攻擊力", "攻擊")} +${s[2]}${isL ? "（L 中）" : ""}`); strict = true; eat(s[3]);
   }
   if (/候補清單/.test(desc)) { fx.push({ type: "swapToHelper" }); label.push("換上幫手"); }
   if ((m = desc.match(/給予敵方全體(火|水|雷|光|闇)屬性固定傷害（效果值：(\d+)萬）/)) && /傳奇型態發動時/.test(desc)) {
@@ -40,7 +115,7 @@ export function parsePotential(raw, { isL = false } = {}) {
   // 能力值：隊友（屬性／複屬性／全體）或自己
   const statRe = new RegExp(`(?:(主屬性為|複屬性為)?(${ATTRS})屬性的?)?(全體)?(擁有複屬性之)?隊友的?(攻擊力和HP|攻擊力＆HP|攻擊力&HP|攻擊力|HP)上升(\\d+)點`, "g");
   let team = false;
-  for (const s of desc.matchAll(statRe)) {
+  for (const s of raceDone ? [] : desc.matchAll(statRe)) {
     team = true;
     const [, which, attr, , sub, stat, v] = s;
     const filter = sub ? { sub: true } : attr ? (which === "複屬性為" ? { subAttr: attr } : which === "主屬性為" ? { mainAttr: attr } : { attr }) : undefined;
@@ -60,10 +135,14 @@ export function parsePotential(raw, { isL = false } = {}) {
     for (const st of s[3] === "攻擊力和HP" ? ["atk", "hp"] : [s[3] === "HP" ? "hp" : "atk"]) fx.push({ type: isL ? "lTeamStat" : "teamStat", stat: st, value: Number(s[2]), filter: { subAttr: s[1] } });
     label.push("複屬性為" + s[1] + "屬隊友 " + s[3].replace("攻擊力", "攻擊") + " +" + s[2]);
   }
-  if (!team && !fx.some((f) => f.type === "dmgMult")) {
-    for (const s of desc.matchAll(/(攻擊力|HP)上升(\d+)點/g)) {
-      fx.push({ type: isL ? "lSelfStat" : "selfStat", stat: s[1] === "HP" ? "hp" : "atk", value: Number(s[2]), ...(isL ? {} : s[1] === "HP" ? { hp: Number(s[2]) } : { atk: Number(s[2]) }) });
-      label.push(`自己 ${s[1].replace("攻擊力", "攻擊")} +${s[2]}${isL ? "（L 中）" : ""}`);
+  if (!team && !raceDone && !fx.some((f) => f.type === "dmgMult")) {
+    // 開頭是種族（神族的HP上升300點）→ 只有這個種族的精靈才有（races）
+    const rm = desc.match(new RegExp(`^(?:種族為)?((?:(?:${RACES})[、‧．・與]?)+)(?:的|者)(?:攻擊力|HP)`));
+    const races = rm ? rm[1].match(new RegExp(RACES, "g")) : null;
+    selfRaces = !!races;
+    for (const s of desc.matchAll(/(攻擊力和HP|攻擊力及HP|攻擊力|HP)上升(\d+)點/g)) {
+      for (const st of statsOf(s[1])) fx.push({ type: isL ? "lSelfStat" : "selfStat", stat: st, value: Number(s[2]), ...(isL ? {} : st === "hp" ? { hp: Number(s[2]) } : { atk: Number(s[2]) }), ...(races ? { races } : {}) });
+      label.push(`自己${races ? "（" + races.join("、") + "）" : ""} ${s[1].replace("攻擊力", "攻擊")} +${s[2]}${isL ? "（L 中）" : ""}`);
     }
     for (const s of desc.matchAll(/(攻擊力|HP)(減少|下降)(\d+)點/g)) {
       fx.push({ type: "selfStat", ...(s[1] === "HP" ? { hp: -Number(s[3]) } : { atk: -Number(s[3]) }) });
@@ -76,8 +155,9 @@ export function parsePotential(raw, { isL = false } = {}) {
     label.push("免疫：" + desc.replace(/^.*使敵方技能的/, "").replace(/失效.*$/, ""));
   }
   // 有沒模擬的條件（種族、技能型態、機率、回合後…）→ 部分套用
-  const partial = /種族|型態，|技能型態|機率|回合後|若裝備|裝備此結晶之精靈若/.test(desc);
-  if (/種族的全體隊友/.test(desc)) return { text: raw, fx: [], applied: false, label: "未套用（種族條件）" };
+  const descP = desc.replace(/「[^」]*」/g, "").replace(raceDone || selfRaces ? /種族/g : /$^/, "");
+  const partial = /種族|型態，|技能型態|機率|回合後|若裝備|裝備此結晶之精靈若/.test(descP) || (strict && /(上升|增加|提升|減少|縮短|下降)/.test(rest.replace(/^[^：]*：/, "")));
+  if (/種族的全體隊友/.test(desc) && !raceDone) return { text: raw, fx: [], applied: false, label: "未套用（種族條件）" };
   if (fx.length) return { text: raw, fx, applied: partial ? "partial" : true, label: label.join("；") + (partial ? "（條件部分未模擬）" : "") };
   if (NOOP.some((re) => re.test(text))) return { text: raw, fx: [], applied: true, label: "不影響模擬" };
   return { text: raw, fx: [], applied: false, label: "未套用（只顯示）" };

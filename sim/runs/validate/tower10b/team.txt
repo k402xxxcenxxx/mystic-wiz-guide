@@ -1,0 +1,11 @@
+Floor 10 "變換問題類型" rerun (named tower10b; floor 11 not unlocked because 10 was not cleared). Same preset team as floors 9/10.
+ALLY ICONS (from detail panel title): slot1 艾智嘉·哮哮 = combined orb yellow(雷) main + orange(火) sub (SS text says 主雷/複火). slots2-5 賽羅浦斯特·V = combined orb red/orange(火) with yellow(雷) (火 main-ish / 雷 sub as drawn; panel orb is a 2-colour orb, order not distinguishable).
+slot1 艾智嘉·哮哮 HP5175 ATK7488: AS <連擊> 3 hits eff 250 (AS2 slot); SS <賦予雙重AS> 主雷/複火 spirits' AS count 2 for 2 turns, 4 correct, starts 1 remaining.
+slots2-5 賽羅浦斯特·V HP5455 ATK5455: AS <連擊> 3 hits eff100 +60 fast (max 4 tiers), AS2 only in 傳奇化.
+  SS1 <變換問題類型> 問題類型化為火、水、雷 (4 correct, start 1 remaining)
+  SS2 <特殊變換問題類型> 問題類型化為火、水、雷並減輕25%傷害 (6 correct, start 3 remaining)
+Genres turn1: top-left 文科 white; top-right 理科 yellow(雷); bottom-left 理科 yellow(雷); bottom-right 體育 white.
+Wave1 enemies (panels: only name/race, no status): e1 寒氣與熱氣的混沌 賽羅浦斯特·V (水 orb) ; e2 取樣偶像 塔妲絲露伊特 (水 orb); e3 沉溺深淵 賽羅浦斯特·V (水 orb). battle_state attr read 水/雷 for all.
+Wave2 enemy: 被虐的魔導王 賽羅浦斯特·V (雷) 強化: 剩餘5回合啟動鐵壁 (4 after first turn), greyscale; each hit = 1 dmg.
+Wave3 enemies (3, panels 強化 還剩99回合 (耐久度:5) = shield 5 hits each): e1 遙想已逝的自我 賽羅浦斯特·V (雷), e2 賭上一門之名 愛蜜兒·波波波 (水), e3 比神更美好的存在 賽羅浦斯特·V (雷). battle_state read 雷/闇, 水/雷, 光/雷.
+At wave 3 slots2-5 became HP 5955 / ATK 6355 (+500/+900), SS1 text changed to "可以發動SS2" (傳奇化-like), SS2 ready; double-AS effect still 尚有2回合.

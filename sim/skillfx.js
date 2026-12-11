@@ -441,7 +441,10 @@ export function parseAS(info) {
     if (d) d.raceSpecial = sp; else push({ type: "asDamage", eff: 0, raceSpecial: sp });
   });
   take(c, /敵方若為([^種，。；]+?)種族時進一步提升特效傷害（效果值：(\d+)）/, (m) => { const d = last(fx, "asDamage"); if (!d) return false; d.raceSpecial = { races: [m[1]], eff: n(m[2]) }; });
-  take(c, /憑運氣提升給予敵方的傷害（效果值：(\d+)[~～](\d+)）/, (m) => { push({ type: "asDamage", target: "single", eff: Math.round((n(m[1]) + n(m[2])) / 2) }); c.note.push("憑運氣：取中間值"); });
+  take(c, /憑運氣提升給予敵方的傷害（效果值：(-?\d+)[~～](\d+)）/, (m) => { push({ type: "asDamage", target: "single", eff: Math.round((n(m[1]) + n(m[2])) / 2) }); c.note.push("憑運氣：取中間值"); });
+  // 維基只寫總倍率的舊寫法：[100~250%] ＝ 效果值 0～150 → 取中間值（總倍率 −100）
+  take(c, /憑運氣提升給予敵方的傷害\[(\d+)[~～](\d+)%\]/, (m) => { push({ type: "asDamage", target: "single", eff: Math.round((n(m[1]) + n(m[2])) / 2) - 100 }); c.note.push("憑運氣：取中間值"); });
+  take(c, /^回復自己(\d+)點HP$/, (m) => { push({ type: "asHealFlat", value: n(m[1]) }); }); // 固定值回復自己
   take(c, /(?:可)?(?:大幅|中幅|小幅|極大幅|巨幅)?提升給予敵方(單體|全體)?的傷害（效果值：(\d+)）/, (m) => { push({ type: "asDamage", target: T(m[1] || "單體"), eff: n(m[2]) }); });
   take(c, /(?<!提升)(?:可)?給予敵方(單體|全體)[^，。；[]*?\[(\d+)%\??\]/, (m) => { push({ type: "asDamage", target: T(m[1]), eff: n(m[2]) - 100 }); });
   take(c, /(?:可)?[^，。；[]{0,4}提升給予敵方(單體|全體)?的傷害\s*\[(\d+)%\??\]/, (m) => { push({ type: "asDamage", target: T(m[1] || "單體"), eff: n(m[2]) - 100 }); });
