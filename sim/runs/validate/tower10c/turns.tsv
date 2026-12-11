@@ -1,0 +1,6 @@
+wave	turn	genre colour(from screenshot)	correct	ans_s(tap)	chain_after	SS	our->enemy total
+1	1	TL 演藝 yellow single	Y	3.6	1	none	62537 (3 enemies, no shield; rows in w1_rows.tsv, OCR partial)
+2	1	TR 文科 yellow single	Y	4.4	2	slot1 賦予雙重AS cast before answering (chain1)	50 (iron wall 1/hit; double AS doubled hit count vs 26 earlier; enemy killed)
+3	1	TL 理科 yellow single	Y	3.6	3	none (double AS 1 turn left)	116775 (3 shielded 5-hit enemies killed)
+4	1	TL tri-colour with "chain +10" bonus icons on all 4 buttons	Y	4.2	4	none	106053 (cleared)
+Result: cleared floor 10 in 4 turns, 4/4 correct, avg 2.66s, EXCELLENT x4. Wave 4: left 取樣偶像 塔妲絲露伊特 (雷) iron wall 5 turns, centre Boss 愛蜜兒·波波波 (水) no status, right enemy greyscale (iron wall); battle_state read 雷/光, 水/雷, 水/闇. After wave 3 allies were fully healed (5955 max) and genre buttons showed "chain +10" icons.

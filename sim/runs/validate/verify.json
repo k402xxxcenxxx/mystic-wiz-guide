@@ -98,5 +98,11 @@
   "text": "回復雷屬性隊友的HP（效果值：3），隊伍中精靈持有的屬性越多則回復更多（效果值：2）（上限：5階段）",
   "status": "已修正",
   "evidence": "tower5e w3t1 slot4 五個值 floor(HP上限×13%) 完全一致；回歸測試 tower.test.js（引擎原本沒讀回復的 perCount）"
+ },
+ {
+  "cat": "特殊技能",
+  "text": "隊伍中＜主屬性：雷、複屬性：火＞精靈的AS攻擊次數+1效果持續3回合",
+  "status": "對上",
+  "evidence": "tower10b w2t1 沒放 26 下 vs tower10c w2t1 放了 50 下（鐵壁每下 1，次數直接可數）；施放後第 3 波仍顯示尚有2回合＝持續 3 回合；引擎 asExtra times+1、3 回合"
  }
 ]
