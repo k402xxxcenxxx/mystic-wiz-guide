@@ -524,6 +524,39 @@ export function parseEX(info) {
   return { ...out, turns: turns ?? 1 };
 }
 
+// ---------- 精靈大結晶 ----------
+// 技能：沒有施放精靈，效果值當成「傷害量」（非 ATK%）；固定傷害不吃屬性倍率以外的加成並貫穿。
+// shortcut: 依說明實作（推測，QUESTIONS Q8），沒有實測；其餘句型交給 parseSS。
+export function parseBig(info) {
+  const text = clean(info);
+  if (!text) return { fx: [], status: "none", rest: "" };
+  const c = makeCtx(text);
+  const fx = c.fx;
+  const PIERCE = /，?並且貫穿((?:防禦|阻隔傷害|防護牆|多層防護|屬性免疫|屬性吸收)[、]?)+/;
+  take(c, R("給予(敵我雙方|鄰近於隨機敵方單體的敵人|敵方)(全體|單體)?(AT)屬性(固定)?傷害（效果值：(\\d+)）"), (m) => {
+    fx.push({ type: "bigDamage", target: m[1] === "敵方" ? T(m[2]) : m[1] === "敵我雙方" ? "both" : "neighbors", attrs: attrList(m[3]), value: n(m[5]), fixed: !!m[4] });
+  });
+  take(c, PIERCE, () => { const d = last(fx, "bigDamage"); if (!d) return false; d.pierce = true; });
+  take(c, R("，?並給予使用鐵壁的(.)屬性敵人固定傷害（效果值：(\\d+)）"), (m) => { fx.push({ type: "bigDamage", target: "ironwall", attrs: [m[1]], value: n(m[2]), fixed: true, pierce: true }); });
+  take(c, R("對敵方全體發動(AT)屬性的(\\d+)連擊（效果值：(\\d+)）"), (m) => { fx.push({ type: "bigDamage", target: "all", attrs: attrList(m[1]), value: n(m[3]), hits: n(m[2]) }); });
+  take(c, /，?再增加連鎖數(\d+)次/, (m) => { fx.push({ type: "chainAdd", value: n(m[1]) }); });
+  take(c, /，?再依照連擊數增加連鎖數/, () => { const d = last(fx, "bigDamage"); if (!d) return false; fx.push({ type: "chainAdd", value: d.hits || 1 }); });
+  const restText = c.rest.replace(/\s+/g, "，").replace(/，+/g, "，").replace(/^，|，$/g, "");
+  c.rest = "";
+  if (restText && !FILLER.test(restText)) { const s = parseSS(restText); fx.push(...s.fx); c.rest = s.rest; c.note.push(...(s.note || [])); }
+  return finish(c);
+}
+// 大結晶出現條件 → { counter, n, colors? }；認不出來回傳 null（不會發動）
+export function parseBigCond(text) {
+  const t = clean(text);
+  let m;
+  if ((m = t.match(/(?:【問答正確】|「?在\d+秒內正確答題」?)達成(\d+)次|達成「正確答題(\d+)次」/))) return { counter: "answers", n: n(m[1] || m[2]) };
+  if ((m = t.match(/正確回答(\d)色以上的問題類型[】」]達成(\d+)次/))) return { counter: "ansColors" + m[1], n: n(m[2]) };
+  if ((m = t.match(/受到[^」】]*傷害[」】]達成(\d+)次|隊友精靈受到傷害合計(\d+)次|隊友精靈受到敵方攻擊傷害」達成(\d+)次/))) return { counter: "hitsTaken", n: n(m[1] || m[2] || m[3]) };
+  if ((m = t.match(/發動[^達]*?[』〉」]其中一項」達成(\d+)次|達成發動技能「[^」]+」(?:與「[^」]+」合計)?(\d+)次|達成(\d+)次「隊友發動特殊技能/))) return { counter: "ssUsed", n: n(m[1] || m[2] || m[3]) };
+  return null;
+}
+
 function finish(c) {
   const rest = c.rest.split(/\s+/).map((s) => s.replace(TRIM, "")).filter((s) => s && !FILLER.test(s));
   const status = !c.fx.length && rest.length ? "none" : rest.length ? "partial" : "full";

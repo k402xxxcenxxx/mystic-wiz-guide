@@ -1,0 +1,12 @@
+Floor 9 "賦予雙重AS" (初心者之塔, preset team 初心者之塔專用隊伍). 通關前魔力消耗0. Team icons: slot1 main雷/sub火; slots2-5 火-ish icon (panel shows fire-type icon, label EVENT).
+Tutorial (cat) on floor: "賦予雙重AS" explained; at wave1 turn1 genre-select it showed 統一隊伍 explanation then told to tap leftmost spirit and use 賦予雙重AS (forced-looking, tap-through text boxes only).
+slot1 鍊金咆哮 艾智嘉·哮哮  HP 5175 ATK 7488  (主雷/複火 per SS text)
+  AS1 <連擊> (can use AS2); AS2 <連擊> 連續攻擊敵方單體3次(效果值:250)
+  SS (labelled SS2 only) <賦予雙重AS> 隊伍中<主屬性:雷、複屬性:火>精靈的AS攻擊次數提升為2次,持續2回合; 所需答對數4題; starts ready (remaining 0)
+  potentials: 10 icons + 1 separate, crystals: 2 empty slots
+slot2-5 貪求嶄新的自我 賽羅浦斯特·V (x4 same card)  HP 5455 ATK 5455
+  AS1 <連擊> 連續攻擊敵方單體3次(效果值:100),若回答快則再加重傷害(效果值:60)(上限:4階段); AS2 <連擊> only in 傳奇化 state (not active)
+  SS1 <變換問題類型> 將問題類型化為火、水、雷屬性 (所需答對數4題) start remaining 1
+  SS2 <特殊變換問題類型> (所需答對數6題) start remaining 3 [panel text hidden behind 說明 button]
+  potentials: Exp + 9 icons + 3 grey; crystals: 2 empty
+Enemies wave1: 水/雷, 水/闇, 光/雷 (3 enemies, attack-turn counter 1 each at turn 1)

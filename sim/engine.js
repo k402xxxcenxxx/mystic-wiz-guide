@@ -20,7 +20,7 @@ export const DEFAULT_RULES = {
   lAfterAS: true,               // 答題時「進 L」在 AS 之前（5-2：純粹夢魔這題就用 AS2 的阻隔），但神雷在 AS 之後才打（5-1：中間 222 萬時神雷先打會在回血前殺掉，實戰全員存活）            // SS 階段充滿 SS2 時不會立刻進 L（5-1 實戰中間的血量推得）；要到答題／回合開始才判定       // 「若回答快／2 秒內回答則加重」：假設每題都答得快
 };
 
-import { ATTR_SCALE, UNIFY_SCALE } from "./skillfx.js";
+import { ATTR_SCALE, UNIFY_SCALE, parseBig, parseBigCond } from "./skillfx.js";
 
 const STRONG = new Set(["火>雷", "雷>水", "水>火", "光>闇", "闇>光"]);
 const TRI = ["火", "水", "雷"];
@@ -111,6 +111,12 @@ export function buildParty(run, db, rules = DEFAULT_RULES) {
     warnings: [], unsupported: new Set(),
   };
   st.chain = sum(st.all.map((u) => u.chainStart));
+  // 精靈大結晶：名稱（維基「系列/等級」，例 庫西/A1）或 { condition, skill }
+  const bc = typeof run.bigCrystal === "string" ? db.bigCrystals?.[run.bigCrystal] : run.bigCrystal;
+  if (bc?.skill) {
+    st.big = { name: typeof run.bigCrystal === "string" ? run.bigCrystal : "大結晶", cond: parseBigCond(bc.condition || ""), fx: parseBig(bc.skill).fx, since: 0 };
+    if (!st.big.cond) st.warnings.push(`未模擬：大結晶條件「${bc.condition}」（不會發動）`);
+  } else if (run.bigCrystal && run.bigCrystal !== "不需要") st.warnings.push(`資料庫沒有大結晶「${run.bigCrystal}」`);
   for (const u of party) {
     u.charge = Math.min(u.quick, maxCd(u));
     u.hp = maxHp(st, u);
@@ -672,6 +678,7 @@ function answer(st, ans) {
   } else if (ans.sp) st.warnings.push(`第${st.battle}戰 T${st.turn}：手順寫了 SP+${ans.sp}，但盤面沒有特殊效果`);
   st.answers++;
   st.chain += 1;
+  for (let k = 2; k <= Math.min(colors, 6); k++) count(st, "ansColors" + k, 1);
   checkL(st, "答題", st.rules.lAfterAS); // 進 L 在 AS 之前（用 AS2），神雷等 AS 結算完才打
   // AS：主或複屬性對得上題目顏色才出手，照隊伍順序
   const target = (ans.target && st.enemies.find((e) => e.pos === ans.target && !e.dead)) || st.enemies.find((e) => !e.dead);
@@ -716,8 +723,33 @@ function answer(st, ans) {
     if (!as.fx.some((f) => f.type === "asDamage")) asEffect(st, u, { type: "asDamage", target: "single", eff: st.rules.normalAttackEff }, ctx, target, mult);
   }
   for (const u of actors) if (exOn(u) && Number.isFinite(u.exLeft)) u.exLeft--;
+  bigCheck(st);
   if (!st.rules.selfDmgPanelBeforeAS) selfDmg();
   if (st.rules.lAfterAS) { checkL(st, "答題後", true); flushL(st, "答題後"); }
+  afterDamage(st, "answer");
+}
+
+// 精靈大結晶：條件的計數達標就在這一題 AS 之後發動，計數從頭再算（推測：可重複使用）
+// shortcut: 「發動指定 SS」的條件用「任何 SS」計數；多屬性的大結晶傷害每個屬性各打一次全額
+function bigCheck(st) {
+  const b = st.big;
+  if (!b?.cond) return;
+  const cur = { answers: st.answers, hitsTaken: st.hitsTaken || 0, ssUsed: st.ssUsedTotal || 0 }[b.cond.counter] ?? st.counters?.[b.cond.counter] ?? 0;
+  if (cur - b.since < b.cond.n) return;
+  b.since = cur;
+  log(st, `　大結晶「${b.name}」發動`);
+  const owner = st.party.find((u) => !u.dead);
+  for (const f of b.fx) {
+    if (f.type === "bigDamage") {
+      const alive = targetsOf(st);
+      const es = f.target === "single" ? alive.slice(0, 1) : f.target === "ironwall" ? alive.filter((e) => e.ironwall && f.attrs.includes(e.attr)) : alive;
+      const opts = f.pierce ? { pierceIronwall: true, pierceBlock: true, pierceBarrier: true, phase: "answer" } : { phase: "answer" };
+      for (const e of es) for (const a of f.attrs) for (let i = 0; i < (f.hits || 1); i++) hitEnemy(st, e, f.value / (f.hits || 1), a, "fixed", opts);
+      if (f.target === "both") st.party.filter((u) => !u.dead).forEach((u) => hurtAlly(st, u, f.value, "big", "大結晶"));
+      log(st, `　　大結晶傷害 ${fmt(f.value)}（${f.attrs.join("、")}，${es.map((e) => e.pos).join("、")}）`);
+    } else if (f.type === "chainAdd") st.chain += f.value;
+    else if (owner) ssEffect(st, owner, f, ctxOf(st, owner), {});
+  }
   afterDamage(st, "answer");
 }
 

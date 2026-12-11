@@ -9,7 +9,8 @@ export const loadDb = () => {
   const cards = {};
   const dir = path.resolve(SIM_ROOT, "data/wiki/cards");
   if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir)) if (f.endsWith(".json")) { const c = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")); cards[c.id] = c; }
-  return { cards: { ...cards, ...read("data/cards.json") }, crystals: read("data/crystals.json") };
+  const big = path.resolve(SIM_ROOT, "data/wiki/bigcrystal.json"); // 精靈大結晶（node sim/tools/wiki-snapshot.js bigcrystal）
+  return { cards: { ...cards, ...read("data/cards.json") }, crystals: read("data/crystals.json"), bigCrystals: fs.existsSync(big) ? read("data/wiki/bigcrystal.json") : {} };
 };
 export const loadStage = (id) => read(`data/stages/${id}.json`);
 export const loadJson = (p) => JSON.parse(fs.readFileSync(p, "utf8"));
