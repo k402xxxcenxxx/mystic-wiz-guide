@@ -619,6 +619,11 @@ function ssEffect(st, u, f, ctx, meta) {
     case "regen": st.team.regen = { pct: f.pct, turns: f.turns }; break;
     case "chargeTeam": st.party.filter((x) => !x.dead && attrMatch(f.filter, x)).forEach((x) => addCharge(st, x, f.value)); log(st, `　　充能 +${f.value}`); break;
     case "chargeSelf": addCharge(st, u, f.value); break;
+    case "chargeOne": { // 「使一位隊友縮短…」：可指定 → 給離 SS 最遠的隊友（推測的最佳用法）
+      const x = st.party.filter((y) => !y.dead && y !== u).sort((p, q) => (maxCd(q) - q.charge) - (maxCd(p) - p.charge))[0];
+      if (x) { addCharge(st, x, f.value); log(st, `　　${x.name} 充能 +${f.value}`); }
+      break;
+    }
     case "chargeNeighbors": [st.party[u.slot - 1], st.party[u.slot + 1]].filter(Boolean).forEach((x) => addCharge(st, x, f.value)); break;
     case "atkBuff": {
       const v = (f.value + extraSum(st, u, f.extra, "value")) * scaleOf(st, f);
@@ -804,7 +809,8 @@ function asEffect(st, u, f, ctx, target, mult) {
       if (f.raceBonus && f.raceBonus.races.includes(u.card.race)) eff += f.raceBonus.eff;
       if (f.perDead) eff += f.perDead * st.party.filter((x) => x.dead).length;            // 悲嘆的憤怒
       if (f.perRace) eff += (f.perRace.leaderEff && u.slot === 0 ? f.perRace.leaderEff : f.perRace.eff) * st.party.filter((x) => !x.dead && f.perRace.races.includes(x.card.race)).length; // 種族數攻擊
-      const hits = pick(f.hits ?? 1, ctx);
+      // 「問題類型擁有2種以上的顏色時／剩餘HP在50%以下時則連續攻擊N次」
+      const hits = f.hitsAlt && condOK(st, u, f.hitsAlt.cond, ctx.colors) ? f.hitsAlt.hits : pick(f.hits ?? 1, ctx);
       const selfMult = f.selfMult ? pick(f.selfMult, ctx) : 1;
       let targets = f.target === "all" || f.target === "spread" ? targetsOf(st) : [target].filter((e) => e && !e.dead);
       // 屬性特效 AS 只打符合屬性的敵人

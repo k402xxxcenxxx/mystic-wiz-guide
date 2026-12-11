@@ -126,6 +126,7 @@ export function parseSS(info, { type = "" } = {}) {
   // --- 代價 ---
   take(c, /每回合消耗(?:自己的?)?MAXHP的(\d+)%/, (m) => { fx.push({ type: "hpDrain", pct: n(m[1]), self: true }); });
   take(c, /，提升攻擊力(\d+)回合（效果值：(\d+)）/, (m) => { if (!fx.some((f) => f.type === "hpDrain" && f.self)) return false; fx.push({ type: "atkBuff", self: true, value: n(m[2]), turns: n(m[1]) }); }); // 自己扣血換自己攻擊
+  take(c, /使一位隊友縮短發動特殊技能回合數(\d+)回合/, (m) => { fx.push({ type: "chargeOne", value: n(m[1]) }); });
   take(c, /每回合消耗(\d+)連鎖/, (m) => { fx.push({ type: "chainDrain", value: n(m[1]) }); });
   take(c, /使攻擊或異常狀態攻擊等效果失效(\d+)回合/, (m) => { fx.push({ type: "allyBlock", value: 1e12, turns: n(m[1]) }); }); // 敵方攻擊全部無效
   take(c, R("在回合結束後給予敵方(全體|單體)(AT)屬性傷害（效果值：(\\d+)）"), (m) => { fx.push({ type: "damage", target: T(m[1]), attrs: attrList(m[2]), pct: n(m[3]), ignoreReflect, atTurnEnd: true }); });
@@ -164,6 +165,7 @@ export function parseSS(info, { type = "" } = {}) {
   take(c, R("並給予鄰近敵人(AT)屬性傷害（效果值：(\\d+)）"), (m) => { fx.push({ type: "damage", target: "neighbors", attrs: attrList(m[1]), pct: n(m[2]), ignoreReflect }); });
   take(c, /，?隊伍中精靈持有的屬性越多則再加重傷害（上限值：5屬性(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByAttrs = n(m[1]); d.pct ||= 500; }); // 實測：融合大魔術 5 屬性 ≈ ATK×4000%（塔 4／5／6 七發平均 39.4 倍），文字的上限 3500 外另有基本 500（推測）
   take(c, /，?單(.)屬性的精靈越多則再加重傷害（上限值：(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; d.extraByPure = { attr: m[1], max: n(m[2]) }; });
+  take(c, /，?(\d+)連鎖時再追加(\d+)次傷害（效果值：(\d+)）/, (m) => { const d = last(fx, "damage"); if (!d) return false; fx.push({ ...d, pct: n(m[3]), hits: n(m[2]), cond: { chainAtLeast: n(m[1]) }, extra: undefined }); });
   // 比例削減
   take(c, /減少敵方(單體|全體)的?HP（效果值：(\d+)(?:，(\d+)次以上：(\d+))?）/, (m) => { fx.push({ type: "ratioDamage", target: T(m[1]), pct: n(m[2]) }); });
   take(c, /減少敵方(單體|全體)(\d+)%的?HP/, (m) => { fx.push({ type: "ratioDamage", target: T(m[1]), pct: n(m[2]) }); });
@@ -508,6 +510,11 @@ export function parseAS(info) {
   take(c, /，?(\d+)次以上時HP消耗量降為(\d+)%/, (m) => { const k = last(fx, "asTeamCost"); if (!k) return false; k.reduced = { hitsTakenAtLeast: n(m[1]), pct: n(m[2]) }; });
 
   // --- 加成的變體（接在前一個 AS 效果後面）---
+  take(c, /，?(?:問題類型擁有(\d)種以上的顏色時|剩餘HP在(\d+)%以下時)則連續攻擊(\d+)次，並提升連擊傷害（效果值：(\d+)）/, (m) => {
+    const d = last(fx, "asDamage"); if (!d) return false;
+    const cond = m[1] ? { colorsAtLeast: n(m[1]) } : { hpBelow: n(m[2]) };
+    d.hitsAlt = { cond, hits: n(m[3]) }; (d.extra ||= []).push({ cond, eff: n(m[4]) });
+  });
   const lastAS = () => last(fx, ["asDamage", "asHeal", "asTeamBuff"]);
   const addExtra = (cond, eff, types = ["asDamage", "asHeal", "asTeamBuff"]) => { const d = last(fx, types); if (!d) return false; (d.extra ||= []).push({ cond, eff }); };
   take(c, /，?擁有複屬性的精靈又再提升（效果值：(\d+)）/, (m) => { const b = last(fx, "asTeamBuff"); if (!b) return false; b.subBonus = { any: true, value: n(m[1]) }; });

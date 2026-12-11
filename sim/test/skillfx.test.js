@@ -306,3 +306,11 @@ test("每回合消耗（自己 HP／連鎖）、攻擊全部失效、回合結�
   assert.equal(d.status, "full"); assert.equal(d.fx[0].atTurnEnd, true);
   assert.deepEqual(parseAS("發動左方相鄰精靈的答題技能").fx, [{ type: "asCopyLeft" }]);
 });
+
+test("使一位隊友縮短、N連鎖時再追加傷害、依顏色／HP 改變連擊數", () => {
+  assert.deepEqual(parseSS("使一位隊友縮短發動特殊技能回合數1回合").fx, [{ type: "chargeOne", value: 1 }]);
+  const d = parseSS("無視技能反彈給予敵方單體連續5次火、水屬性傷害（效果值：400），20連鎖時再追加5次傷害（效果值：800）");
+  assert.equal(d.status, "full"); assert.deepEqual(d.fx[1].cond, { chainAtLeast: 20 }); assert.equal(d.fx[1].pct, 800);
+  const a = parseAS("連續攻擊敵方單體3次（效果值：100），問題類型擁有2種以上的顏色時則連續攻擊5次，並提升連擊傷害（效果值：1500）").fx[0];
+  assert.deepEqual(a.hitsAlt, { cond: { colorsAtLeast: 2 }, hits: 5 });
+});
