@@ -1,0 +1,7 @@
+shot	battle	turn	group	type	value	ally	enemy	color
+U1.png	3	2	我方敵人	AS傷害	3290	slot1	right(blue hair)	yellow
+U1.png	3	2	我方敵人	AS傷害	4373	slot1	middle	yellow
+U1.png	3	2	我方敵人	AS傷害	1670	slot1	left	yellow
+U1.png	3	2	我方敵人	AS傷害	10380	slot1	right(blue hair)	red
+U1.png	3	2	我方敵人	AS傷害	3072	slot1	middle	red
+U1.png	3	2	我方敵人	AS傷害	7018	slot1	left	red	manual (dlog missed)

@@ -1,0 +1,6 @@
+shot	battle	turn	group	type	value	ally	enemy	color
+manual	1	1	敵人我方	傷害	97	slot5(target)	enemy	yellow
+manual	1	1	敵人我方	傷害	91	slot4(target)	enemy	yellow
+manual	1	1	敵人我方	傷害	98	slot3(target)	enemy	yellow
+manual	1	1	敵人我方	傷害	89	slot2(target)	enemy	yellow
+manual	1	1	敵人我方	傷害	96	slot1(target)	enemy	yellow

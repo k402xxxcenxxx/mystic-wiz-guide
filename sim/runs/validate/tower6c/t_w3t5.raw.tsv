@@ -1,0 +1,19 @@
+shot	battle	turn	group	type	value	ally	enemy	color
+w3t5_1.png	3	5	我方敵人	AS傷害	2352	a1	e1	blue
+w3t5_1.png	3	5	我方敵人	AS傷害	2840	a2	e1	blue
+w3t5_1.png	3	5	我方敵人	0AS傷害	6361	a1	e1	yellow
+w3t5_1.png	3	5	我方敵人	AS傷害	1946	a3	e1	white
+w3t5_1.png	3	5	我方敵人	0AS傷害	5058	a2	e1	yellow
+w3t5_1.png	3	5	我方敵人	AS傷害	2541	a4	e1	blue
+w3t5_1.png	3	5	我方敵人	OAS傷害	5133	a3	e1	yellow
+w3t5_2.png				AS傷害	1946	a3	e1	white
+w3t5_2.png				0AS傷害	5058	a2	e1	yellow
+w3t5_2.png				AS傷害	2541	a4	e1	blue
+w3t5_2.png				0AS傷害	5133	a3	e1	yellow
+w3t5_2.png				AS傷害	4536	a5	e2	red
+w3t5_2.png				AS傷害	1564	a5	e1	red
+w3t5_2.png				AS傷害	3397	a5	e1	red
+w3t5_2.png				0AS傷害	4690	a4	e1	yellow
+w3t5_2.png				0AS傷害	6370	a5	e2	yellow
+w3t5_3.png				0AS傷害	9871	a5	e1	yellow
+w3t5_3.png				0AS傷害	2913	a5	e1	yellow

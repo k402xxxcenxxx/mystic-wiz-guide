@@ -53,14 +53,17 @@ class Icons:
         return name
 
 
-def parse(lines, im, allies, enemies):
-    """One shot -> rows. Header lines set battle/turn/group for the rows under them."""
+def parse(lines, im, allies, enemies, ctx=('', '', ''), ctx_out=None):
+    """One shot -> (rows, ctx). Header lines set battle/turn/group for the rows under them; ctx carries them
+    over from the previous shot, whose last group usually continues at the top of the next one."""
     a = np.asarray(im.convert('RGB'))
     lines = sorted(lines, key=lambda l: l['y'])
-    battle = turn = group = ''
+    battle, turn, group = ctx
+    ctx_out = ctx_out if ctx_out is not None else {}
     rows = []
     for i, l in enumerate(lines):
-        t = l['text'].replace(' ', '')
+        t = re.sub(r'^[^A-Za-z\u4e00-\u9fff]+', '', l['text'].replace(' ', ''))  # the attribute badge OCRs as a leading 0/O
+        t = re.sub(r'^[0O]+(?=AS|SS)', '', t)
         if m := re.match(r'第(\d+)戰(\d+)回合', t):
             battle, turn = m.groups()
             continue
@@ -69,6 +72,9 @@ def parse(lines, im, allies, enemies):
             continue
         if '合計' in t:
             group = t.split(':')[0]
+            tot = next((v for v in lines[i + 1:i + 4] if NUM.match(v['text'].replace(' ', '')) and 0 < v['y'] - l['y'] < 80), None)
+            if tot and 'totals' in ctx_out:
+                ctx_out['totals'][(battle, turn, group)] = int(re.sub(r'\D', '', tot['text']))
             continue
         if not (TYPE.search(t) and l['x'] > 300 and len(t) <= 8):
             continue
@@ -85,7 +91,7 @@ def parse(lines, im, allies, enemies):
                          ally=allies.id(im.crop((ALLY_X[0], y0, ALLY_X[1], y0 + ICON_W))),
                          enemy=enemies.id(im.crop((ENEMY_X[0], y0, ENEMY_X[1], y0 + ICON_W))),
                          color=hue(a[l['y'] - 5:l['y'] + 35, 365:405])))  # attribute badge left of the type label
-    return rows
+    return rows, (battle, turn, group)
 
 
 def merge(prev, new):
@@ -101,9 +107,9 @@ def main(out, shots):
     icondir = os.path.splitext(out)[0] + '_icons'
     os.makedirs(icondir, exist_ok=True)
     allies, enemies = Icons('a', icondir), Icons('e', icondir)
-    rows = []
+    rows, ctx, seen = [], ('', '', ''), {'totals': {}}
     for path, lines in zip(shots, ocr(shots)):
-        rs = parse(lines, Image.open(path), allies, enemies)
+        rs, ctx = parse(lines, Image.open(path), allies, enemies, ctx, seen)
         for r in rs:
             r['shot'] = os.path.basename(path)
         rows = merge(rows, rs)
@@ -112,6 +118,10 @@ def main(out, shots):
         f.write('\t'.join(cols) + '\n')
         for r in rows:
             f.write('\t'.join(str(r[c]) for c in cols) + '\n')
+    for (b, t, g), want in seen['totals'].items():  # rows must add up to the game's own group total
+        got = sum(r['value'] for r in rows if (r['battle'], r['turn'], r['group']) == (b, t, g))
+        if got and got != want:
+            print(f'CHECK 第{b}戰{t}回合 {g}: rows sum {got} != total {want} (row missed or misread)')
     print(f'{out}: {len(rows)} rows, {len(allies.refs)} ally icons, {len(enemies.refs)} enemy icons -> {icondir}')
 
 

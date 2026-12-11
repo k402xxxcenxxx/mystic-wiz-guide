@@ -1,0 +1,10 @@
+wave	turn	chain	genre_colours	answer_mode	answered_s	enemies_killed_this_turn	notes
+1	1	1	雷,火,雷,闇	fast	3.4	3 (wave cleared in one turn)	picked thunder; slots 1,2,3 dealt dmg (52511), slots 4,5 none; no tutorial forcing SS (tutorial dialogs only at start, dismissed by tapping)
+2	1	1	白,雷,雷,闇	wait9	9.1	0	picked WHITE (top-left): only slot3 (white) dealt dmg (6444). 2 enemies.
+2	2	2	雷,雷,雷,闇 (SP>>+10 on all four)	manual	~10-15 (est, pick None)	2 (wave cleared)	24477 (slot2 4800, slot1 15244+4433); wave 2 had 2 enemies. mode was planned wait15
+3	1	3	unknown (screen skipped: question already showing)	manual	unknown (late, >20s)	0	I opened the spirit panel during the question; the question stayed open; no ally dmg, enemy 1851. Unreliable turn
+3	2	1	火,雷,雷,白 (SP+10 on all)	manual	~10-15 (est)	0	29132 (slot1 only: 3 yellow + 3 fire rows)
+3	3	2	火,雷,雷,白 (SP+10)	fast	3.5	2 (3->1 enemies)	picked thunder bottom-left; all five slots dmg, 82520 (chain 2->3)
+3	4	3	火,雷,水,白 (SP+10)	wait9	9.1	0	64967 (slot1 yellow 30323 on single remaining enemy)
+3	5	4	same	wait15	15.1	1 (last enemy, CLEAR)	62619; read from result screen 傷害履歷
+Result 問答成績: 7/8 correct, max chain 4, avg answer 9.17s, EXCELLENT x2. 'chain' = number on genre-select screen before the turn.

@@ -1,0 +1,4 @@
+shot	battle	turn	group	type	value	ally	enemy	color
+X.png	2	2	我方敵人	AS傷害	4800	slot2	girl(brown hair)	yellow
+X.png	2	2	我方敵人	AS傷害	15244	slot1	girl(brown hair)	yellow
+X.png	2	2	我方敵人	AS傷害	4433	slot1	blue-haired man	yellow

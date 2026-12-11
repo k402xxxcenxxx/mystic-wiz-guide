@@ -1,0 +1,8 @@
+tower7c (初心者之塔 第7階層 AS倍率強化, preset team; attribute: all 4 genres water-coloured on turn 1)
+slot	name	attr	ATK	HP	AS
+1	戌年深受疼愛的天女犬巫女·戌居	水(主)/火	6646	5375	全體攻擊 效果值80 (AS2 shown as 說明)
+2	豔陽下游泳希瑞爾	火/水	5601	7175	回復 效果17 (問題類型2色以上時, 火水隊友)
+3	閃耀的星霜之劍雅妮茉涅·弗拉爾	水/火	5984	6348	AS: 提升水屬性隊友攻擊力 效果值20, 複屬性為火時再提升50; 戰士再提升30
+4	寒氣與熱氣的混沌賽羅浦斯特·V	(see json)	6255	5855	連擊 連續攻擊單體3次 效果值100, 回答快則加重傷害 效果值60 (上限4階段)
+5	寒氣與熱氣的混沌賽羅浦斯特·V#5	same as 4	6255	5855	same as 4
+SS: slot1 AS倍率強化 (ready at start, remaining 0; SS2 8 answers: AS magnification up 5 turns for 水主/火複 spirits, up to 3x); slot3 ATK buff SS 2 left; slot4/5 變換題型 1 left

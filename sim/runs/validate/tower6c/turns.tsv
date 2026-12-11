@@ -1,0 +1,18 @@
+wave	turn	chain	genre_colours	answer_mode	answered_s	enemies_killed_this_turn	notes
+1	1	1	雷,雷,闇,雷	manual	?	0	quiz.py pick None; my manual tap came long after the question appeared (>20s?) -> no ally attack at all, enemy 471 dmg. Probably timeout/wrong; unverified
+1	2	1(?)	not seen	wait9	9.1	1 (wave 1 enemy)	only slot3 dealt dmg (1671, white badge); slots 1,2,4,5 AS = 0; heal 13166
+2	1	1	SP>>+10 on all four genres (3 enemies)	manual	?	0	quiz.py pick None (Doraemon question); no ally dmg, enemy 2761. Banner "SP>>+10" on genres = SS charge bonus stage (no 快答 label seen)
+2	2	1	not seen (same as T1)	manual	?	1 (left enemy)	2nd question was displayed after T1; answered by hand ~12-25s after it appeared; dmg 53265
+2	3	1	雷x4 (生活常識,生活常識,理科,文科)	fast	3.6	2 (wave cleared)	only slot1+slot2 dealt dmg (33205); I tapped a thunder genre; "注意!" banner at start of wave 3
+3	1	2	火,雷,雷,雷 (SP>>+10 on all)	manual	?	0	quiz.py pick None; no ally dmg; enemy 4197
+3	2	1	火,雷,雷,雷 (SP+10)	wait15	15.1	0	picked FIRE genre (top-left): only slot1 AS dealt dmg (29803)
+3	3	2	火,火,雷,雷 (SP+10)	fast	3.6	0	picked FIRE genre: only slot1 dealt dmg (29066)
+3	4	3	雷,火,雷,雷	manual	?	0	quiz.py pick None; my answer came far too late (log opened first) -> turn passed with no attack (not logged); chain reset to 1
+3	5	1	雷,火,雷,雷 (SP+10)	wait9	9.1	0	picked THUNDER (top-left): all 5 slots attacked, 59572
+3	6	2	白,火,雷,雷	wait15	15.1	0	picked thunder (bottom-left): 59741; heal 4994
+3	7	3	白,火,雷,雷	fast	3.6	1 (left enemy)	90510 (clearly higher than slow turns)
+3	8	4	白,火,雷,雷	wait9	9.1	1	59102 (one row dlog missed, added manually)
+3	9	5	白,火,白(SP),雷	manual	~15-20 (est)	0	pick None, tapped by hand ~15-20s after genre tap; 62642; only 1 enemy left
+3	10	6	白,火,白(SP),雷	fast	4.1	1 (last enemy, CLEAR)	44747 (slot2 9631 + slot1 35116 only; other slots no AS dmg); read from result screen 傷害履歷
+Result screen 問答成績: 11/15 correct, max chain 6, avg answer 8.26s, EXCELLENT x4. Chain number in 'chain' column = number shown on the genre-select screen before the turn.
+Observed: 'SP>>+10' tags on the genre buttons = SS charge bonus stage; the timer bar shows "答題成績 NN%" (e.g. 98% at ~3s, 84%/86% at ~4s, 80% at 12s) = answer-speed rating; no explicit 快答 label seen.
