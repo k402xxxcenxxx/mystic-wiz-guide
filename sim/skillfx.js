@@ -474,6 +474,56 @@ export function parseAS(info) {
   return finish(c);
 }
 
+// ---------- EX-AS ----------
+// L（EX 條件達成）時對 AS2 的追加效果。回傳 { fx, turns, status, rest }：
+//   turns＝數字（進 L 後幾回合）或 "L"（達成條件時＝L 中一直有效）。
+//   修飾 AS 的：exAll（全體化）、exEff（加重傷害，可帶 extra 條件）、exPierce（貫穿）、exMulti（發動 N 次）；
+//   其他（連鎖、減傷、阻隔、強化攻擊…）沿用 AS 的效果型別，引擎在 EX 有效時一起套用。
+// shortcut: 依說明實作，沒有實測（帳號沒有 EX-AS 卡）；有實戰資料再校正。
+export function parseEX(info) {
+  let text = clean(info);
+  if (!text) return { fx: [], status: "none", rest: "", turns: 1 };
+  let turns = null, m;
+  if ((m = text.match(/^【持續回合數：(?:(\d+)回合|(達成條件時))】/))) { turns = m[1] ? n(m[1]) : "L"; text = text.slice(m[0].length); }
+  if (/^達成條件時，?/.test(text)) { turns ??= "L"; text = text.replace(/^達成條件時，?/, ""); }
+  if (turns == null && (m = text.match(/連續(\d+)回合|(\d+)回合/))) turns = n(m[1] || m[2]);
+  text = text.replace(/(\d+)回合（(效果值|上限值)/g, "（$2"); // 「攻擊力4回合（效果值」：回合數就是 EX 的持續回合
+  const c = makeCtx(text);
+  const fx = c.fx;
+  const eff = () => last(fx, "exEff") || (fx.push({ type: "exEff", eff: 0 }), fx[fx.length - 1]);
+  take(c, /，?(?:將)?AS範圍轉為全體化(?:\d+回合)?/, () => { fx.push({ type: "exAll" }); });
+  take(c, /[，。]?(?:且|並)?貫穿((?:防禦|阻隔傷害|屬性吸收|屬性免疫|防護牆|多層防護)(?:[、及和與]?(?:防禦|阻隔傷害|屬性吸收|屬性免疫|防護牆|多層防護))*)(?:\d+回合)?/, (x) => { fx.push({ type: "exPierce", what: x[1].split(/[、及和與]/).filter(Boolean) }); });
+  take(c, /[，。]?(?:連續\d+回合|\d+回合)?發動(\d+)次AS/, (x) => { fx.push({ type: "exMulti", times: n(x[1]) }); });
+  take(c, /[，。]?並?加重傷害（效果值：(\d+)）/, (x) => { eff().eff += n(x[1]); });
+  take(c, /，?消耗(\d+)連鎖時(?:則)?又?再加重(?:傷害)?（效果值：(\d+)）/, (x) => { (eff().extra ||= []).push({ cond: { consumeChain: n(x[1]) }, eff: n(x[2]) }); });
+  take(c, /，?剩餘HP在(\d+)%以(上|下)時(?:則)?又?再加重(?:傷害)?（效果值：(\d+)）/, (x) => { (eff().extra ||= []).push({ cond: x[2] === "上" ? { hpAbove: n(x[1]) } : { hpBelow: n(x[1]) }, eff: n(x[3]) }); });
+  take(c, /[，。]?(?:再|並)?(?:增加連鎖數(\d+)次|賦予連鎖數加(\d+)的效果|賦予增加連鎖數的效果（效果值：(\d+)）)(?:\d+回合)?/, (x) => { fx.push({ type: "asChain", value: n(x[1] || x[2] || x[3]) }); });
+  take(c, /[，。]?(?:並)?減輕(\d+)%全屬性傷害(?:\d+回合)?/, (x) => { fx.push({ type: "asPartyReduce", value: n(x[1]), stages: 1, cap: n(x[1]) }); });
+  take(c, /[，。]?(?:並)?減輕全體隊友的全屬性傷害（效果值：(\d+)）/, (x) => { fx.push({ type: "asPartyReduce", value: n(x[1]), stages: 1, cap: n(x[1]) }); });
+  take(c, /[，。]?(?:並)?使全體隊友(\d+)以下的全屬性傷害失效(?:\d+回合)?/, (x) => { fx.push({ type: "asAllyBlock", value: n(x[1]), turns: 1 }); });
+  take(c, /[，。]?(?:並)?賦予(?:全體隊友)?〈?阻隔傷害〉?的效果（效果值：(\d+)）(?:\d+回合)?/, (x) => { fx.push({ type: "asAllyBlock", value: n(x[1]), turns: 1 }); });
+  // 防禦連鎖：連鎖不會被敵方技能清除（引擎沒有連鎖封印，只記錄）
+  take(c, /[，。]?(?:與)?賦予防禦連鎖(?:\d+回合)?(?:，遭受敵方技能[^。]*?時(?:可以)?(?:防禦|使其無效)(?:\d+次)?)?/, () => { c.note.push("防禦連鎖（未模擬敵方連鎖封印）"); });
+  take(c, /(?<=^|[，。\s])(?:連續)?\d+回合(?=$|[，。\s])/, () => {});
+  // 其餘先照 AS 句型、再照 SS 句型解析；SS 句型的效果在 EX 發動時套用一次（exOnce）
+  const join = (t) => t.replace(/\s*[｜]\s*/g, "，").replace(/\s+/g, "，").replace(/[，。]+/g, "，").replace(/^，|，$/g, "");
+  const restText = join(c.rest);
+  c.rest = "";
+  if (restText && !FILLER.test(restText)) {
+    const r = parseAS(restText);
+    fx.push(...r.fx);
+    c.note.push(...(r.note || []));
+    if (r.rest) {
+      const s = parseSS(join(r.rest));
+      fx.push(...s.fx.map((f) => ({ ...f, exOnce: true })));
+      c.note.push(...(s.note || []));
+      c.rest = s.rest;
+    }
+  }
+  const out = finish(c);
+  return { ...out, turns: turns ?? 1 };
+}
+
 function finish(c) {
   const rest = c.rest.split(/\s+/).map((s) => s.replace(TRIM, "")).filter((s) => s && !FILLER.test(s));
   const status = !c.fx.length && rest.length ? "none" : rest.length ? "partial" : "full";

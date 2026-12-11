@@ -24,8 +24,16 @@ export function patternKey(t) {
 
 const potStatus = (name, info) => {
   const r = parsePotential(`${name}：${info}`);
-  return { status: r.applied === true ? "full" : r.applied === "partial" ? "partial" : "none", rest: r.applied === true ? "" : r.label };
+  return { fx: r.fx, status: r.applied === true ? "full" : r.applied === "partial" ? "partial" : "none", rest: r.applied === true ? "" : r.label };
 };
+// 引擎認得的 fx 型別（engine.js 的 case "x"／type === "x"）：解析出來但引擎不處理的不算「完整」
+const ENGINE = new Set([...fs.readFileSync(path.join(SIM_ROOT, "engine.js"), "utf8").matchAll(/(?:case |type [!=]==? )"(\w+)"/g)].map((m) => m[1]));
+const types = (fx) => (fx || []).flatMap((f) => [f.type, ...types(f.fx)]);
+export function engineCheck(r) {
+  const miss = [...new Set(types(r.fx).filter((t) => !ENGINE.has(t)))];
+  if (!miss.length || r.status === "none") return r;
+  return { ...r, status: "partial", rest: [r.rest, "引擎未實作：" + miss.join("、")].filter(Boolean).join(" ｜ ") };
+}
 const optional = (fn) => (text, o) => (skillfx[fn] ? skillfx[fn](text, o) : { status: "none", rest: "尚無解析器" });
 const CATS = [
   ["答題技能", () => [
@@ -48,7 +56,7 @@ export function build() {
     for (const e of load()) {
       const k = patternKey(e.text);
       const p = pats.get(k) || { cat, key: k, sample: e.text, type: e.type, sub: new Set(), n: 0, status: "full", rest: "" };
-      const r = e.parse();
+      const r = engineCheck(e.parse());
       p.n++; p.sub.add(e.sub);
       if (RANK[r.status] < RANK[p.status]) Object.assign(p, { status: r.status, rest: r.rest || "", sample: e.text });
       pats.set(k, p);

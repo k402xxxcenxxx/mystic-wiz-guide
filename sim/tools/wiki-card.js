@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { SIM_ROOT } from "../load-node.js";
-import { parseSS, parseAS } from "../skillfx.js";
+import { parseSS, parseAS, parseEX } from "../skillfx.js";
 import { parsePotential, parseLCondition } from "../potfx.js";
 
 const API = "https://nekowiz.fandom.com/zh/api.php";
@@ -61,7 +61,7 @@ export function cardFromData(id, src) {
     card.lPotentials = Array.from({ length: 4 }, (_, i) => pot(field(src, `senzaiL_${i + 1}`), true)).filter(Boolean);
     card.lCondition = ex?.condition ? parseLCondition(ex.condition) : null;
     card.lConditionText = ex?.condition || "";
-    if (ex?.info) card.as2 && (card.as2.exText = ex.info);
+    if (ex?.info) { card.as2 && (card.as2.exText = ex.info); const r = parseEX(ex.info); card.ex = { text: ex.info, type: ex.type, fx: r.fx, turns: r.turns, parse: { status: r.status, rest: r.rest, note: r.note } }; }
   }
   // 天穹這類「每用一次所需答對數 +1」
   for (const k of ["ss1", "ss2"]) if (card[k] && /所需答對數增加1/.test(card[k].text)) Object.assign(card[k], { cdGrows: true, cdMax: Number((card[k].text.match(/所需答對數上限：(\d+)/) || [0, 5])[1]) });

@@ -201,7 +201,7 @@ function hitEnemy(st, e, raw, attr, kind, opts = {}) {
     d = st.rules.amountBarrierOverflow ? d - absorbed : 0;
     if (d <= 0) return 0;
   }
-  if (e.block && d < e.block) return 0;
+  if (e.block && d < e.block && !opts.pierceBlock) return 0;
   let hp = e.hp - d;
   if (opts.leaveOne && hp < 1) hp = 1;
   const dealt = e.hp - Math.max(hp, 0);
@@ -420,11 +420,20 @@ function checkL(st, when, defer = false) {
     if (u.charge >= ssCd(u, u.card.ss2) && exMet(st, u)) {
       u.inL = true;
       count(st, "lCount", 1);
+      exStart(st, u);
       log(st, `　${u.name} 進入傳奇型態（${when}）`);
       if (defer) { (st.pendingL ||= []).push(u); continue; }
       onLEnter(st, u, when);
     }
   }
+}
+// EX-AS：達成條件（進 L）的那一題就生效（美幌 L 實戰：進 L 那題 AS2 已是全體化）；SS 句型的效果在這時套用一次
+function exStart(st, u) {
+  const ex = u.card.ex;
+  if (!ex?.fx?.length) return;
+  u.exLeft = ex.turns === "L" ? Infinity : ex.turns;
+  log(st, `　　${u.name} EX-AS 發動（${ex.turns === "L" ? "L 中有效" : ex.turns + " 回合"}）`);
+  for (const f of ex.fx) if (f.exOnce) ssEffect(st, u, f, ctxOf(st, u), {});
 }
 // 同一題一起進 L 的神雷全部打完才判定怒（5-1 第 2 戰實測：兩發神雷收掉上二，右上的詛咒沒發動）
 function flushL(st, when) { const q = st.pendingL || []; st.pendingL = []; for (const u of q) if (!u.dead) onLEnter(st, u, when, true); if (q.length) afterDamage(st, when); }
@@ -669,7 +678,22 @@ function answer(st, ans) {
   st.team.asReduce = 0;
 
   const actors = st.party.filter((u) => !u.dead && !(u.sealed > 0) && (color === "ALL" || u.attrs.includes(color)));
-  const asOf = (u) => (u.inL && u.card.as2 ? u.card.as2 : u.card.as1);
+  // EX-AS 有效中：AS2 加上 EX 的修飾（全體化、加重、貫穿、多發動）與追加效果
+  const exOn = (u) => u.inL && u.exLeft > 0 && u.card.ex;
+  const asOf = (u) => {
+    const base = u.inL && u.card.as2 ? u.card.as2 : u.card.as1;
+    if (!exOn(u)) return base;
+    const ex = u.card.ex.fx.filter((f) => !f.exOnce);
+    const all = ex.some((f) => f.type === "exAll");
+    const pierce = ex.filter((f) => f.type === "exPierce").flatMap((f) => f.what);
+    const mods = { ...(all ? { target: "all" } : {}), ...(pierce.includes("防禦") ? { pierceIronwall: true } : {}), ...(pierce.includes("阻隔傷害") ? { pierceBlock: true } : {}), ...(pierce.some((w) => /防護/.test(w)) ? { pierceBarrier: true } : {}) };
+    const exEff = ex.filter((f) => f.type === "exEff");
+    const dmg = (base?.fx || []).filter((f) => f.type === "asDamage");
+    const fx = [...(base?.fx || []).map((f) => (f.type === "asDamage" ? { ...f, ...mods, extra: [...(f.extra || []), ...exEff.flatMap((e) => [{ eff: e.eff }, ...(e.extra || [])])] } : f)),
+      ...(!dmg.length && (exEff.length || all) ? [{ type: "asDamage", target: "single", eff: 0, ...mods, extra: exEff.flatMap((e) => [{ eff: e.eff }, ...(e.extra || [])]) }] : []),
+      ...ex.filter((f) => !/^ex[A-Z]/.test(f.type))];
+    return { ...base, fx, times: ex.filter((f) => f.type === "exMulti").reduce((a, f) => a * f.times, 1) };
+  };
   // 強化攻擊（含隊友）的 AS 先算，這一題全員的 AS 都吃得到
   st.team.asTeamBuff = [];
   for (const u of actors) for (const f of asOf(u)?.fx || []) if (f.type === "asTeamBuff" && condOK(st, u, f.cond, colors)) st.team.asTeamBuff.push({ ...f, value: f.value + extraSum(st, u, f.extra, "eff", colors) });
@@ -685,12 +709,13 @@ function answer(st, ans) {
     if (mults.length) mult *= 1 + mults.reduce((a, m) => a + (m.mult - 1), 0);
     // 賦予雙重 AS：多發動幾次，並加傷害
     const extras = (st.team.asExtras || []).filter((x) => whoMatch(u, x.who));
-    const times = 1 + extras.reduce((a, x) => a + x.times, 0);
+    const times = (1 + extras.reduce((a, x) => a + x.times, 0)) * (as.times || 1);
     ctx.extraEff = extras.reduce((a, x) => a + x.eff, 0);
     for (let k = 0; k < times; k++) for (const f of as.fx) if (f.type !== "asTeamBuff") asEffect(st, u, f, ctx, target, mult);
     // AS 不是攻擊類（回復、強化…）的精靈也會普通攻擊一下（2026-12-11 初心者之塔 2、3 傷害LOG，倍率見 rules.normalAttackEff）
     if (!as.fx.some((f) => f.type === "asDamage")) asEffect(st, u, { type: "asDamage", target: "single", eff: st.rules.normalAttackEff }, ctx, target, mult);
   }
+  for (const u of actors) if (exOn(u) && Number.isFinite(u.exLeft)) u.exLeft--;
   if (!st.rules.selfDmgPanelBeforeAS) selfDmg();
   if (st.rules.lAfterAS) { checkL(st, "答題後", true); flushL(st, "答題後"); }
   afterDamage(st, "answer");
@@ -757,7 +782,7 @@ function asEffect(st, u, f, ctx, target, mult) {
         const main = u.attrs.includes(ctx.color) ? ctx.color : u.attrs[0];
         const parts = [[main, 1], ...u.attrs.filter((a) => a !== main).slice(0, 1).map((a) => [a, 0.5])];
         const aim = (a) => (f.target === "all" || f.target === "spread" ? e : targetsOf(st).reduce((b, x) => (aff(a, x.attr) > aff(a, b.attr) ? x : b), e));
-        for (let i = 0; i < hits; i++) for (const [a, k] of parts) { const d = hitEnemy(st, k === 1 ? e : aim(a), raw * k, a, "as", { pierceBarrier: f.pierceBarrier, phase: "answer" }); tot += d; if (d > 0 && k === 1) count(st, "asHits", 1); }
+        for (let i = 0; i < hits; i++) for (const [a, k] of parts) { const d = hitEnemy(st, k === 1 ? e : aim(a), raw * k, a, "as", { pierceBarrier: f.pierceBarrier, pierceIronwall: f.pierceIronwall, pierceBlock: f.pierceBlock, phase: "answer" }); tot += d; if (d > 0 && k === 1) count(st, "asHits", 1); }
       }
       if (f.lifesteal && tot > 0) u.hp = Math.min(maxHp(st, u), u.hp + tot * f.lifesteal / 100); // 吸收（假設依造成的傷害回復）
       log(st, `　　${u.name} AS ${fmt(tot)}（未校驗）${f.lifesteal ? `，吸收 ${f.lifesteal}%` : ""}`);

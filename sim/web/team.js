@@ -167,7 +167,7 @@ export function createTeamBuilder({ db, root, statsRoot, statusEl, onChange }) {
         <a href="${esc(c.wiki)}" target="_blank">維基 ↗</a>${c.lPotentials ? ` <a href="${esc(c.wiki)}/L" target="_blank">傳奇型態 ↗</a>` : ""}
         ${c.source === "wiki" ? `<span class="b part">只有維基資料</span>` : `<span class="b ok">手建資料（已實測）</span>`}<br>
         傳奇型態條件：${esc(c.lConditionText || "—")}</div></div>
-        ${["as1", "as2", "ss1", "ss2"].filter((k) => c[k]).map((k) => `<div class="skill"><b>${k.toUpperCase()}　${esc(c[k].name || "")}${c[k].cd ? `（CD ${c[k].cd}）` : ""}</b> ${c[k].type ? `<span class="muted">${esc(c[k].type)}</span> ` : ""}${modeled(c[k])}<div class="muted">${esc(c[k].wikiText || c[k].text || "")}</div>${c[k].parse?.rest ? `<div class="warn">沒算到：${esc(c[k].parse.rest)}</div>` : ""}${c[k].exText ? `<div class="muted">EX-AS：${esc(c[k].exText)}（未建模）</div>` : ""}</div>`).join("")}
+        ${["as1", "as2", "ss1", "ss2"].filter((k) => c[k]).map((k) => `<div class="skill"><b>${k.toUpperCase()}　${esc(c[k].name || "")}${c[k].cd ? `（CD ${c[k].cd}）` : ""}</b> ${c[k].type ? `<span class="muted">${esc(c[k].type)}</span> ` : ""}${modeled(c[k])}<div class="muted">${esc(c[k].wikiText || c[k].text || "")}</div>${c[k].parse?.rest ? `<div class="warn">沒算到：${esc(c[k].parse.rest)}</div>` : ""}${c[k].exText ? `<div class="muted">EX-AS：${esc(c[k].exText)}${c.ex ? modeled(c.ex) : "（未建模）"}</div>` : ""}</div>`).join("")}
         <div class="row"><button class="rm">移除這張卡</button></div>` : ""}`);
     const q = body.querySelector(".search"), res = body.querySelector(".results");
     let timer;
