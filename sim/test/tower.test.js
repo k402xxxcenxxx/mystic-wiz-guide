@@ -116,21 +116,21 @@ test("AS 不是攻擊類、或沒有 AS 的精靈，答對時也會普通攻擊�
     const st = buildParty({ team: [{ card: "a" }] }, { cards: { a: card }, crystals: {} });
     startBattle(st, { enemies: [{ pos: "中", hp: 1e9, attr: "光" }] }, 1);
     runTurn(st, { ss: [], answer: { color: "火" } });
-    assert.ok(Math.abs(1e9 - st.enemies[0].hp - 1000 * 1.01) < 1);
+    assert.ok(Math.abs(1e9 - st.enemies[0].hp - 1000 * 1.06 * 1.01) < 1);
   }
 });
 
-// 2026-12-11 初心者之塔 2、3（同一隊）：拉茲瑪「提升給予敵方全體的傷害（效果值：50）」＋塔妲絲露伊特「火屬隊友攻擊力（效果值：20）」
-//   11 個樣本 ÷ATK 平均 1.71（連鎖 2～4、亂數 ±10%）≈ (100＋50＋20)%×(1＋連鎖/100)。
-test("AS 傷害 ＝ ATK ×（100%＋效果值＋隊友 AS 強化）×（1＋連鎖/100）", () => {
-  const c = (name, fx) => ({ name, short: name, attr: ["火"], base: { hp: 1000, atk: 10801 - 200 }, potentials: [], lPotentials: [], as1: { fx } });
-  const db = { cards: { a: c("拉茲瑪", [{ type: "asDamage", target: "all", eff: 50 }]), b: { ...c("塔妲", [{ type: "asTeamBuff", value: 20, filter: { attrs: ["火"] } }]), base: { hp: 1000, atk: 6801 - 200 } } }, crystals: {} };
+// 2026-12-11 初心者之塔 3、3、2（tower3c／3d／2c，敵人都是主屬性雷 → 火打 ×1.5）：
+//   拉茲瑪（未進 L）「全體 效果值 50」÷(ATK×1.5×連鎖) ＝ 1.03／1.02／0.97 → (100＋50)%，塔妲絲露伊特「攻擊力+20」沒加上去（加的話 1.13）。
+//   回復／強化 AS 的 4 張普通攻擊 ＝ ATK×1.059／1.074／1.053（51 下）。答題 3.6 秒和 15 秒每下一樣。
+test("AS 傷害 ＝ ATK ×（100%＋效果值）×（1＋連鎖/100）；隊友「攻擊力提升」不加；普通攻擊 ×1.06", () => {
+  const c = (name, fx) => ({ name, short: name, attr: ["火"], base: { hp: 1000, atk: 9001 - 200 }, potentials: [], lPotentials: [], as1: { fx } });
+  const db = { cards: { a: c("拉茲瑪", [{ type: "asDamage", target: "all", eff: 50 }]), b: { ...c("塔妲", [{ type: "asTeamBuff", value: 20, filter: { attrs: ["火"] } }]), base: { hp: 1000, atk: 6501 - 200 } } }, crystals: {} };
   const st = buildParty({ team: [{ card: "a" }, { card: "b" }] }, db);
-  startBattle(st, { enemies: [{ pos: "中", hp: 1e9, attr: "光" }] }, 1);
+  startBattle(st, { enemies: [{ pos: "中", hp: 1e9, attr: "雷" }] }, 1);
   st.chain = 2;
   runTurn(st, { ss: [], answer: { color: "火" } });
-  // 拉茲瑪 10801×(1＋0.5＋0.2)＋塔妲 普通攻擊 6801×(1＋0.2)，都 ×1.03
-  assert.ok(Math.abs(1e9 - st.enemies[0].hp - 1.03 * (10801 * 1.7 + 6801 * 1.2)) < 1);
+  assert.ok(Math.abs(1e9 - st.enemies[0].hp - 1.03 * 1.5 * (9001 * 1.5 + 6501 * 1.06)) < 1);
 });
 
 // 回復量捨去小數：塔 6 AS 回復 15%（HP 上限 8585 → 1287）、SS 回復 25%（→ 2146）；塔 8 潛在回復 10%（6355 → 635）。

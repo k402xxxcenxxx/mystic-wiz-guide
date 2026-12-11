@@ -1,0 +1,9 @@
+wave	turn	chain	genre_colour	enemy_attrs_L2R	mode	answered_s	score_pct	excellent	kills	notes
+1	1	0 (none shown)	red (演藝 top-left)	雷 (single, M)	fast	3.5	94	y	1	slot1 AS only 13228 (vs 11797 at 98% in tower3c)
+2	1	2	red (文科 top-left)	雷 | 雷/火 | 雷/光	wait6	6.1	93	y	3 (all)	
+3	1	2	red (all four)	雷/水 | 雷/闇 | 雷/火	wait10	10.1	91	n (GREAT)	2 (L and R died)	slots2-5 all hit M this turn (enemy picked by game)
+3	2	3	red (體育... top-left 生活常識)	雷/闇 (single, M)	wait15	15.2	84	n (GOOD)	0	
+3	3	4	red (理科... top-right)	雷/闇 (single, M)	fast	3.7	95	y	0	
+3	4	5	yellow 文科 (tool accident: my log-menu taps landed on genre select and picked top-left)	雷/闇 (single, M)	manual	~8 (tapped by hand, timer 10.57 left of 18.5)	90	n	0	no ally damage rows (non-fire genre); only enemy->ally 2506 logged (第3戰4回合); answered 墨非定律 by hand, correct. Not a planned rotation turn.
+3	5	6	red (動漫遊戲 top-left)	雷/闇 (single, M)	wait6	6.1	81	y	0	game turn 5 of wave 3
+3	6	7	red (理科 bottom-left)	雷/闇 (single, M)	wait10 (planned) -> manual	~11.5 (quiz.py pick None; answered 鼴鼠 by hand, timer 6.77 left)	98 (shown before answer)	n	1 (boss died, CLEAR)	DAMAGE LOG NOT CAPTURED (CLEAR screen came before I could open the log)

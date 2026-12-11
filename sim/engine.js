@@ -13,7 +13,9 @@ export const DEFAULT_RULES = {
   rand: 1.0,                    // SS 亂數：0.95 最差／1.0 平均／1.08 最好
   crystalReleaseSlot: "first",  // 結晶彈解放每人第 1 個可解放的結晶
   centerFirst: true,            // 全體攻擊先結算中間那隻（由偷竊 ×0.75 推得）
-  assumeFastAnswer: true,
+  assumeFastAnswer: true,        // 只影響「若回答快則…」的技能；一般傷害不看答題秒數（塔 2、3：3.6 秒和 15 秒每下一樣）
+  teamAtkBuffToAS: false,        // AS「提升隊友的攻擊力」不加到 AS 效果值（塔 2、3：拉茲瑪 ≈(100＋50)%，不是 ＋20；塔 8 雅妮茉涅 ＋130 也沒加）
+  normalAttackEff: 6,            // 普通攻擊（AS 非攻擊類／沒有 AS）＝ATK×1.06（塔 2、3 三組 51 下：1.059／1.074／1.053）
   lCheckInSS: false,
   lAfterAS: true,               // 答題時「進 L」在 AS 之前（5-2：純粹夢魔這題就用 AS2 的阻隔），但神雷在 AS 之後才打（5-1：中間 222 萬時神雷先打會在回血前殺掉，實戰全員存活）            // SS 階段充滿 SS2 時不會立刻進 L（5-1 實戰中間的血量推得）；要到答題／回合開始才判定       // 「若回答快／2 秒內回答則加重」：假設每題都答得快
 };
@@ -686,8 +688,8 @@ function answer(st, ans) {
     const times = 1 + extras.reduce((a, x) => a + x.times, 0);
     ctx.extraEff = extras.reduce((a, x) => a + x.eff, 0);
     for (let k = 0; k < times; k++) for (const f of as.fx) if (f.type !== "asTeamBuff") asEffect(st, u, f, ctx, target, mult);
-    // AS 不是攻擊類（回復、強化…）的精靈也會普通攻擊一下，倍率同效果值 0（2026-12-11 初心者之塔 2 傷害LOG：4 張回復／強化 AS 每下 ≈ ATK×1.1）
-    if (!as.fx.some((f) => f.type === "asDamage")) asEffect(st, u, { type: "asDamage", target: "single", eff: 0 }, ctx, target, mult);
+    // AS 不是攻擊類（回復、強化…）的精靈也會普通攻擊一下（2026-12-11 初心者之塔 2、3 傷害LOG，倍率見 rules.normalAttackEff）
+    if (!as.fx.some((f) => f.type === "asDamage")) asEffect(st, u, { type: "asDamage", target: "single", eff: st.rules.normalAttackEff }, ctx, target, mult);
   }
   if (!st.rules.selfDmgPanelBeforeAS) selfDmg();
   if (st.rules.lAfterAS) { checkL(st, "答題後", true); flushL(st, "答題後"); }
@@ -697,7 +699,7 @@ function answer(st, ans) {
 // SS 給的攻擊提升（強化傷害）＋這一題的 AS 強化攻擊＋盤面攻擊提升 → 加到 AS 效果值上（維基：AS 倍率＝100%＋各種效果值）
 function asBuffFor(st, u) {
   let v = st.team.panelAtk || 0;
-  for (const b of [...(st.team.buffs || []), ...(st.team.asTeamBuff || [])]) {
+  for (const b of [...(st.team.buffs || []), ...(st.rules.teamAtkBuffToAS ? st.team.asTeamBuff || [] : [])]) {
     if (b.owner && b.owner !== u) continue;
     if (!attrMatch(b.filter, u) || (b.filter?.attr && !u.attrs.includes(b.filter.attr)) || !whoMatch(u, b.who)) continue;
     v += b.value + perCountSum(st, b.perCount);

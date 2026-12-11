@@ -1,0 +1,7 @@
+wave	turn	chain	genre_colour	enemy_attrs_L2R	mode	answered_s	score_pct	excellent	kills	notes
+1	1	0	red (生活常識 top-left)	雷 | 雷 (2 enemies)	PLANNED fast -> MANUAL slow (quiz.py pick None; hand-tapped 礦泉水)	~11 (timer 7.5 left of ~18.5)	98 (shown on bar before and after answer)	n (no banner seen)	2 (both)	slot1 AS hit both (L 11871, R 13640); slots 2-5 no damage rows (heal only 19840)
+2	1	1	red (理科 bottom-left)	雷/闇 | 雷/水 | 雷/光	wait6	6.1	88	y	2 (L and R died; M left)	slots2-5 all hit M
+2	2	2	red (動漫遊戲 bottom-left)	雷/水 (single, M)	wait10	10.1	90	n (GREAT)	0 (boss M alive)	
+2	3	3	red (演藝 bottom-left)	雷/水 (single, M)	wait15	15.1	87	n (GREAT)	0	
+2	4	4	white 生活常識 (tool accident: my menu taps landed on genre select, picked top-left white)	雷/水 (single, M)	manual	~9 (tapped by hand, 9.63 left of 18.5)	92	n	0	no ally damage rows; enemy->ally 933 only. Answered 蕃茄 correct.
+2	5	5	red (體育 bottom-left)	雷/水 (single, M)	planned fast -> MANUAL (quiz.py pick None; OCR could not read options; hand-tapped 矛)	~11 (6.87 left of 18.5)	92 (bar)	n	1 (boss died; CLEAR)	DAMAGE LOG NOT CAPTURED (CLEAR before I could open it)

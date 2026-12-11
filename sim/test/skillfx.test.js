@@ -164,8 +164,10 @@ test("引擎：悲嘆的憤怒依倒下隊友數、吸收依傷害回血", () =>
 test("引擎：AS 句型變體——句中連鎖條件、擁有複屬性再提升、單屬性越多越強", () => {
   const buff = { as1: { fx: parseAS("7連鎖時提升全體隊友的攻擊力（效果值：100），擁有複屬性的精靈又再提升（效果值：100）").fx } };
   const hit = { as1: { fx: parseAS("提升給予敵方單體的傷害（效果值：100）").fx }, attr: ["火", "水"] };
-  const low = team([buff, hit]); low.chain = 0; runTurn(low, { ss: [], answer: { color: "火" } });
-  const high = team([buff, hit]); high.chain = 10; runTurn(high, { ss: [], answer: { color: "火" } });
+  // 句型解析的檢查：打開「攻擊力提升加到 AS」（預設關，塔 2、3 實測沒加）
+  const on = (st) => { st.rules = { ...st.rules, teamAtkBuffToAS: true, normalAttackEff: 0 }; return st; };
+  const low = on(team([buff, hit])); low.chain = 0; runTurn(low, { ss: [], answer: { color: "火" } });
+  const high = on(team([buff, hit])); high.chain = 10; runTurn(high, { ss: [], answer: { color: "火" } });
   // 連鎖 ≥7 時：隊友 +100，再加複屬性 +100 → 效果值 100 → 300；連鎖倍率另計
   assert.ok(Math.abs(dealt(high) / dealt(low) - (400 / 200) * (1.11 / 1.01)) < 1e-9);
   const pure = { as1: { fx: parseAS("提升給予敵方單體的傷害（效果值：100），隊伍中單屬性的精靈越多則再加重傷害（效果值：50）（上限：5階段）").fx } };

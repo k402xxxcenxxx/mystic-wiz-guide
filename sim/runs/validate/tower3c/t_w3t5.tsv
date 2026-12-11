@@ -1,0 +1,6 @@
+battle	turn	group	type	value	ally	target_pos	color	note
+3	5	敵人我方	傷害	517	slot5	M(enemy attacker)	yellow	enemy->ally; label 第3戰5回合 (enemy phase after turn 4); NO ally damage row: yellow genre picked, no AS fired
+3	5	敵人我方	傷害	505	slot4	M(enemy attacker)	yellow	enemy->ally; label 第3戰5回合 (enemy phase after turn 4); NO ally damage row: yellow genre picked, no AS fired
+3	5	敵人我方	傷害	536	slot3	M(enemy attacker)	yellow	enemy->ally; label 第3戰5回合 (enemy phase after turn 4); NO ally damage row: yellow genre picked, no AS fired
+3	5	敵人我方	傷害	436	slot2	M(enemy attacker)	yellow	enemy->ally; label 第3戰5回合 (enemy phase after turn 4); NO ally damage row: yellow genre picked, no AS fired
+3	5	敵人我方	傷害	536	slot1	M(enemy attacker)	yellow	enemy->ally; label 第3戰5回合 (enemy phase after turn 4); NO ally damage row: yellow genre picked, no AS fired
