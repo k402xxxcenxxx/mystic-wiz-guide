@@ -292,11 +292,11 @@ test("引擎：刻印（第 5 回合／開場強敵發動；金剛、會心、�
   const kon = mkI("金剛：【效果】賦予自己傷害和技能的效果（部份技能效果除外）失效的刻印3回合");
   const losses = []; for (let i = 0; i < 9; i++) { const h = kon.party[0].hp; runTurn(kon, { answer: { color: "火" } }); losses.push(h - kon.party[0].hp); }
   assert.deepEqual(losses.map((x) => x > 0), [true, true, true, true, false, false, false, true, true]);
-  // 會心：自己的答題攻擊 T5 起 ×1.5（rules.critMult 預設）
+  // 會心：自己的答題攻擊 T5 起 ×3（rules.critMult 預設）
   const run9 = (st) => { const dm = []; for (let i = 0; i < 9; i++) { const h = st.enemies[0].hp; runTurn(st, { answer: { color: "火" } }); dm.push(h - st.enemies[0].hp); } return dm; };
   const e1 = [{ pos: "左", hp: 1e12, attr: "火" }];
   const withI = run9(mkI("會心：【效果】賦予自己答題攻擊必定爆擊的刻印3回合", { enemies: e1 })), base = run9(mk({ a: card(), b: card() }, { enemies: e1 }));
-  assert.deepEqual(withI.map((x, i) => Math.round(x / base[i] * 100) / 100), [1, 1, 1, 1, 1.25, 1.25, 1.25, 1, 1], "T5–T7：兩隻裡只有 a 爆擊（×1.5）→ 合計 1.25；T8 結束");
+  assert.deepEqual(withI.map((x, i) => Math.round(x / base[i] * 100) / 100), [1, 1, 1, 1, 2, 2, 2, 1, 1], "T5–T7：兩隻裡只有 a 爆擊（×3）→ 合計 2；T8 結束");
   // 反擊：直接給 counter
   const ctr = mkI("反擊：【效果】賦予自己對敵方的行動進行反擊（效果值：2000）的刻印3回合");
   for (let i = 0; i < 4; i++) runTurn(ctr, { answer: { color: "火" } });
@@ -325,10 +325,10 @@ test("引擎：傳奇型態時的自己爆擊（期望值／必定）、EX-AS �
   // 進 L 的那一題（AS 先結算）不算；看第 2 題
   const dm = (text, pre) => { const st = mkL(text, { crystal: !!text }); pre?.(st); runTurn(st, { answer: { color: "火" } }); const h = st.enemies[0].hp; runTurn(st, { answer: { color: "火" } }); return h - st.enemies[0].hp; };
   const base = dm(null);
-  assert.ok(Math.abs(dm("傳奇型態時僅自己必定爆擊3回合") / base - 1.5) < 1e-9);
-  assert.ok(Math.abs(dm("傳奇型態時僅自己有80%的機率發動爆擊1回合") / base - 1.4) < 1e-6, "期望值 1+0.8×0.5（1 回合：進 L 後的第一題）");
+  assert.ok(Math.abs(dm("傳奇型態時僅自己必定爆擊3回合") / base - 3) < 1e-9);
+  assert.ok(Math.abs(dm("傳奇型態時僅自己有80%的機率發動爆擊1回合") / base - 2.6) < 1e-6, "期望值 1+0.8×2（1 回合：進 L 後的第一題）");
   assert.equal(dm("傳奇型態時僅自己有極低機率發動爆擊2回合") / base, 1, "極低機率＝rules.critRate（預設 0）");
-  assert.ok(Math.abs(dm("傳奇型態時必定爆擊2回合（僅自己）。使用EXAS時無效。") / base - 1.5) < 1e-9);
+  assert.ok(Math.abs(dm("傳奇型態時必定爆擊2回合（僅自己）。使用EXAS時無效。") / base - 3) < 1e-9);
   const withEx = (() => { const st = mkL("傳奇型態時必定爆擊2回合（僅自己）。使用EXAS時無效。"); st.party[0].card.ex = { fx: [{ type: "note" }], turns: "L" }; runTurn(st, { answer: { color: "火" } }); const h = st.enemies[0].hp; runTurn(st, { answer: { color: "火" } }); return h - st.enemies[0].hp; })();
   assert.ok(Math.abs(withEx / base - 1) < 1e-9, "EX-AS 生效中：這條無效");
 });
@@ -394,7 +394,7 @@ test("引擎：AS 短寫法結晶（精神抖擻攻擊／回復）、被動爆�
   const dmg = (t, asFx) => { const st = mk({ a: card({ as1: { fx: asFx } }) }, { crystals: t ? { c: cr(t) } : {}, spec: { a: { crystals: t ? ["c"] : [] } } }); runTurn(st, { answer: { color: "火" } }); return 1e12 - st.enemies[0].hp; };
   const hi = [{ type: "asDamage", target: "single", eff: 0, cond: { hpAbove: 50 } }];
   assert.ok(Math.abs(dmg("精神抖擻攻擊的效果值上升500點", hi) / dmg(null, hi) - 6) < 1e-6);
-  assert.ok(Math.abs(dmg("有20％的機率發動爆擊（提升爆擊機率的效果可重複）", hi) / dmg(null, hi) - 1.1) < 1e-6, "期望值 1+0.2×0.5");
+  assert.ok(Math.abs(dmg("有20％的機率發動爆擊（提升爆擊機率的效果可重複）", hi) / dmg(null, hi) - 1.4) < 1e-6, "期望值 1+0.2×2");
   const heal = (t) => { const st = mk({ a: card({ as1: { fx: [{ type: "asHeal", pct: 10 }] } }) }, { crystals: t ? { c: cr(t) } : {}, spec: { a: { crystals: t ? ["c"] : [] } } }); st.party[0].hp = 1; runTurn(st, { answer: { color: "火" } }); return st.party[0].hp; };
   assert.ok(heal("回復的效果值上升3點") > heal(null));
   // 系列回復：卡名含「黃昏無夢者」的精靈

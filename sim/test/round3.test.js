@@ -86,12 +86,12 @@ test("引擎：byCounter 傷害（追加傷害量）與強化攻擊（累積回�
   const e = run({ perEvent: [{ counter: "lastHits", per: 20, cap: 700 }] }, { after: { lastHits: 5 } });
   assert.ok(e > base, "最後一擊數使強化更高");
 });
-test("引擎：必定爆擊 ×critMult（預設 1.5）、低機率用 critRate 期望值、回合數用完即止", () => {
+test("引擎：必定爆擊 ×critMult（預設 3）、低機率用 critRate 期望值、回合數用完即止", () => {
   const f = [{ type: "damage", target: "single", attrs: ["self"], pct: 100 }];
   const d = castDmg(f), c = castDmg([{ type: "crit", always: true, turns: 2 }, ...f]);
-  assert.ok(Math.abs(c / d - 1.5) < 1e-9);
+  assert.ok(Math.abs(c / d - 3) < 1e-9);
   const lo = (rate) => { const st = mk({ a: ss([{ type: "crit", always: false, turns: 1 }, ...f]), b: card() }, 1e12, { critRate: rate }); st.party[0].charge = 1; return dealt(st, () => runTurn(st, { ss: [{ pos: 1 }], answer: null })); };
-  assert.equal(lo(0), d); assert.ok(Math.abs(lo(0.2) / d - 1.1) < 1e-9);
+  assert.equal(lo(0), d); assert.ok(Math.abs(lo(0.2) / d - 1.4) < 1e-9);
   const st = mk({ a: ss([{ type: "crit", always: true, turns: 1 }]), b: card() }); st.party[0].charge = 1;
   runTurn(st, { ss: [{ pos: 1 }], answer: null }); assert.equal(st.team.crit, null);
 });

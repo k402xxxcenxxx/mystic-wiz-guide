@@ -199,7 +199,7 @@ test("引擎：chargeSide（左／右方相鄰）、crit 條件、dispel 條件�
   castSS(st, [{ type: "chargeSide", side: -1, value: 2 }, { type: "chargeSide", side: 1, value: 1 }], 2);
   assert.deepEqual(st.party.map((u) => u.charge), [0, 2, 0, 1, 0].map((x, i) => (i === 2 ? st.party[2].charge : x)));
   const cr = (hp) => { const s = mk({ a: card() }); s.party[0].hp = hp; castSS(s, [{ type: "crit", always: true, turns: 1, cond: { hpBelow: 50 } }, { type: "damage", target: "single", attrs: ["火"], pct: 100 }]); return lost(s); };
-  assert.ok(Math.abs(cr(1) / cr(1e9) - 1.5) < 1e-9, "HP 低時必定爆擊 ×1.5");
+  assert.ok(Math.abs(cr(1) / cr(1e9) - 3) < 1e-9, "HP 低時必定爆擊 ×3");
   const ex = (hp) => { const s = mk({ a: card() }); s.party[0].hp = hp; castSS(s, [{ type: "damage", target: "single", attrs: ["火"], pct: 100, extra: [{ cond: { hpBelow: 20 }, value: 1200 }] }]); return lost(s); };
   assert.ok(Math.abs(ex(1) / ex(1e9) - 13) < 1e-9, "HP20% 以下 +1200");
   const bs = mk({ a: card() }); bs.enemies[0].barrier = { 火: { value: 1, mode: "layers" } };

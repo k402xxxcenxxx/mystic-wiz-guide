@@ -16,7 +16,8 @@ export const DEFAULT_RULES = {
   assumeFastAnswer: true,        // 只影響「若回答快則…」的技能；一般傷害不看答題秒數（塔 2、3：3.6 秒和 15 秒每下一樣）
   teamAtkBuffToAS: false,        // AS「提升隊友的攻擊力」不加到 AS 效果值（塔 2、3：拉茲瑪 ≈(100＋50)%，不是 ＋20；塔 8 雅妮茉涅 ＋130 也沒加）
   normalAttackEff: 6,            // 普通攻擊（AS 非攻擊類／沒有 AS）＝ATK×1.06（塔 2、3 三組 51 下：1.059／1.074／1.053）
-  critMult: 1.5,                 // 爆擊倍率（推測：維基沒寫；「必定發動爆擊」N 回合內 AS／SS 傷害 ×critMult）
+  critMult: 3,                   // 爆擊倍率 ×3（使用者確認 2026-12-12）
+  asSlots: null,                 // 這題能發動 AS 的卡＝由左數 N 張（答題計時條的「N張」，越慢越少；EXCELLENT＝全部；潛能可延長 EXCELLENT 秒數）；其餘只普通攻擊。null＝全部（使用者 2026-12-12）
   critRate: 0,                   // 「有極低機率發動爆擊」的期望機率（推測；預設 0＝忽略）
   lCheckInSS: false,
   lAfterAS: true,               // 答題時「進 L」在 AS 之前（5-2：純粹夢魔這題就用 AS2 的阻隔），但神雷在 AS 之後才打（5-1：中間 222 萬時神雷先打會在回血前殺掉，實戰全員存活）            // SS 階段充滿 SS2 時不會立刻進 L（5-1 實戰中間的血量推得）；要到答題／回合開始才判定       // 「若回答快／2 秒內回答則加重」：假設每題都答得快
@@ -1109,9 +1110,10 @@ function answer(st, ans) {
   };
   // 強化攻擊（含隊友）的 AS 先算，這一題全員的 AS 都吃得到
   st.team.asTeamBuff = [];
-  for (const u of actors) for (const f of (asOf(u)?.fx || []).flatMap((g) => (g.type === "asTier" && condOK(st, u, g.cond, colors) ? tierOfAs(st, g) : [g]))) if (f.type === "asTeamBuff" && condOK(st, u, f.cond, colors)) st.team.asTeamBuff.push({ ...f, value: f.value + extraSum(st, u, f.extra, "eff", colors), ...(f.subBonus ? { subBonus: { ...f.subBonus, value: f.subBonus.value + asBoostOf(u, "subBonus").value } } : {}) });
+ const asOn = (u) => st.rules.asSlots == null || st.party.indexOf(u) < st.rules.asSlots;
+  for (const u of actors.filter(asOn)) for (const f of (asOf(u)?.fx || []).flatMap((g) => (g.type === "asTier" && condOK(st, u, g.cond, colors) ? tierOfAs(st, g) : [g]))) if (f.type === "asTeamBuff" && condOK(st, u, f.cond, colors)) st.team.asTeamBuff.push({ ...f, value: f.value + extraSum(st, u, f.extra, "eff", colors), ...(f.subBonus ? { subBonus: { ...f.subBonus, value: f.subBonus.value + asBoostOf(u, "subBonus").value } } : {}) });
   for (const u of actors) {
-    const as = asOf(u) || { fx: [] }; // 沒有 AS 的卡也會普通攻擊（主線 3-1 火之半人馬）
+    const as = (asOn(u) && asOf(u)) || { fx: [] }; // 超過 N 張的只普通攻擊； 沒有 AS 的卡也會普通攻擊（主線 3-1 火之半人馬）
     const ctx = { ...ctxOf(st, u), colors, color };
     let mult = 1;
     const left = st.party[st.party.indexOf(u) - 1]; // 左邊隊友 AS 裡的「降低右方相鄰隊友的答題攻擊倍率」

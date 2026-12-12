@@ -4,7 +4,7 @@
 //   差額 = 她放 SS 離開 L，失去 L 潛能「全隊 ATK +200」「自己 HP +500」。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildParty, startBattle, runTurn, maxHp, atkOf } from "../engine.js";
+import { buildParty, startBattle, runTurn, maxHp, atkOf, DEFAULT_RULES } from "../engine.js";
 
 const plain = (name, hp, atk) => ({ name, short: name, attr: ["火"], base: { hp, atk }, potentials: [], lPotentials: [] });
 // base 已扣掉瑪娜 200，數值取 t3.json（L 中、強化前）倒推
@@ -196,4 +196,16 @@ test("鐵壁：每一下 1 點傷害", () => {
   st.enemies[0].ironwall = true;
   runTurn(st, { answer: { color: "火" } });
   assert.equal(st.enemies[0].hp, 997);
+});
+
+test("asSlots：只有由左數 N 張發動 AS，其餘普通攻擊（使用者 2026-12-12）", () => {
+  const atk = { ...plain("攻", 1000, 1000), as1: { fx: [{ type: "asDamage", target: "single", eff: 400 }] } };
+  const dealt = (slots) => {
+    const st = buildParty({ team: ["x", "x"].map((card) => ({ card })) }, { cards: { x: atk }, crystals: {} }, { ...DEFAULT_RULES, asSlots: slots, normalAttackEff: 0 });
+    startBattle(st, { enemies: [{ pos: "中", hp: 1e9, attr: "光" }] }, 1);
+    runTurn(st, { answer: { color: "火" } });
+    return 1e9 - st.enemies[0].hp;
+  };
+  const all = dealt(null), one = dealt(1);
+  assert.ok(Math.abs(one / all - 6 / 10) < 0.02, `左 1 張 AS 500%＋右 1 張普攻 100% ＝ 全部的 6/10（實際 ${one / all}）`);
 });
