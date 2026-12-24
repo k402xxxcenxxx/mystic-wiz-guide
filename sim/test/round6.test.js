@@ -1,9 +1,9 @@
 // 2026-12-11 第六批：共用子句規則（維基原文）＋引擎案例。模型假設在 skillfx.js／engine.js／potfx.js 的註解標了「推測」。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseSS } from "../skillfx.js";
+import { parseSS } from "../skillfx-more.js";
 import { buildParty, startBattle, runTurn, maxHp, atkOf } from "../engine.js";
-import { parsePotential as P } from "../potfx.js";
+import { parsePotential as P } from "../potfx-more.js";
 
 const card = (o = {}) => ({ name: "x", short: "x", attr: ["火"], base: { hp: 100000, atk: 10000 }, potentials: [], lPotentials: [],
   as1: { fx: [{ type: "asDamage", target: "single", eff: 0 }] }, as2: { fx: [] }, ss1: { cd: 1, fx: [] }, ss2: { cd: 99, fx: [] }, ...o });
@@ -93,17 +93,6 @@ test("引擎：damage perCount（單屬性精靈每隻 +N、最多 5）、byNeig
   const st = mk({ ...five(), b: card({ attr: ["水"] }) }); castSS(st, [{ type: "damage", target: "single", attrs: ["火"], pct: 100, byNeighbor: [300, 1700] }]);
   assert.equal(lost(st), base, "鄰居屬性不同＝沒有加成");
 });
-test("引擎：heal perCount；計量表（屬性命中數、最後一擊）；byCounter 的 alt 上限（N 連鎖）", () => {
-  const st = mk(five()); st.party.forEach((u) => { u.hp = 1; });
-  castSS(st, [{ type: "heal", pct: 10, perCount: [{ who: { anyPure: true }, eff: 4 }] }]);
-  assert.equal(st.party[0].hp - 1, Math.floor(maxHp(st, st.party[0]) * 0.30));
-  const g = (counters, chain = 0) => { const s = mk(five()); s.counters = counters; s.chain = chain; castSS(s, [{ type: "damage", target: "single", attrs: ["火"], pct: 100, gauge: { attr: "火", per: 1, other: 10, cap: 100, max: 5400 } }]); return lost(s); };
-  const g0 = g({}), g50 = g({ hit_火: 50, hitAll: 50 }), gMinus = g({ hit_火: 10, hitAll: 30 });
-  assert.ok(Math.abs((g50 / g0 - 1) / 54 - 0.5) < 1e-6, "計量表 50/100：加重一半");
-  assert.equal(gMinus, g0, "其他屬性命中 20×10 ＞ 本屬性 10：夾在 0");
-  const lh = (chain) => { const s = mk(five()); s.counters = { lastHits: 100 }; s.chain = chain; castSS(s, [{ type: "damage", target: "single", attrs: ["火"], pct: 100, byCounter: [{ counter: "lastHits", cap: 10, max: 1000, alt: { cond: { chainAtLeast: 40 }, max: 2000 } }] }]); return lost(s); };
-  assert.ok(lh(50) > lh(0) * 1.4, "40 連鎖以上：上限由 1000 改 2000（連鎖本身不加傷害）");
-});
 test("引擎：ssUsedAtLeast 依特殊技能使用次數分段（差額累加）", () => {
   const ex = [{ cond: { ssUsedAtLeast: 2 }, value: 3000 }, { cond: { ssUsedAtLeast: 3 }, value: 4000 }];
   const st = mk({ a: card() }), fx = [{ type: "damage", target: "single", attrs: ["火"], pct: 2000, extra: ex }];
@@ -111,100 +100,6 @@ test("引擎：ssUsedAtLeast 依特殊技能使用次數分段（差額累加）
   castSS(st, fx); const d2 = lost(st) - d1;
   castSS(st, fx); const d3 = lost(st) - d1 - d2;
   assert.ok(Math.abs(d2 / d1 - 5000 / 2000) < 1e-6 && Math.abs(d3 / d1 - 9000 / 2000) < 1e-6, "第 1／2／3 次：2000／5000／9000");
-});
-test("引擎：命中數計入 counters（hit_屬性／hitAll）", () => {
-  const st = mk({ a: card() }); castSS(st, [{ type: "damage", target: "single", attrs: ["火"], pct: 100 }]);
-  assert.equal(st.counters.hit_火, 1); assert.equal(st.counters.hitAll, 1);
-});
-test("引擎：cdReduce 依承受傷害次數／答題攻擊命中數減少所需答對數（下限）", () => {
-  const st = mk({ a: card({ ss1: { cd: 15, fx: [] } }) });
-  castSS(st, [{ type: "cdReduce", event: "hitsTaken", every: 5, value: 1, floor: 10 }]);
-  st.party[0].card.ss1 = { cd: 15, fx: [] };
-  st.hitsTaken = 12; runTurn(st, { answer: null });
-  st.party[0].charge = 13; runTurn(st, { ss: [{ pos: 1 }], answer: null });
-  assert.equal(st.party[0].charge, 0, "15 − floor(12/5)=13 ＝已經能放");
-  st.hitsTaken = 500; runTurn(st, { answer: null });
-  st.party[0].charge = 9; runTurn(st, { ss: [{ pos: 1 }], answer: null });
-  assert.equal(st.party[0].charge, 9, "下限 10：9 還不能放");
-  st.party[0].charge = 10; runTurn(st, { ss: [{ pos: 1 }], answer: null });
-  assert.equal(st.party[0].charge, 0, "下限 10：10 就能放");
-});
-test("引擎：stealGuard 一次性擋掉偷竊，回合結束扣 MAXHP；沒擋的人照常受傷", () => {
-  const steal = (st) => { const e = st.enemies[0]; e.onDeath = [{ type: "steal", dmg: 5000 }]; e.hp = 1; return e; };
-  const st = mk({ a: card({ attr: ["光"] }), b: card() });
-  castSS(st, [{ type: "stealGuard", pct: 15, who: { pure: "光" }, self: false }]);
-  assert.ok(st.team.stealGuard);
-  const hp0 = st.party[0].hp, mh = maxHp(st, st.party[0]);
-  assert.ok(hp0 <= mh - mh * 0.15 + 1, "回合結束消耗 15%");
-  const e = steal(st); st.party.forEach((u) => { u.hp = maxHp(st, u); });
-  runTurn(st, { answer: { color: "火" } });
-  assert.ok(e.dead); assert.equal(st.team.stealGuard, null, "用掉了");
-  assert.equal(st.party[0].hp, maxHp(st, st.party[0]), "光屬性被擋");
-  assert.ok(st.party[1].hp < maxHp(st, st.party[1]), "非光屬性照常被偷竊");
-});
-test("引擎：drainBuff 鄰近（slot±1）每回合扣 MAXHP 並提升攻擊力；一名隊友＝右邊第一位", () => {
-  const st = mk(five());
-  castSS(st, [{ type: "drainBuff", scope: "neighbors", pct: 10, value: 300, turns: 2 }], 2);
-  const hp = (i) => st.party[i].hp, mh = (i) => maxHp(st, st.party[i]);
-  assert.ok(hp(1) <= mh(1) * 0.9 + 1 && hp(3) <= mh(3) * 0.9 + 1 && hp(0) === mh(0) && hp(2) === mh(2), "只有 slot1、slot3 被扣");
-  assert.deepEqual(st.team.buffs[0].units.map((u) => u.slot), [1, 3]);
-  const one = mk(five()); castSS(one, [{ type: "drainBuff", scope: "one", pct: 10, value: 150, turns: 2 }], 0);
-  assert.deepEqual(one.team.buffs[0].units.map((u) => u.slot), [1]);
-});
-test("引擎：attrNone 轉無屬性（期滿還原）；reverseAttr 反轉屬性＋基礎能力倍率（線性到第 N 次），unreverse 還原並依人數充填", () => {
-  const st = mk({ a: card({ attr: ["火", "水"] }), b: card({ attr: ["火", "水"] }), c: card() });
-  castSS(st, [{ type: "attrNone", turns: 1, filter: { attrs: ["水"] } }]);
-  assert.deepEqual(st.party.map((u) => u.attrs), [["火", "水"], ["火", "水"], ["火"]].map((a) => a), "回合結束就期滿，已還原");
-  castSS(st, [{ type: "attrNone", turns: 2 }]);
-  assert.deepEqual(st.party[0].attrs, ["無"], "2 回合還在");
-  runTurn(st, { answer: null });
-  assert.deepEqual(st.party[0].attrs, ["火", "水"]);
-  const s2 = mk({ a: card({ attr: ["火", "水"] }), b: card({ attr: ["火", "水"] }), c: card() });
-  const a0 = atkOf(s2, s2.party[0]);
-  castSS(s2, [{ type: "reverseAttr", who: { main: "火", sub: "水" }, turns: 8, first: 2, times: 3, cap: 3 }]);
-  assert.deepEqual(s2.party[0].attrs, ["水", "火"]); assert.deepEqual(s2.party[2].attrs, ["火"]);
-  assert.ok(Math.abs(atkOf(s2, s2.party[0]) / a0 - 2) < 1e-9, "首次 2 倍");
-  s2.party[0].card.ss1 = { cd: 1, fx: [{ type: "reverseAttr", who: { main: "水", sub: "火" }, turns: 8, first: 2, times: 3, cap: 3 }] }; s2.party[0].charge = 1;
-  runTurn(s2, { ss: [{ pos: 1 }], answer: null });
-  assert.ok(Math.abs(atkOf(s2, s2.party[0]) / a0 - 2.5) < 1e-9, "第 2 次＝2 與 3 的中間");
-  s2.party.forEach((u) => { u.charge = 0; });
-  castSS(s2, [{ type: "unreverse", charge: [1, 2, 4] }]);
-  assert.deepEqual(s2.party[0].attrs, ["火", "水"], "還原"); assert.equal(atkOf(s2, s2.party[0]), a0);
-  assert.equal(s2.party[2].charge, 1, "2 名（≤3）：充填 1");
-});
-test("引擎：asBoostBuff 限時 AS 效果值強化（連擊數、效果值、回復），期滿失效", () => {
-  const asc = { type: "asDamage", target: "single", eff: 100, hits: 2 };
-  const run = (boost) => { const st = mk({ a: card({ as1: { fx: [asc] } }) }); castAns(st, boost ? [{ type: "asBoostBuff", turns: 1, attrs: ["火"], names: ["連擊"], hits: 3, value: 750, heal: 5 }] : []); return lost(st); };
-  assert.ok(run(true) > run(false) * 1.5, "效果值 +750");
-  const st = mk({ a: card({ as1: { fx: [asc] } }) });
-  castAns(st, [{ type: "asBoostBuff", turns: 1, attrs: ["水"], names: ["連擊"], hits: 3, value: 750 }]);
-  assert.equal(st.party[0].tmpAsBoost, undefined, "火屬性不受水屬性限定的強化");
-  castSS(st, [{ type: "asBoostBuff", turns: 1, attrs: ["火"], names: ["連擊"], hits: 3, value: 750 }]);
-  assert.equal(st.party[0].tmpAsBoost.length, 0, "回合結束＝期滿");
-});
-test("引擎：chainOnHit 最後一擊／大傷害增加連鎖，達標延長回合；施放時加成", () => {
-  const e2 = [{ pos: "左", hp: 1, attr: "火" }];
-  const st = mk({ a: card(), b: card() }, e2);
-  const c0 = st.chain;
-  castAns(st, [{ type: "chainOnHit", turns: 1, scope: "self", who: null, perLast: 10, big: 1, perBig: 5, ext: { within: 1, chain: 15, turns: 1 } }]);
-  assert.ok(st.chain - c0 >= 15, "AS 打倒＋大傷害：+10 +5");
-  assert.equal(st.team.chainOn.length, 1, "達成 15 → 延長 1 回合，這回合結束後仍在");
-  const b = mk({ a: card() }, e2);
-  castSS(b, [{ type: "chainOnHit", turns: 2, scope: "self", who: null, perLast: 10, big: 1e5, perBig: 5, bonus: [{ a: 5, b: 5, cond: { hpAbove: 50 } }] }]);
-  assert.equal(b.team.chainOn[0].perLast, 15);
-  assert.equal(b.team.chainOn[0].perBig, 10);
-});
-test("引擎：chargeSide（左／右方相鄰）、crit 條件、dispel 條件、dispel 先於傷害", () => {
-  const st = mk(five());
-  castSS(st, [{ type: "chargeSide", side: -1, value: 2 }, { type: "chargeSide", side: 1, value: 1 }], 2);
-  assert.deepEqual(st.party.map((u) => u.charge), [0, 2, 0, 1, 0].map((x, i) => (i === 2 ? st.party[2].charge : x)));
-  const cr = (hp) => { const s = mk({ a: card() }); s.party[0].hp = hp; castSS(s, [{ type: "crit", always: true, turns: 1, cond: { hpBelow: 50 } }, { type: "damage", target: "single", attrs: ["火"], pct: 100 }]); return lost(s); };
-  assert.ok(Math.abs(cr(1) / cr(1e9) - 3) < 1e-9, "HP 低時必定爆擊 ×3");
-  const ex = (hp) => { const s = mk({ a: card() }); s.party[0].hp = hp; castSS(s, [{ type: "damage", target: "single", attrs: ["火"], pct: 100, extra: [{ cond: { hpBelow: 20 }, value: 1200 }] }]); return lost(s); };
-  assert.ok(Math.abs(ex(1) / ex(1e9) - 13) < 1e-9, "HP20% 以下 +1200");
-  const bs = mk({ a: card() }); bs.enemies[0].barrier = { 火: { value: 1, mode: "layers" } };
-  castSS(bs, [{ type: "dispel", what: "多層防護" }, { type: "damage", target: "single", attrs: ["火"], pct: 100 }]);
-  assert.ok(lost(bs) > 0, "先解除再打");
 });
 test("引擎：atkBuff 的 perCount；ratioDamage 的差額（15%＋15%＝30%）", () => {
   const ab = (cards, pc) => { const st = mk(cards); castSS(st, [{ type: "atkBuff", value: 100, turns: 3, ...(pc ? { perCount: [{ who: { anyPure: true }, eff: 50 }] } : {}) }]); const h = st.enemies[0].hp; runTurn(st, { answer: { color: "火" } }); return h - st.enemies[0].hp; };

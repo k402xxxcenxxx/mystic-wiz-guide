@@ -2,6 +2,7 @@
 // 一次只讀使用者選的那張卡；結果存在 localStorage，7 天內不重抓。
 import { parsePotential, parseLCondition } from "./potfx.js";
 import { parseSS, parseAS } from "./skillfx.js";
+import { parseStagePage, enemyIds, cardDataInfo } from "./stagewiki.js";
 
 const API = "https://nekowiz.fandom.com/zh/api.php";
 export const WIKI = "https://nekowiz.fandom.com/zh/wiki/";
@@ -65,7 +66,7 @@ function skillBlock(doc, ...classes) {
 
 // 一張卡：一般頁＋傳奇型態頁 → 跟 cards.json 同格式（技能只有文字，fx 留空，由模擬器標成「未建模」）
 export function fetchCard(id) {
-  return cached(`wiki:card:v2:${id}`, async () => {
+  return cached(`wiki:card:v4:${id}`, async () => {
     const p = await parsePage(`卡片資料/${id}`);
     const d = p.doc;
     const attr = [];
@@ -92,7 +93,7 @@ export function fetchCard(id) {
       skillCats: p.cats.filter((c) => /^(答題技能|特殊技能)\//.test(c)),
     };
     card.short = card.name.split(/\s+/).pop();
-    if (p.cats.includes("L")) {
+    if (p.cats.includes("L") || p.cats.includes("LtoL")) { // LtoL 卡（例：普莉菲卡）分類是「LtoL」，一樣有傳奇型態頁
       try {
         const L = await parsePage(`卡片資料/${id}/L`);
         const as2 = skillBlock(L.doc, ".cardBoxAS2", ".cardBoxAS"), ss2 = skillBlock(L.doc, ".cardBoxSS2", ".cardBoxSS"), exL = skillBlock(L.doc, ".cardBoxEXAS2", ".cardBoxEXAS");
@@ -102,6 +103,10 @@ export function fetchCard(id) {
         card.imgL = imgSrc(first(L.doc, ".cardBoxPic img"));
         card.skillCats.push(...L.cats.filter((c) => /^(答題技能2|特殊技能2)\//.test(c)));
       } catch (e) { card.warn = "傳奇型態頁讀不到：" + e.message; }
+    }
+    // 變身／化龍：變身後的卡是另一頁「卡片資料/<id>-2」（含 /L），存成 card.form2（引擎 NP變身換成它）
+    if (!/-2$/.test(String(id)) && (card.lPotentials || []).some((p) => p.fx?.some((f) => f.type === "transform"))) {
+      try { card.form2 = await fetchCard(`${id}-2`); } catch (e) { card.warn = [card.warn, "變身後的卡片頁讀不到：" + e.message].filter(Boolean).join("；"); }
     }
     return card;
   }).then(modelSkills);
@@ -116,8 +121,12 @@ export function modelSkills(card) {
     sk.type = catOf(prefix);
     if (sk.type === "無" || /^(答題技能|特殊技能)：無$/.test(sk.text)) { delete card[k]; continue; } // 這張卡沒有這個技能
     const r = parse(sk.text, { type: sk.type });
-    sk.fx = r.fx; sk.parse = { status: r.status, rest: r.rest, note: r.note };
+    sk.fx = r.fx; sk.parse = { status: r.status, rest: r.rest, note: r.note, ...(r.supplement && { supplement: true }) };
   }
+  if (card.form2) modelSkills(card.form2);
+  // 維基卡的潛能也每次重新解析（快取或匯出的舊卡吃得到新規則）；手建卡的潛能是人工寫的 fx，不動
+  if (card.source === "wiki" && card.lConditionText) card.lCondition = parseLCondition(card.lConditionText); // 條件文字也每次重新解析（快取的舊卡吃得到新寫法）
+  if (card.source === "wiki") for (const [k, isL] of [["potentials", false], ["lPotentials", true]]) if (card[k]) card[k] = card[k].map((p) => (p.text ? { ...parsePotential(p.text, { isL, cardId: card.id }), icon: p.icon } : p));
   return card;
 }
 
@@ -142,4 +151,17 @@ export function fetchCrystalCatalog() {
     }
     return out;
   });
+}
+
+// 關卡資訊頁（標題或網址）→ 關卡 JSON 初稿；敵人屬性／種族從 Template:Card/Data/<id> 查
+export async function fetchStage(input) {
+  const title = decodeURIComponent((input.match(/\/wiki\/([^?#]+)/) || [, input])[1]).replace(/_/g, " ").trim();
+  const j = await api({ action: "parse", page: title, prop: "wikitext", redirects: 1, formatversion: 2 });
+  const text = j.parse.wikitext, cards = {};
+  const ids = enemyIds(text);
+  for (let i = 0; i < ids.length; i += 50) {
+    const q = await api({ action: "query", prop: "revisions", rvprop: "content", rvslots: "main", formatversion: 2, titles: ids.slice(i, i + 50).map((id) => "Template:Card/Data/" + id).join("|") });
+    for (const pg of q.query.pages) if (pg.revisions) cards[pg.title.replace(/^[^:]+:Card\/Data\//, "")] = cardDataInfo(pg.revisions[0].slots.main.content);
+  }
+  return parseStagePage(text, j.parse.title, cards);
 }

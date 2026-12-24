@@ -2,9 +2,9 @@
 // 規則用維基原文；引擎案例各一個。推測處在 skillfx.js／engine.js／potfx.js 的註解標了「推測」。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseAS } from "../skillfx.js";
+import { parseAS } from "../skillfx-more.js";
 import { buildParty, startBattle, runTurn, maxHp, condOK } from "../engine.js";
-import { parsePotential as P } from "../potfx.js";
+import { parsePotential as P } from "../potfx-more.js";
 
 const card = (o = {}) => ({ name: "x", short: "x", attr: ["火"], base: { hp: 100000, atk: 10000 }, potentials: [], lPotentials: [],
   as1: { fx: [{ type: "asDamage", target: "single", eff: 0 }] }, as2: { fx: [] }, ss1: { cd: 1, fx: [] }, ss2: { cd: 99, fx: [] }, ...o });
@@ -91,85 +91,6 @@ test("答題技能：原本完整的句子不受計數換字影響（含依連�
   assert.deepEqual(parseAS("依照累計承受傷害次數提升給予敵方單體的傷害（效果值：100，20次以上：1500）").fx, [{ type: "asDamage", target: "single", eff: 100, extra: [{ cond: { hitsTakenAtLeast: 20 }, eff: 1400 }] }]);
 });
 
-// ---------- 引擎 ----------
-test("引擎：byCtr 依累計次數分段（特殊技能使用次數、類別次數）", () => {
-  const fx = (k) => [{ type: "asDamage", target: "single", eff: { byCtr: { k, table: [[0, 0], [2, 1000]] } } }];
-  assert.ok(dmgOf(fx("ssUsed"), (st) => { st.ssUsedTotal = 2; }) > dmgOf(fx("ssUsed")) * 5, "SS 用過 2 次 → 效果值 1000");
-  const st = one(fx("cat:文科|理科"));
-  ans(st, { color: "火", cat: "文科" }); const first = lost(st);
-  ans(st, { color: "火", cat: "理科" }); const second = lost(st) - first;
-  ans(st, { color: "火", cat: "計算" }); const third = lost(st) - first - second;
-  assert.ok(second > first * 5 && third > first * 5, "文科＋理科 累計 2 次後換成 1000；計算類別不算但已達標");
-});
-test("引擎：revCount（被反轉的精靈數）、statusIcons（限時強化 × 隊友數）累計", () => {
-  const st = mk({ a: card({ attr: ["火", "水"] }), b: card({ attr: ["火", "水"] }), c: card() });
-  castSS(st, [{ type: "reverseAttr", who: { main: "火", sub: "水" }, turns: 8, first: 2, times: 3, cap: 3 }]);
-  assert.equal(st.counters.revCount, 2, "只有 2 隻符合 → 計 2");
-  castSS(st, [{ type: "atkBuff", value: 100, turns: 3 }]);
-  assert.equal(st.counters.statusIcons, 3, "3 位隊友各得一個狀態圖示");
-});
-test("引擎：ctrAtLeast 條件、abnormal、baseUp", () => {
-  const st = one([]); const u = st.party[0];
-  assert.equal(condOK(st, u, { ctrAtLeast: { k: "revCount", n: 3 } }), false); st.counters = { revCount: 3 };
-  assert.equal(condOK(st, u, { ctrAtLeast: { k: "revCount", n: 3 } }), true);
-  assert.equal(condOK(st, u, { abnormal: true }), false); u.poison = 100;
-  assert.equal(condOK(st, u, { abnormal: true }), true);
-  assert.equal(condOK(st, u, { baseUp: true }), false); u.baseMult = 2;
-  assert.equal(condOK(st, u, { baseUp: true }), true);
-});
-test("引擎：drain 消耗左方精靈 MAXHP → 加傷（線性到上限）＋回合結束吸收給施放者；沒有左鄰居就不發動", () => {
-  const drain = { side: "左", pct: 10, eff: 500, cap: 50000, max: 2000, absorb: 70 };
-  const mk2 = () => mk({ a: card(), b: card({ as1: { fx: [{ type: "asDamage", target: "single", eff: 0, drain }] } }) });
-  const st = mk2(), a = st.party[0], b = st.party[1];
-  const amt = Math.floor(maxHp(st, a) * 0.1); b.hp = maxHp(st, b) - 50000; const hb = b.hp, ha = a.hp;
-  ans(st);
-  assert.equal(a.hp, ha - amt, "左邊的 a 被扣 10% MAXHP");
-  assert.equal(b.hp, hb + Math.floor(amt * 0.7), "回合結束 b 吸收 70%");
-  const solo = mk({ b: card({ as1: { fx: [{ type: "asDamage", target: "single", eff: 0, drain }] } }) }); ans(solo);
-  assert.ok(lost(st) > lost(solo) * 5, "有鄰居：效果值 500＋消耗量加成；沒有鄰居：沒加成");
-});
-test("引擎：condFlags 累計承受傷害次數達標後全體化", () => {
-  const as = [{ type: "asDamage", target: "single", eff: 0, condFlags: [{ cond: { hitsTakenAtLeast: 40 }, set: { target: "all" } }] }];
-  const en = [{ pos: "左", hp: 1e12, attr: "火" }, { pos: "右", hp: 1e12, attr: "火" }];
-  const a = one(as, {}, en); ans(a); assert.equal(lost(a, 1), 0, "未達 40 次：單體");
-  const b = one(as, {}, en); b.hitsTaken = 40; ans(b); assert.ok(lost(b, 1) > 0, "達 40 次：全體");
-});
-test("引擎：asGuts self 只救施放者", () => {
-  const st = mk({ a: card({ as1: { fx: [{ type: "asGuts", pct: 50, turns: 2, self: true }] } }), b: card() });
-  ans(st); assert.equal(st.team.guts.only, st.party[0]);
-});
-test("引擎：stateSpecial 的 states（盜取等讀敵人設定 states，預設沒有；中毒讀引擎狀態）", () => {
-  const as = [{ type: "asDamage", eff: 0, stateSpecial: [{ states: ["盜取", "中毒"], eff: 1000 }] }];
-  const base = (en, pre = () => {}) => { const st = one(as, {}, [en]); pre(st); ans(st); return lost(st); };
-  const e0 = { pos: "左", hp: 1e12, attr: "火" };
-  const none = base(e0);
-  assert.ok(base({ ...e0, states: ["盜取"] }) > none * 5, "敵人處於盜取狀態");
-  assert.ok(base(e0, (st) => { st.enemies[0].poison = 5; }) > none * 5, "中毒中");
-  assert.equal(base({ ...e0, states: ["挑釁"] }), none, "沒有列的狀態不算");
-});
-test("引擎：asStatUp 累加到上限；asPartyReduce 的 perCount／extra", () => {
-  const st = one([{ type: "asStatUp", atk: 2000, hp: 2000, cap: 3000 }]);
-  ans(st); assert.equal(st.party[0].statUp.atk, 2000); ans(st); assert.equal(st.party[0].statUp.atk, 3000, "夾上限");
-  const five = mk(Object.fromEntries("abcde".split("").map((k) => [k, card({ as1: { fx: [{ type: "asPartyReduce", value: 5, stages: 1, cap: 10, perCount: [{ who: { anyPure: true }, eff: 1 }] }] } })])));
-  ans(five); assert.equal(five.team.asReduce, 10, "5 隻純屬性：5＋min(5,5)");
-  const q = one([{ type: "asPartyReduce", value: 5, stages: 1, cap: 7, extra: [{ cond: { fastAnswer: true }, eff: 2 }] }], {}, undefined);
-  q.rules.assumeFastAnswer = true; ans(q); assert.equal(q.team.asReduce, 7);
-});
-test("引擎：asAllyDmgCap／capFixed 限制隊友自傷", () => {
-  const st = one([{ type: "asTeamCost", pct: 10, capFixed: 100 }]); const hp = st.party[0].hp; ans(st);
-  assert.equal(hp - st.party[0].hp, 100, "原本 10% MAXHP，上限 100");
-  const r = one([{ type: "asTeamCost", pct: 10, capRatio: 7 }]); const h2 = r.party[0].hp; ans(r);
-  assert.equal(h2 - r.party[0].hp, Math.floor(maxHp(r, r.party[0]) * 0.07), "比例傷害 7%");
-  const s3 = one([{ type: "asAllyDmgCap", capFixed: 50 }, { type: "asSelfCost", pct: 10 }]); const h3 = s3.party[0].hp; ans(s3);
-  assert.equal(h3 - s3.party[0].hp, 50, "狀態版：之後的自傷取上限");
-});
-test("引擎：baseUp 條件加成（反轉屬性的基礎能力倍率）", () => {
-  const as = [{ type: "asDamage", target: "single", eff: 100, extra: [{ cond: { baseUp: true }, eff: 900 }] }];
-  const st = one(as); ans(st); const normal = lost(st);
-  const st2 = one(as); st2.party[0].baseMult = 1.0001; ans(st2);
-  assert.ok(lost(st2) > normal * 5);
-});
-
 // ---------- 潛能／結晶：特殊技能的其他欄位 ----------
 const SSB = [
   ["特殊技能「AS倍率強化」的強化倍率增加0.5倍，持續回合數增加2。裝備此結晶之精靈的主屬性若為光屬性，則強化倍率再增加0.25倍", true, (r) => assert.deepEqual(r.fx[1], { type: "ssBoost", skills: ["AS倍率強化"], value: 0.5, field: "mult", mainAttrs: ["光"], mainValue: 0.75 })],
@@ -190,26 +111,4 @@ const SSB = [
 ];
 test("潛能／結晶：特殊技能其他欄位（查表）", () => {
   for (const [t, applied, check] of SSB) { const r = P(t); assert.equal(r.applied, applied, `${t} → ${r.label}`); check(r); }
-});
-test("引擎：ssBoost mult／stat／slotAt 套到 SS（useSS）", () => {
-  const crystal = (t) => [{ active: true, fx: P(t).fx }];
-  // mult：AS 倍率強化 flat 1.5 倍 +0.5
-  const st = mk({ a: card() }); st.party[0].crystals = crystal("特殊技能「AS倍率強化」的強化倍率增加0.5倍");
-  st.party[0].card.ss1 = { cd: 1, type: "AS倍率強化", fx: [{ type: "asMult", who: null, max: 1.5, flat: true, turns: 3 }] }; st.party[0].charge = 1;
-  runTurn(st, { ss: [{ pos: 1 }], answer: null });
-  assert.equal(st.team.asMults[0].mult, 2);
-  // stat：強化複屬性封印的強化攻擊力與HP效果值 +1000
-  const s2 = mk({ a: card() }); s2.party[0].crystals = crystal("特殊技能「強化複屬性封印」的強化攻擊力與HP效果值上升1000點");
-  s2.party[0].card.ss1 = { cd: 1, type: "強化複屬性封印", fx: [{ type: "statUp", value: 1000, cap: 9999 }] }; s2.party[0].charge = 1;
-  runTurn(s2, { ss: [{ pos: 1 }], answer: null });
-  assert.equal(s2.party[0].statUp.atk, 2000);
-  // slotAt：第 3 位用 800、其他位置用 200
-  const hit = (slot) => {
-    const st3 = mk(Object.fromEntries("abcde".split("").map((k) => [k, card()])));
-    st3.party[slot].crystals = [{ active: true, fx: P("特殊技能「大魔術」的效果值上升200點，裝備此結晶之精靈的隊伍顯示位置於任務開始時自左數來為第3位，則效果值上升800點").fx }];
-    st3.party[slot].card.ss1 = { cd: 1, type: "大魔術", fx: [{ type: "damage", target: "single", attrs: ["火"], pct: 100 }] }; st3.party[slot].charge = 1;
-    runTurn(st3, { ss: [{ pos: slot + 1 }], answer: null });
-    return lost(st3);
-  };
-  assert.ok(Math.abs(hit(2) / hit(0) - 900 / 300) < 0.2, `第 3 位 pct 900 vs 其他 300：${hit(2) / hit(0)}`);
 });

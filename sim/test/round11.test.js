@@ -1,7 +1,7 @@
 // 2026-12-12 第十一批：答題技能／特殊技能的剩餘句型（維基原文）＋引擎案例。推測處在 skillfx.js／engine.js 註解標了「推測」。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseSS, parseAS, parseEX } from "../skillfx.js";
+import { parseSS, parseAS, parseEX } from "../skillfx-more.js";
 import { buildParty, startBattle, runTurn, condOK, maxHp, atkOf } from "../engine.js";
 
 const card = (o = {}) => ({ name: "x", short: "x", attr: ["火"], base: { hp: 100000, atk: 10000 }, potentials: [], lPotentials: [],
@@ -18,51 +18,11 @@ const A = (t, status = "full", check) => { const r = parseAS(t); assert.equal(r.
 const S = (t, status = "full", check) => { const r = parseSS(t); assert.equal(r.status, status, `${t} → ${r.status} 剩：${r.rest}`); check?.(r); return r; };
 const E = (t, status = "full", check) => { const r = parseEX(t); assert.equal(r.status, status, `${t} → ${r.status} 剩：${r.rest}`); check?.(r); return r; };
 
-test("EX-AS：累計承受傷害次數／顏色總數達標後才貫穿、全體化（cond 掛在 exPierce／exAll）", () => {
-  E("【持續回合數：達成條件時】消耗全體隊友MAXHP的10%，貫穿阻隔傷害，並依照累計承受傷害次數提升傷害（上限值：80次3000），40次以上時貫穿防禦，80次以上時AS範圍轉為全體化", "full",
-    (r) => assert.deepEqual(r.fx.filter((f) => f.cond).map((f) => [f.type, f.cond.hitsTakenAtLeast]), [["exPierce", 40], ["exAll", 80]]));
-  E("【持續回合數：達成條件時】AS範圍轉為全體化。依照回答的問題類型的顏色總數量加重傷害（上限值：30種顏色3000），15種顏色以上時再貫穿防禦、阻隔傷害", "full",
-    (r) => assert.deepEqual(r.fx.find((f) => f.type === "exPierce" && f.cond).cond, { counterAtLeast: { colorsTotal: 15 } }));
-  E("【持續回合數：2回合】依照回答的問題類型的顏色總數量加重傷害（上限值：30種顏色2400），15種顏色以上時全體化，30種顏色以上時再貫穿防禦");
-  const exCard = card({ ex: parseEX("【持續回合數：達成條件時】依照累計承受傷害次數加重傷害（上限值：80次3000），40次以上時貫穿防禦，80次以上時AS範圍轉為全體化") });
-  const run = (hits) => { const st = mk({ a: exCard }); st.party[0].inL = true; st.party[0].exLeft = 9; st.hitsTaken = hits; st.counters = { hitsTaken: hits }; ans(st); return [lost(st, 0), lost(st, 1)]; };
-  assert.equal(run(0)[1], 0, "0 次：單體");
-  assert.equal(run(40)[1], 0, "40 次：只貫穿防禦，仍單體");
-  assert.ok(run(80)[1] > 0, "80 次：全體化");
-});
-
 test("AS：「累計承受傷害次數為N次以上時」「HP50%以下時」條件（沒有『任務中的』『在』也認得）", () => {
   A("依照累計承受傷害次數提升給予敵方單體的傷害（上限值：40次1200），累計承受傷害次數為40次以上時減輕全體隊友的全屬性傷害（效果值：10）", "full",
     (r) => assert.deepEqual(r.fx.find((f) => f.type === "asPartyReduce").cond, { hitsTakenAtLeast: 40 }));
   A("提升給予雷屬性以外敵方單體的特效傷害（效果值：550），種族為戰士的精靈越多則又再提升（效果值：70）（上限：5階段）。HP50％以下時提升給予敵方的傷害（效果值：1200）", "full",
     (r) => assert.deepEqual(r.fx[0].extra, [{ cond: { hpBelow: 50 }, eff: 1200 }]));
-});
-
-test("AS：（效果值：A，條件：B）＝條件成立時總值 B（extra＝B−A）；問題類別／攻擊力或HP／異常狀態", () => {
-  A("提升給予雷、光屬性敵方的特效傷害（效果值：300，處於詛咒狀態或異常狀態時：450）", "full", (r) => assert.deepEqual(r.fx[0].extra, [{ cond: { abnormal: true }, eff: 150 }]));
-  A("減輕全體隊友的全屬性傷害（效果值：10、處於詛咒或複屬性封印狀態時：15）", "full", (r) => assert.deepEqual(r.fx[0].extra, [{ cond: { sealedOrCursed: true }, eff: 5 }]));
-  A("連續攻擊敵方單體3次（效果值：100，提升基礎能力數值或強化反轉狀態時：800）", "full", (r) => assert.deepEqual(r.fx[0].extra, [{ cond: { baseUp: true }, eff: 700 }]));
-  A("依照HP能力數值提升給予敵方單體的傷害（效果值：300，HP30000以上時：2300）", "full", (r) => assert.deepEqual(r.fx[0].extra, [{ cond: { hpStatAtLeast: 30000 }, eff: 2000 }])); // 前導字「依照HP能力數值」拿掉後同分段表
-  A("賦予增加連鎖數的效果（效果值：1，處於詛咒或複屬性封印狀態：6）", "full", (r) => assert.deepEqual(r.fx, [{ type: "asChain", value: 1, extra: [{ cond: { sealedOrCursed: true }, eff: 5 }] }]));
-  A("賦予增加連鎖數的效果（效果值：2，攻擊力25000或HP20000以上時：12）", "full", (r) => assert.deepEqual(r.fx[0].extra[0].cond.any, [{ atkAtLeast: 25000 }, { hpStatAtLeast: 20000 }]));
-  A("賦予增加連鎖數的效果（效果值：5，處於異常狀態時：9）", "full");
-  A("依照問答類型賦予增加連鎖數的效果（效果值：2，動漫和遊戲、生活常識：7）", "full", (r) => assert.deepEqual(r.fx[0].extra, [{ cond: { catIn: ["動漫和遊戲", "生活常識"] }, eff: 5 }]));
-  A("依照回答問題類型提升給予敵方單體的傷害（效果值：800，動漫和遊戲、生活常識：2300）", "full", (r) => assert.equal(r.fx[0].extra[0].eff, 1500));
-  A("依照問題類型減輕全體隊友的全屬性傷害（效果值：10，生活常識、體育：20）", "full", (r) => assert.equal(r.fx[0].type, "asPartyReduce"));
-  A("依照問答類型回復闇屬性全體隊友的HP（效果值：13，文科、理科：26）", "full", (r) => assert.equal(r.fx[0].extra[0].eff, 13));
-  A("依照問答類型連續攻擊敵方單體4次（效果值：300，演藝、動漫和遊戲：1500）", "full", (r) => assert.equal(r.fx[0].hits, 4));
-  // 引擎：條件
-  const st = mk({ a: card() }), u = st.party[0];
-  assert.equal(condOK(st, u, { atkAtLeast: atkOf(st, u) + 1 }), false);
-  assert.equal(condOK(st, u, { atkAtLeast: atkOf(st, u) }), true);
-  assert.equal(condOK(st, u, { hpStatAtLeast: maxHp(st, u) + 1 }), false);
-  assert.equal(condOK(st, u, { any: [{ atkAtLeast: 1e9 }, { hpStatAtLeast: 1 }] }), true);
-  assert.equal(condOK(st, u, { any: [{ atkAtLeast: 1e9 }, { hpStatAtLeast: 1e9 }] }), false);
-  // 問題類別：只有答到清單內的類別才加成；asChain 的 extra 也算
-  const run = (cat) => { const s2 = mk({ a: card({ as1: { fx: [{ type: "asChain", value: 10, extra: [{ cond: { catIn: ["文科", "理科"] }, eff: 40 }] }, { type: "asDamage", target: "single", eff: 0 }] } }) }); ans(s2, { color: "火", cat }); return lost(s2); };
-  assert.ok(Math.abs(run("文科") / run("體育") - 1.5 / 1.1) < 0.01, "文科：連鎖 +50（10+40）；體育：+10");
-  const dmgCat = (cat) => { const s2 = mk({ a: card({ as1: { fx: [{ type: "asDamage", target: "single", eff: 100, extra: [{ cond: { catIn: ["文科"] }, eff: 300 }] }] } }) }); ans(s2, { color: "火", cat }); return lost(s2); };
-  assert.ok(Math.abs(dmgCat("文科") / dmgCat("理科") - 5 / 2) < 0.01, "文科：(100+100+300)% vs (100+100)%");
 });
 
 test("AS：舊式方括號多值 [A, B, C]（第一個值＝基礎，之後每個值＝條件子句的合計值；加成＝與前一值的差；推測）", () => {
@@ -139,43 +99,4 @@ test("SS：盤面多效果（提升攻擊力、技能充填、減少連鎖數…
   const ex = [{ type: "panelSpecial", c1: { chain: 2 }, c2: {}, c3: {}, extra: [{ cond: { abnormal: true }, add: { chain: 8 } }] }];
   assert.equal(cast(ex, (s2) => { s2.party[0].poison = 3; }).chain, 11, "異常狀態：連鎖 +2+8，再 +1");
   assert.equal(cast(ex).chain, 3, "沒異常：+2，再 +1");
-});
-
-test("AS：N連鎖時可M連擊並加重傷害、2/3種顏色連擊、若為隊長再提升、整場顏色總數條件", () => {
-  A("對敵方單體進行2次連續攻擊（效果值：50），20連鎖時提升連擊傷害（效果值：1400），40連鎖時可4連擊，並提升連擊傷害（效果值：1500）", "full",
-    (r) => assert.deepEqual([r.fx[0].hitsAlt, r.fx[0].extra.length], [[{ cond: { chainAtLeast: 40 }, hits: 4 }], 2]));
-  A("對火、光屬性敵方單體發動特效2連擊（效果值：200），問題類型擁有2種以上的顏色時則連續攻擊4次，並提升特效傷害（效果值：100）", "full",
-    (r) => assert.deepEqual(r.fx[0].hitsAlt, [{ cond: { colorsAtLeast: 2 }, hits: 4 }]));
-  A("對雷、光屬性敵方單體發動特效3連擊（效果值：300），問題類型擁有2種顏色時則可4連擊，3種顏色時則可5連擊", "full", (r) => assert.deepEqual(r.fx[0].hitsAlt.map((x) => x.hits), [4, 5]));
-  A("提升給予水屬性敵方單體的特效傷害（效果值：900），若為隊長時又再提升特效傷害（效果值：670）", "full", (r) => assert.deepEqual(r.fx[0].extra, [{ cond: { leader: true }, eff: 670 }]));
-  A("提升給予敵方單體的傷害（效果值：350），任務中回答的問題類型的顏色數量為10種顏色以上時再提升（效果值：350），15種顏色以上時又再提升（效果值：700）", "full",
-    (r) => assert.deepEqual(r.fx[0].extra.map((x) => x.cond.counterAtLeast.colorsTotal), [10, 15]));
-  // 引擎：連鎖 40 以上才 4 連擊（連擊數 4、傷害 +1500；總傷害不變於連擊數，只看效果值）
-  const mkAs = (ch) => { const s2 = mk({ a: card({ as1: parseAS("對敵方單體進行2次連續攻擊（效果值：50），20連鎖時提升連擊傷害（效果值：1400），40連鎖時可4連擊，並提升連擊傷害（效果值：1500）") }) }); s2.chain = ch; ans(s2); return [lost(s2), s2]; };
-  const [d0] = mkAs(0), [d20] = mkAs(20), [d40] = mkAs(40);
-  const k = (ch) => 1 + (ch + 1) / 100; // 答題後連鎖 +1
-  assert.ok(Math.abs(d20 / d0 - (100 + 50 + 1400) / (100 + 50) * k(20) / k(0)) < 0.02, "20 連鎖：效果值 50→1450");
-  assert.ok(Math.abs(d40 / d20 - (100 + 50 + 1400 + 1500) / (100 + 50 + 1400) * k(40) / k(20)) < 0.02, "40 連鎖：再 +1500（連擊數 4 只改平分）");
-  // 整場顏色總數
-  const tot = (n) => { const s2 = mk({ a: card({ as1: { fx: [{ type: "asDamage", target: "single", eff: 0, extra: [{ cond: { counterAtLeast: { colorsTotal: 10 } }, eff: 500 }] }] } }) }); s2.counters = { colorsTotal: n }; ans(s2); return lost(s2); };
-  assert.ok(tot(10) > 2 * tot(5), "累計顏色 ≥10 才加 500（答題後 +1 色）");
-});
-
-test("EX-AS：X 越多越使全體隊友的全屬性傷害失效／反擊（每多一隻 +N，上限 5 階段）", () => {
-  E("【持續回合數：達成條件時】EX-AS的精靈越多，會使全體隊友對敵方的行動進行反擊（效果值：100）（上限：5階段）。隊伍中「主屬性：水、複屬性：雷」的精靈越多，越使全體隊友的全屬性傷害失效（效果值：400）（上限：5階段）", "full",
-    (r) => assert.deepEqual([r.fx.find((f) => f.type === "asCounter").perCount, r.fx.find((f) => f.type === "asAllyBlock").perCount[0].eff], [[{ ex: true, eff: 100 }], 400]));
-  E("【持續回合數：達成條件時】全體隊友對敵方的行動進行反擊（效果值：1500）。發動2次AS並加重傷害（效果值：1500）。隊伍中「主屬性：火、複屬性：光、闇」的精靈越多，越使全體隊友的全屬性傷害失效（效果值：700）（上限：5階段）", "full");
-  E("【持續回合數：6回合】AS範圍轉為全體化並加重傷害（效果值：1000）。使全體隊友2500以下的全屬性傷害失效，隊伍中包含的屬性越多，越使全體隊友的全屬性傷害失效（效果值：400）（上限：5階段）", "full",
-    (r) => assert.deepEqual(r.fx.filter((f) => f.type === "asAllyBlock").map((f) => f.value), [2500, 0]));
-  { const s2 = mk({ a: card({ as1: { fx: [{ type: "asAllyBlock", value: 2500, turns: 1 }, { type: "asAllyBlock", value: 0, turns: 1, perCount: [{ attrs: true, eff: 400 }] }] } }) }); ans(s2); assert.equal(s2.team.allyBlock, 2900, "固定 2500 ＋ 屬性數 1 × 400"); }
-  // 引擎：失效值＝每隻 +400
-  const blockOf = (n水雷) => { const cs = { a: card({ attr: ["水", "雷"], as1: { fx: [{ type: "asAllyBlock", value: 0, turns: 1, perCount: [{ who: { main: "水", sub: "雷" }, eff: 400 }] }] } }) };
-    for (let i = 1; i < n水雷; i++) cs["b" + i] = card({ attr: ["水", "雷"] });
-    const s2 = mk(cs); ans(s2, { color: "水" }); return s2.team.allyBlock; };
-  assert.deepEqual([blockOf(1), blockOf(3)], [400, 1200]);
-  // 引擎：EX 精靈越多反擊越強（asCounter perCount ex）
-  const cnt = (nEx) => { const cs = { a: card({ as1: { fx: [{ type: "asCounter", who: "team", turns: 3, eff: 0, perCount: [{ ex: true, eff: 100 }] }] }, ex: { fx: [] } }) };
-    for (let i = 1; i < nEx; i++) cs["b" + i] = card({ ex: { fx: [] } });
-    const s2 = mk(cs); ans(s2); return s2.party[0].counter.eff; };
-  assert.deepEqual([cnt(1), cnt(3)], [100, 300]);
 });

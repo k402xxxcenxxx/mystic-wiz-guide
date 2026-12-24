@@ -2,6 +2,7 @@
   "battle": 4,
   "note": "2026-11-29 進 5-2 Boss 時從手機讀到的狀態",
   "state": {
+    "swap": 1,
     "fullStats": 24000,
     "allies": {
       "幫手莉菲爾": { "hp": 21634, "charge": 8, "inL": true },

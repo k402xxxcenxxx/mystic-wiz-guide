@@ -6,13 +6,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { SIM_ROOT } from "../load-node.js";
-import { parseSS, parseAS, parseEX } from "../skillfx.js";
-import { parsePotential, parseLCondition } from "../potfx.js";
+import { parseSS, parseAS } from "../skillfx.js";
+import { parsePotential, parseLCondition, setAssetMagic } from "../potfx.js";
 
 const API = "https://nekowiz.fandom.com/zh/api.php";
 const UA = "mystic-wiz-guide/0.1 (personal strategy notes; https://nekowiz.fandom.com/zh)";
 const DIR = path.join(SIM_ROOT, "data", "wiki");
 const CARD_DIR = path.join(DIR, "cards");
+setAssetMagic(JSON.parse(fs.readFileSync(path.join(SIM_ROOT, "data", "asset-magic.json"), "utf8"))); // 資產魔法：依卡片 id 查表
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let snap;
 const S = () => (snap ||= Object.fromEntries(["ss", "ss2", "as", "as2", "exas", "senzai"].map((k) => [k, JSON.parse(fs.readFileSync(path.join(DIR, k + ".json"), "utf8"))])));
@@ -36,17 +37,17 @@ export function cardFromData(id, src) {
   const pot = (name, isL) => {
     if (!name) return null;
     const d = s.senzai[name];
-    return { ...parsePotential(d?.info ? `${name}：${d.info}` : name, { isL }), name };
+    return { ...parsePotential(d?.info ? `${name}：${d.info}` : name, { isL, cardId: id }), name };
   };
   const skill = (table, name, kind) => {
     const d = table[name];
     if (!name || !d || d.type === "無") return null;
     const r = (kind === "ss" ? parseSS : parseAS)(d.info, { type: d.type });
-    return { name, type: d.type, text: d.info, ...(d.turn ? { cd: Number(d.turn) } : {}), fx: r.fx, parse: { status: r.status, rest: r.rest, note: r.note } };
+    return { name, type: d.type, text: d.info, ...(d.turn ? { cd: Number(d.turn) } : {}), fx: r.fx, parse: { status: r.status, rest: r.rest, note: r.note, ...(r.supplement && { supplement: true }) } };
   };
   const ex = s.exas[String(id)];
   const card = {
-    id: Number(id), source: "wiki", name: field(src, "name"), race: field(src, "breed"),
+    id: /^\d+$/.test(id) ? Number(id) : id, source: "wiki", name: field(src, "name"), race: field(src, "breed"),
     attr: [field(src, "prop"), field(src, "prop2")].filter(Boolean), cost: Number(field(src, "cost")) || 0,
     base: { hp: Number(field(src, "max_hp")), atk: Number(field(src, "max_atk")) },
     wiki: "https://nekowiz.fandom.com/zh/wiki/卡片資料/" + id,
@@ -61,7 +62,7 @@ export function cardFromData(id, src) {
     card.lPotentials = Array.from({ length: 4 }, (_, i) => pot(field(src, `senzaiL_${i + 1}`), true)).filter(Boolean);
     card.lCondition = ex?.condition ? parseLCondition(ex.condition) : null;
     card.lConditionText = ex?.condition || "";
-    if (ex?.info) { card.as2 && (card.as2.exText = ex.info); const r = parseEX(ex.info); card.ex = { text: ex.info, type: ex.type, fx: r.fx, turns: r.turns, parse: { status: r.status, rest: r.rest, note: r.note } }; }
+    if (ex?.info) card.as2 && (card.as2.exText = ex.info);
   }
   // 天穹這類「每用一次所需答對數 +1」
   for (const k of ["ss1", "ss2"]) if (card[k] && /所需答對數增加1/.test(card[k].text)) Object.assign(card[k], { cdGrows: true, cdMax: Number((card[k].text.match(/所需答對數上限：(\d+)/) || [0, 5])[1]) });
@@ -79,7 +80,12 @@ export async function fetchCards(ids, { refresh = false } = {}) {
     for (const id of batch) {
       const s = src[`模板:Card/Data/${id}`];
       if (!s) { console.error(`維基沒有 Card/Data/${id}`); continue; }
-      fs.writeFileSync(path.join(CARD_DIR, `${id}.json`), JSON.stringify(cardFromData(id, s), null, 1));
+      const card = cardFromData(id, s);
+      if (card.lPotentials?.some((p) => p.fx?.some((f) => f.type === "transform"))) { // 變身／化龍：變身後的卡是 Card/Data/<id>-2
+        const f2 = (await templateSource([`模板:Card/Data/${id}-2`]))[`模板:Card/Data/${id}-2`];
+        if (f2) card.form2 = cardFromData(`${id}-2`, f2); else console.error(`維基沒有 Card/Data/${id}-2（變身後的卡）`);
+      }
+      fs.writeFileSync(path.join(CARD_DIR, `${id}.json`), JSON.stringify(card, null, 1));
     }
     await sleep(1000);
   }

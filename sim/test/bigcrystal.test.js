@@ -1,7 +1,7 @@
 // 精靈大結晶：依維基說明實作（效果值當傷害量，推測；QUESTIONS Q8）
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseBig, parseBigCond } from "../skillfx.js";
+import { parseBig, parseBigCond } from "../skillfx-more.js";
 import { buildParty, startBattle, runTurn } from "../engine.js";
 
 test("parseBig／parseBigCond：傷害、固定傷害貫穿、條件計數", () => {

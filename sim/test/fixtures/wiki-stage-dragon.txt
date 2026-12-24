@@ -1,0 +1,40 @@
+== 上級　發狂的雷龍 ==
+{{關卡資訊|mp=20<br>(通關前消費魔力 0)|round=4|exp=800|money=35000}}
+
+{{成就任務獎勵}}
+{{成就任務獎勵/任務|以只有火屬性的隊伍完成|連續答對 6 題或答對所有問題完成|全體存活完成}}
+{{成就任務獎勵/獎勵|3629}}
+{{成就任務獎勵/獎勵|3631}}
+{{成就任務獎勵/獎勵|3633}}
+{{成就任務獎勵/全完成|4568}}
+
+{{通關獎勵|首次通關}}
+{{通關獎勵/水晶|1}}
+{{通關獎勵/卡片|id=2145|count=1}}
+{{通關獎勵/卡片|id=-58|count=1}}
+{{通關獎勵/結束}}
+
+{{通關獎勵|第 5/10/15 次通關}}
+{{通關獎勵/卡片|id=2145|count=1}}
+{{通關獎勵/結束}}
+
+{{通關獎勵|答對排序題目|可獲得其中一項：}}
+{{通關獎勵/卡片|id=-60|count=1}}
+{{通關獎勵/卡片|id=-58|count=1}}
+{{通關獎勵/結束}}
+
+{{關卡數據}}
+{{關卡數據/卡片|round=1|id=2168|hp=60000|attack=3000|cd=1{{初始CD|1}}|drop_id=2168|drop_level=-1|note=}}
+{{關卡數據/卡片|round=1|id=2162|hp=60000|attack=|attack_target=all|cd=1{{初始CD|1}}|drop_id=2162|drop_level=-1|note={{Monster/Skill|蓄力|4000}}(蓄力→全體攻擊)↺}}
+
+{{關卡數據/卡片|round=2|id=2168|hp=40000|attack=1000|cd=1{{初始CD|1}}|drop_id=2168|drop_level=-1|note={{Monster/Skill|連擊|atks=3|target=3}}}}
+{{關卡數據/卡片|round=2|id=2158|hp=25000|attack=1500|attack_target=all|cd=2|drop_id=2158|drop_level=-1|note={{Monster/Skill|先制|{{Monster/Skill|全體中毒|1000|buff_round=3}}}}{{Monster/Skill|比例攻擊|30%|target=5}}先制毒→(比例攻擊→全體攻擊)↺}}
+{{關卡數據/卡片|round=2|id=2168|hp=40000|attack=4000|cd=1{{初始CD|1}}|drop_id=2168|drop_level=-1|note=}}
+
+{{關卡數據/卡片|round=3|id=2164|hp=40000|attack=1000|attack_target=all|cd=2{{初始CD|1}}|drop_id=2164|drop_level=-1|note={{Monster/Skill|殘滅大魔術|火|attack=1000|buff_round=3}}}}
+{{關卡數據/卡片|round=3|id=2158|hp=40000|attack=500|cd=1{{初始CD|1}}|drop_id=2158|drop_level=-1|note={{Monster/Skill|答題技能封印|target=5|buff_round=3}}{{Monster/Skill|連擊|atks=3|target=3}}(AS封印→連擊*3)↺}}
+
+{{關卡數據/卡片|round=boss|id=2160|hp=50000|attack=|attack_target=all|cd=2{{初始CD|2}}|note={{Monster/Skill|屬性特效|火|1333}}}}
+{{關卡數據/卡片|round=boss|id=7451|hp=500000|attack=2000|attack_target=all|cd=1|drop_id=2145|note={{Monster/Skill|先制|{{Monster/Skill|技能反擊|{{Monster/Skill|殘滅大魔術|雷|attack=3000|buff_round=3}}|buff_round=100}}}}{{Monster/Skill|全體中毒|1500|buff_round=3}}{{Monster/Skill|憤怒|hp=50%|buff_round=∞}}{{Monster/Skill|殘滅大魔術|雷|attack=3000|buff_round=3}}{{Monster/Skill|蓄力|200%}}先制技反→毒→全體攻擊↺，<br>憤怒後，<br>先制殘滅大魔術→(全體攻擊→蓄力→全體攻擊)↺}}
+{{關卡數據/卡片|round=boss|id=2168|hp=250000|attack=1000|cd=1{{初始CD|1}}|note={{Monster/Skill|連擊|atks=3|target=3}}{{Monster/Skill|全屬盾|25%|buff_round=3}}(連擊*2→全屬盾)↺}}
+{{關卡數據/結束}}

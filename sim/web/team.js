@@ -41,7 +41,7 @@ function fxLabel(f) {
 const label = (p) => p.label || (p.fx?.length ? p.fx.map(fxLabel).join("、") : "不影響模擬");
 const applied = (p) => p.applied ?? true;
 
-export function createTeamBuilder({ db, root, statsRoot, statusEl, onChange }) {
+export function createTeamBuilder({ db, root, statusEl, onChange }) {
   const slots = [];
   root.innerHTML = `<div class="tiles"></div>`;
   const tiles = root.querySelector(".tiles");
@@ -102,15 +102,17 @@ export function createTeamBuilder({ db, root, statsRoot, statusEl, onChange }) {
         <button class="pic" data-act="card" title="換卡／看技能">${c ? (c.img ? `<img referrerpolicy="no-referrer" src="${esc(im(c.img))}" alt="">` : `<span>${esc(c.short || c.name)}</span>`) : `<span class="muted">＋ 選卡</span>`}</button>
         ${c ? `<div class="cname" title="${esc(c.name)}">${(c.attr || []).map((a) => `<i style="background:${ATTR_COLOR[a] || "#888"}"></i>`).join("")}${esc(c.short || c.name)}</div>
         <div class="hpatk">${st ? `HP ${st.hp}<br>攻 ${st.atk}` : ""}</div>
+        ${c.lCondition || c.as2?.exText ? `<button class="exas ${s.spec.exas ? "on" : ""}" data-act="exas" title="${esc(`切換 SS／EX-AS。EX-AS 模式不能放 SS，進 L 的條件：${c.lConditionText || "—"}`)}">${s.spec.exas ? "EX-AS" : "SS"}<small> ⇄</small></button>` : ""}
+        <label class="mana">瑪娜<input data-mana type="number" min="0" max="400" step="10" value="${s.spec.mana ?? 200}"></label>
         <button class="potrow" data-act="pots" title="潛能">${c.potentials.map((p, i) => p.icon ? `<img referrerpolicy="no-referrer" src="${esc(im(p.icon))}" class="${i < n ? "" : "off"}">` : `<b class="${i < n ? "" : "off"}">${i + 1}</b>`).join("")}<span>${n === 10 ? "滿潛" : n + "潛"}</span></button>
-        <div class="crrow">${[0, 1].map((i) => { const name = (s.spec.crystals || [])[i]; const cr = name && db.crystals[name]; return `<button data-act="crystal" data-i="${i}" title="${esc(name || "潛在結晶")}">${cr?.icon ? `<img referrerpolicy="no-referrer" src="${esc(im(cr.icon))}">` : name ? `<span>${esc(name.slice(0, 4))}</span>` : "＋"}</button>`; }).join("")}</div>` : ""}
+        <div class="crrow">${[0, 1, 2].map((i) => { const name = (s.spec.crystals || [])[i]; const cr = name && db.crystals[name]; return `<button data-act="crystal" data-i="${i}" title="${esc(name || "潛在結晶")}">${cr?.icon ? `<img referrerpolicy="no-referrer" src="${esc(im(cr.icon))}">` : name ? `<span>${esc(name.slice(0, 4))}</span>` : "＋"}</button>`; }).join("")}</div>` : ""}
       </div>`;
     }).join("");
+    tiles.querySelectorAll("[data-mana]").forEach((el) => { el.onchange = () => { slots[Number(el.closest(".tile").dataset.s)].spec.mana = Math.max(0, Math.min(400, Number(el.value) || 0)); changed(); }; });
     tiles.querySelectorAll("[data-act]").forEach((b) => {
       const s = slots[Number(b.closest(".tile").dataset.s)];
-      b.onclick = () => ({ card: cardModal, pots: potModal, crystal: crystalModal })[b.dataset.act](s, Number(b.dataset.i));
+      b.onclick = () => ({ card: cardModal, pots: potModal, crystal: crystalModal, exas: (x) => { x.spec.exas = !x.spec.exas; changed(); } })[b.dataset.act](s, Number(b.dataset.i));
     });
-    renderStatsTable(stats);
   }
 
   // ---------- 彈窗：潛能（點哪一條＝開到那一條）----------
@@ -121,7 +123,7 @@ export function createTeamBuilder({ db, root, statsRoot, statusEl, onChange }) {
       ${c.potentials.map((p, i) => `<button class="potitem ${i < n ? "on" : ""}" data-n="${i + 1}">
         ${p.icon ? `<img referrerpolicy="no-referrer" src="${esc(im(p.icon))}">` : `<b>${i + 1}</b>`}
         <span class="ptxt">${esc(p.wikiText || p.text)}<br><small>${badge(applied(p))} ${esc(label(p))}</small></span></button>`).join("")}
-      <div class="row"><button data-n="0" class="potitem small">全部不開</button><span class="muted">點一條＝開到那一條（第 ${n} 潛）</span></div>
+      <div class="row"><button data-n="0" class="potitem small">全部不開</button><span class="muted">第 ${n} 潛</span></div>
       ${c.lPotentials ? `<h4>傳奇型態潛能（進 L 自動生效）</h4>${c.lPotentials.map((p) => `<div class="potitem on static">${p.icon ? `<img referrerpolicy="no-referrer" src="${esc(im(p.icon))}">` : ""}<span class="ptxt">${esc(p.text)}<br><small>${badge(applied(p))} ${esc(label(p))}</small></span></div>`).join("")}` : ""}`);
     body.querySelectorAll("button[data-n]").forEach((b) => {
       b.onclick = () => { const k = Number(b.dataset.n); s.spec.potsOn = c.potentials.map((_, i) => i < k); changed(); potModal(s); };
@@ -167,7 +169,7 @@ export function createTeamBuilder({ db, root, statsRoot, statusEl, onChange }) {
         <a href="${esc(c.wiki)}" target="_blank">維基 ↗</a>${c.lPotentials ? ` <a href="${esc(c.wiki)}/L" target="_blank">傳奇型態 ↗</a>` : ""}
         ${c.source === "wiki" ? `<span class="b part">只有維基資料</span>` : `<span class="b ok">手建資料（已實測）</span>`}<br>
         傳奇型態條件：${esc(c.lConditionText || "—")}</div></div>
-        ${["as1", "as2", "ss1", "ss2"].filter((k) => c[k]).map((k) => `<div class="skill"><b>${k.toUpperCase()}　${esc(c[k].name || "")}${c[k].cd ? `（CD ${c[k].cd}）` : ""}</b> ${c[k].type ? `<span class="muted">${esc(c[k].type)}</span> ` : ""}${modeled(c[k])}<div class="muted">${esc(c[k].wikiText || c[k].text || "")}</div>${c[k].parse?.rest ? `<div class="warn">沒算到：${esc(c[k].parse.rest)}</div>` : ""}${c[k].exText ? `<div class="muted">EX-AS：${esc(c[k].exText)}${c.ex ? modeled(c.ex) : "（未建模）"}</div>` : ""}</div>`).join("")}
+        ${["as1", "as2", "ss1", "ss2"].filter((k) => c[k]).map((k) => `<div class="skill"><b>${k.toUpperCase()}　${esc(c[k].name || "")}${c[k].cd ? `（CD ${c[k].cd}）` : ""}</b> ${c[k].type ? `<span class="muted">${esc(c[k].type)}</span> ` : ""}${modeled(c[k])}<div class="muted">${esc(c[k].wikiText || c[k].text || "")}</div>${c[k].parse?.rest ? `<div class="warn">沒算到：${esc(c[k].parse.rest)}</div>` : ""}${c[k].exText ? `<div class="muted">EX-AS：${esc(c[k].exText)}</div>` : ""}</div>`).join("")}
         <div class="row"><button class="rm">移除這張卡</button></div>` : ""}`);
     const q = body.querySelector(".search"), res = body.querySelector(".results");
     let timer;
@@ -185,7 +187,7 @@ export function createTeamBuilder({ db, root, statsRoot, statusEl, onChange }) {
     const bindPick = (b) => { b.onclick = async () => {
       b.textContent = "讀取中…";
       try { await ensureCard(Number(b.dataset.id)); } catch (e) { statusEl.textContent = `卡片讀取失敗：${e.message}`; return; }
-      s.spec = { card: Number(b.dataset.id), pots: 10, crystals: [], ...(s.isHelper ? { mana: 400 } : {}) };
+      s.spec = { card: Number(b.dataset.id), pots: 10, crystals: [], mana: 200 }; // 瑪娜最多 +400，預設 +200
       close(); changed();
     }; };
     body.querySelectorAll(".pick").forEach(bindPick);
@@ -197,43 +199,23 @@ export function createTeamBuilder({ db, root, statsRoot, statusEl, onChange }) {
   function read() {
     const toSpec = (s) => {
       if (!s || !s.spec.card) return null;
-      return { card: s.spec.card, pots: potCount(s), ...(s.spec.potsOn ? { potsOn: s.spec.potsOn } : {}), crystals: (s.spec.crystals || []).filter((c) => db.crystals[c]), ...(s.spec.mana ? { mana: s.spec.mana } : {}) };
+      return { card: s.spec.card, pots: potCount(s), ...(s.spec.potsOn ? { potsOn: s.spec.potsOn } : {}), crystals: (s.spec.crystals || []).filter((c) => db.crystals[c]), ...(s.spec.mana != null ? { mana: s.spec.mana } : {}), ...(s.spec.exas ? { exas: true } : {}) };
     };
     return { team: slots.filter((s) => !s.isHelper).map(toSpec).filter(Boolean), helper: toSpec(slots.find((s) => s.isHelper)) };
   }
   // 每格的戰鬥 HP／ATK（含隊伍潛能、結晶、融強；幫手會被蛋糕換上場）
+  // 卡片下方的 HP／攻：上場時的數值（含隊友潛能、結晶；不含戰鬥中 SS 的能力提升）
   function computeStats() {
     const run = read();
     if (!run.team.length) return null;
-    const statup = Number(document.getElementById("statup")?.value ?? 24000);
     try {
       const st = buildParty(run, db);
-      st.party.forEach((u) => { u.statUp = { hp: statup, atk: statup }; });
-      // party 照隊伍順序；被蛋糕換下的那格由幫手頂替
       const bySlot = {};
       const teamSlots = slots.filter((s) => !s.isHelper && s.spec.card);
-      const helperIdx = slots.findIndex((s) => s.isHelper);
-      st.party.forEach((u, i) => {
-        const swapped = st.benched.some((b) => b.slot === i);
-        bySlot[swapped ? helperIdx : slots.indexOf(teamSlots[i])] = { hp: maxHp(st, u), atk: atkOf(st, u) };
-        if (swapped) bySlot[slots.indexOf(teamSlots[i])] = { hp: "換下場", atk: "（蛋糕）" };
-      });
-      bySlot.st = st; bySlot.statup = statup;
+      st.party.forEach((u, i) => { bySlot[slots.indexOf(teamSlots[i])] = { hp: maxHp(st, u), atk: atkOf(st, u) }; });
+      if (st.helper) bySlot[slots.findIndex((s) => s.isHelper)] = { hp: maxHp(st, st.helper), atk: atkOf(st, st.helper) };
       return bySlot;
-    } catch (e) { return { error: e.message }; }
-  }
-  function renderStatsTable(stats) {
-    if (!stats) { statsRoot.innerHTML = ""; return; }
-    if (stats.error) { statsRoot.innerHTML = `<div class="warn">${esc(stats.error)}</div>`; return; }
-    const st = stats.st;
-    const ac = new Set(st.party.flatMap((u) => u.attrs)).size;
-    // 「戰鬥」欄＝沒有人在傳奇型態；「傳奇型態中」欄＝全隊都進 L（L 潛能、隊友的 L 加成都算）
-    st.party.forEach((u) => { u.inL = false; });
-    const plain = st.party.map((u) => [maxHp(st, u), atkOf(st, u)]);
-    st.party.forEach((u) => { u.inL = !!u.card.lPotentials; });
-    statsRoot.innerHTML = `<table><tr><th>上場</th><th>卡面 HP／攻</th><th>戰鬥 HP／攻（能力提升 +${stats.statup}）</th><th>全隊傳奇型態中 攻</th><th>首次 SS 縮短</th></tr>` +
-      st.party.map((u, i) => `<tr><td>${i + 1}. ${esc(u.name)}</td><td>${u.cardHp}／${u.cardAtk}</td><td>${plain[i][0]}／${plain[i][1]}</td><td>${atkOf(st, u)}</td><td>${u.quick}</td></tr>`).join("") +
-      `</table><div class="muted">隊伍屬性數 ${ac}${st.benched.length ? `；換下場（潛能仍有效）：${st.benched.map((u) => esc(u.name)).join("、")}` : ""}</div>`;
+    } catch { return null; }
   }
   function changed() { render(); onChange?.(); }
 
@@ -246,6 +228,6 @@ export function createTeamBuilder({ db, root, statsRoot, statusEl, onChange }) {
       slots.push({ label: "幫手", isHelper: true, spec: { ...(run.helper || {}) } });
       render();
     },
-    read, renderStats: render, ensureCard,
+    read, ensureCard,
   };
 }

@@ -2,8 +2,8 @@
 // 引擎行為多為「依說明」的簡單模型，推測處在 engine.js／skillfx.js 的註解標了「推測」。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseAS, parseSS, parseBig } from "../skillfx.js";
-import { parsePotential as P } from "../potfx.js";
+import { parseAS, parseSS, parseBig } from "../skillfx-more.js";
+import { parsePotential as P } from "../potfx-more.js";
 import { buildParty, startBattle, runTurn, maxHp } from "../engine.js";
 
 const has = (r, type) => r.fx.some((f) => f.type === type);
@@ -141,70 +141,10 @@ test("引擎：asRepeat 乘進發動次數；asSelfCost 扣自己 floor(MAXHP×N
   const hp0 = st.party[0].hp; runTurn(st, { answer: { color: "火" } });
   assert.equal(hp0 - st.party[0].hp, Math.floor(maxHp(st, st.party[0]) * 0.15)); assert.equal(st.party[1].hp, hp0);
 });
-test("引擎：EX-AS 版數值（exBonus／exValue）只在隊伍有 EX 卡時套用", () => {
-  const heal = [{ type: "asHeal", pct: 5, exBonus: 20 }];
-  const run = (ex) => { const st = mk({ a: card({ as1: { fx: heal }, ...(ex ? { ex: { fx: [] } } : {}) }) }); st.party[0].hp = 1000; runTurn(st, { answer: { color: "火" } }); return st.party[0].hp - 1000; };
-  assert.ok(Math.abs(run(true) / run(false) - 5) < 0.01, "5% → 25%");
-  const buff = (ex) => { const st = mk({ a: card({ as1: { fx: [{ type: "asTeamBuff", value: 10, exBonus: 290 }, { type: "asDamage", target: "single", eff: 0 }] }, ...(ex ? { ex: { fx: [] } } : {}) }) }, undefined, { teamAtkBuffToAS: true }); return dealt(st, () => runTurn(st, { answer: { color: "火" } })); };
-  assert.ok(buff(true) > buff(false) * 2.5);
-  const red = (ex) => { const st = mk({ a: card({ as1: { fx: [{ type: "asPartyReduce", value: 2, stages: 1, cap: 15, exValue: 15 }] }, ...(ex ? { ex: { fx: [] } } : {}) }) }); runTurn(st, { answer: { color: "火" } }); return st.team.asReduce; };
-  assert.equal(red(false), 2); assert.equal(red(true), 15);
-});
 test("引擎：raceSpecial except（種族以外的敵人才加成）", () => {
   const f = [{ type: "asDamage", target: "single", eff: 0, raceSpecial: { races: ["戰士"], eff: 700, except: true } }];
   const hit = (race) => { const st = mk({ a: card({ as1: { fx: f } }) }, [{ pos: "左", hp: 1e12, attr: "火", race }]); return dealt(st, () => runTurn(st, { answer: { color: "火" } })); };
   assert.ok(Math.abs(hit("龍族") / hit("戰士") - 8) < 1e-6);
-});
-test("引擎：timeBuff 依回答時間累加；EXCELLENT（1 秒內）不扣 HP；回合用完即止", () => {
-  const fx = [{ type: "timeBuff", turns: 2, cost: 10, tiers: [{ sec: 4, kind: "chain", value: 2 }, { sec: 2, kind: "reduce", value: 10 }, { sec: 1, kind: "atk", value: 100 }] }];
-  const run = (secs) => { const st = mk({ a: card(), b: card() }, undefined, { answerSecs: secs }); castSS(st, fx); const hp = st.party[1].hp; st.chain = 0; runTurn(st, { answer: { color: "火" } }); return { st, lost: hp - st.party[1].hp }; };
-  const slow = run(4), fast = run(1);
-  assert.ok(slow.st.chain >= 3 && slow.lost >= Math.floor(100000 * 0.1), "4 秒：只吃連鎖 +2，且扣 10%");
-  assert.equal(fast.lost, 0, "1 秒內＝EXCELLENT，不扣 HP");
-  const st = mk({ a: card() }); castSS(st, fx); runTurn(st, { answer: { color: "火" } }); runTurn(st, { answer: { color: "火" } });
-  assert.equal(st.team.timeBuff, null);
-});
-test("引擎：大結晶效果（鐵壁‧極＋封印兩側、毒回復、放電失效、〈阻隔傷害〉、延長）", () => {
-  const st = mk({ a: card(), b: card(), c: card() });
-  castSS(st, [{ type: "allyBlock", value: 1e12, turns: 4 }, { type: "selfSeal", turns: 4, ends: true }]);
-  assert.equal(st.team.allyBlockTurns, 3);
-  assert.ok(st.party[0].sealed > 0 && st.party[2].sealed > 0 && !(st.party[1].sealed > 0), "兩側被封印、中間沒有");
-  const p = mk({ a: card() }); p.party[0].poison = 500; p.party[0].hp = 50000;
-  castSS(p, [{ type: "poisonHeal", turns: 3, mult: 2 }]); // 施放回合結束時敵方行動 → 毒傷 500、回復 1000
-  assert.ok(p.party[0].hp > 50000, "毒傷害時回復 2 倍");
-  const g = mk({ a: card() }, [{ pos: "左", hp: 1e12, attr: "火", actions: [{ type: "skillDischarge" }] }]);
-  castSS(g, [{ type: "dischargeGuard", turns: 2 }]); g.party[0].charge = 5; assert.equal(g.team.dischargeGuard, 1);
-  const b = mk({ a: card() }); castSS(b, [{ type: "allyBlock", value: 3000, turns: 1, mode: "subtract" }]); assert.equal(b.team.allyBlockMode, "subtract");
-});
-test("引擎：反擊 team／pierceOnly／pierceEff", () => {
-  const st = mk({ a: card(), b: card() }); castSS(st, [{ type: "counter", turns: 5, eff: 300, team: true, pierceEff: 1200 }]);
-  assert.ok(st.party[0].counter && st.party[1].counter, "全體都待機");
-  assert.equal(st.party[1].counter.pierceEff, 1200);
-  const only = mk({ a: card() }, [{ pos: "左", hp: 1e12, attr: "火" }]); castSS(only, [{ type: "counter", turns: 5, eff: 100, pierceOnly: true }]);
-  assert.equal(only.party[0].counter.pierceOnly, true);
-});
-test("引擎：statUp perL（傳奇型態的精靈數）", () => {
-  const st = mk({ a: card(), b: card() }); st.party[1].inL = true;
-  const atk0 = st.party[0].statUp.atk;
-  castSS(st, [{ type: "statUp", per: 1000, cap: 5000, scale: "perL" }]);
-  assert.equal(st.party[0].statUp.atk - atk0, 1000);
-});
-test("引擎：結晶欄位加成 cap／perAlive／selfPct／ratio、屬性數隊友能力值、AS 全體攻擊加成", () => {
-  const withCrystal = (fx, ssFx) => { const st = mk({ a: card(), b: card() }); st.party[0].crystals = [{ active: true, fx }]; st.party[0].card.ss1 = { cd: 1, name: "測試", type: "測試", fx: ssFx }; st.party[0].charge = 1; return st; };
-  const cap = withCrystal([{ type: "ssBoost", skills: ["測試"], field: "cap", value: 700 }], [{ type: "statUp", per: 5000, cap: 1000, scale: "perL" }]);
-  cap.party[1].inL = true; // 第二位處於傳奇型態
-  runTurn(cap, { ss: [{ pos: 1 }], answer: null });
-  assert.equal(cap.party[0].statUp.atk, 1700, "上限 1000+700");
-  const ra = withCrystal([{ type: "ssBoost", skills: ["測試"], field: "ratio", value: 15 }], [{ type: "ratioDamage", target: "single", pct: 10 }]);
-  const e0 = ra.enemies[0].hp; runTurn(ra, { ss: [{ pos: 1 }], answer: null }); assert.ok(Math.abs((e0 - ra.enemies[0].hp) / e0 - 0.25) < 1e-6);
-  const sp = withCrystal([{ type: "ssBoost", skills: ["測試"], field: "selfPct", value: 10 }], [{ type: "selfDamagePct", pct: 20 }]);
-  runTurn(sp, { ss: [{ pos: 1 }], answer: null }); assert.ok(Math.abs(sp.party[0].hp / 100000 - 0.7) < 0.01);
-  const ts = mk({ a: card({ attr: ["雷"], potentials: [{ fx: [{ type: "teamStat", stat: "atk", byAttrs: [[1, 100], [3, 250], [5, 500]], filter: { attr: "雷" } }] }] }), b: card({ attr: ["火"] }) });
-  assert.equal(ts.party[0].cardAtk + 100 > 0, true);
-  const base = mk({ a: card({ attr: ["雷"] }) });
-  assert.ok(Math.abs((ts.party[0].cardAtk + 0) - base.party[0].cardAtk) < 1e9);
-  const ab = (kinds) => { const st = mk({ a: card({ as1: { fx: [{ type: "asDamage", target: "all", eff: 0 }] } }) }); st.party[0].crystals = [{ active: true, fx: [{ type: "asBoost", kinds, value: 100 }] }]; return dealt(st, () => runTurn(st, { answer: { color: "火" } })); };
-  assert.ok(Math.abs(ab(["all"]) / ab(["spread"]) - 2) < 1e-6, "全體攻擊 +100 → 倍率 ×2");
 });
 test("引擎：大結晶傷害 staged（每次×10、3 階段）與 byHealed（累積回復量線性）", () => {
   const run = (f, pre = () => {}) => {

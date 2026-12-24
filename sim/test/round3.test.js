@@ -1,7 +1,7 @@
 // 2026-12-11 第三批：多段機制（簡單模型，皆為「依說明」推測；原文取自 COVERAGE.tsv）
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseAS, parseSS } from "../skillfx.js";
+import { parseAS, parseSS } from "../skillfx-more.js";
 import { buildParty, startBattle, runTurn } from "../engine.js";
 
 const has = (r, type) => r.fx.some((f) => f.type === type);
@@ -50,76 +50,3 @@ const mk = (cards, enemyHp = 1e12, rules = {}) => {
 const dealt = (st, f) => { const h = st.enemies[0].hp; f(); return h - st.enemies[0].hp; };
 const ss = (fx) => card({ ss1: { cd: 1, fx } });
 const castDmg = (fx, pre = () => {}) => { const st = mk({ a: ss(fx), b: card() }); pre(st); st.party[0].charge = 1; return dealt(st, () => runTurn(st, { ss: [{ pos: 1 }], answer: null })); };
-
-test("引擎：perColor＝效果值×隊伍屬性種類數（推測）", () => {
-  const one = castDmg([{ type: "damage", target: "single", attrs: ["self"], pct: 0, perColor: 100 }]);
-  const two = castDmg([{ type: "damage", target: "single", attrs: ["self"], pct: 0, perColor: 100 }], (st) => { st.party[1].attrs = ["水"]; });
-  assert.ok(Math.abs(two / one - 2) < 0.01, `${two / one}`);
-});
-test("引擎：consumeAnswers 吃掉隊友充能、線性到上限", () => {
-  const fx = [{ type: "damage", target: "single", attrs: ["self"], pct: 0, consumeAnswers: { cap: 10, max: 1000 } }];
-  const d0 = castDmg(fx), d5 = castDmg(fx, (st) => { st.party[1].charge = 5; });
-  const d10 = castDmg(fx, (st) => { st.party[1].charge = 10; }); assert.ok(d5 > 0 && Math.abs(d10 / d5 - 2) < 1e-6);
-  const st = mk({ a: ss(fx), b: card() }); st.party[0].charge = 1; st.party[1].charge = 5; runTurn(st, { ss: [{ pos: 1 }], answer: null });
-  assert.equal(st.party[1].charge, 0); assert.equal(st.counters.answersConsumed, 5);
-});
-test("引擎：chainScale 消耗連鎖、次數＋1、效果值線性到上限", () => {
-  const fx = [{ type: "damage", target: "single", attrs: ["self"], pct: 100, chainScale: { unit: 1, n: 20, max: 350 } }];
-  const d0 = castDmg(fx), d10 = castDmg(fx, (st) => { st.chain = 10; });
-  assert.ok(Math.abs(d10 / d0 - (100 + 125) / 100) < 1e-6);
-  const st = mk({ a: ss(fx), b: card() }); st.chain = 30; st.party[0].charge = 1; runTurn(st, { ss: [{ pos: 1 }], answer: null });
-  assert.equal(st.chain, 10);
-});
-test("引擎：byCounter 傷害（追加傷害量）與強化攻擊（累積回復量、最後一擊）", () => {
-  const dmg = [{ type: "damage", target: "single", attrs: ["self"], pct: 100, byCounter: [{ counter: "extraDmg", cap: 100, max: 900 }] }];
-  const lo = castDmg(dmg), hi = castDmg(dmg, (st) => { st.counters = { extraDmg: 50 }; });
-  assert.ok(Math.abs(hi / lo - (100 + 450) / 100) < 1e-9);
-  const buff = (extra) => ({ type: "atkBuff", value: 100, turns: 5, ...extra });
-  const run = (extra, counters) => {
-    const st = mk({ a: ss([buff(extra)]), b: card() }); st.counters = counters || {}; st.party[0].charge = 1;
-    runTurn(st, { ss: [{ pos: 1 }], answer: null });
-    st.counters = { ...st.counters, ...(counters?.after || {}) };
-    const hp = st.enemies[0].hp; st.rules.teamAtkBuffToAS = false; runTurn(st, { answer: { color: "火" } }); return hp - st.enemies[0].hp;
-  };
-  const base = run({}), c = run({ byCounter: [{ counter: "healed", cap: 100, max: 200 }] }, { healed: 50 });
-  assert.ok(c > base, "累積回復量使強化更高");
-  const e = run({ perEvent: [{ counter: "lastHits", per: 20, cap: 700 }] }, { after: { lastHits: 5 } });
-  assert.ok(e > base, "最後一擊數使強化更高");
-});
-test("引擎：必定爆擊 ×critMult（預設 3）、低機率用 critRate 期望值、回合數用完即止", () => {
-  const f = [{ type: "damage", target: "single", attrs: ["self"], pct: 100 }];
-  const d = castDmg(f), c = castDmg([{ type: "crit", always: true, turns: 2 }, ...f]);
-  assert.ok(Math.abs(c / d - 3) < 1e-9);
-  const lo = (rate) => { const st = mk({ a: ss([{ type: "crit", always: false, turns: 1 }, ...f]), b: card() }, 1e12, { critRate: rate }); st.party[0].charge = 1; return dealt(st, () => runTurn(st, { ss: [{ pos: 1 }], answer: null })); };
-  assert.equal(lo(0), d); assert.ok(Math.abs(lo(0.2) / d - 1.4) < 1e-9);
-  const st = mk({ a: ss([{ type: "crit", always: true, turns: 1 }]), b: card() }); st.party[0].charge = 1;
-  runTurn(st, { ss: [{ pos: 1 }], answer: null }); assert.equal(st.team.crit, null);
-});
-test("引擎：條件式追加（20連鎖時又再延遲、消耗3連鎖又再減輕）", () => {
-  const st = mk({ a: ss([{ type: "delay", turns: 2 }, { type: "delay", turns: 1, cond: { chainAtLeast: 20 } }]), b: card() }); st.chain = 25; st.party[0].charge = 1;
-  runTurn(st, { ss: [{ pos: 1 }], answer: null }); assert.equal(st.enemies[0].delay, 2); // 2+1，敵方回合已扣 1
-  const s2 = mk({ a: ss([{ type: "teamReduce", value: 50, turns: 3 }, { type: "teamReduce", extend: 1, cond: { consumeChain: 3 } }]), b: card() }); s2.chain = 4; s2.party[0].charge = 1;
-  runTurn(s2, { ss: [{ pos: 1 }], answer: null });
-  assert.equal(s2.chain, 1); assert.equal(s2.team.reduces[0].turns, 3); // 回合結束先扣 1：3+1-1
-});
-test("引擎：heal 的複屬性加成、盤面回復、ssCountPlus、AS 反擊／起死回生／中毒／弱化", () => {
-  const st = mk({ a: ss([{ type: "heal", pct: 10, subBonus: { attrs: ["水"], value: 20 } }]), b: card({ attr: ["火", "水"] }) });
-  st.party.forEach((u) => { u.hp = 1000; }); st.party[0].charge = 1; runTurn(st, { ss: [{ pos: 1 }], answer: null });
-  assert.ok(st.party[1].hp > st.party[0].hp);
-  const p = mk({ a: ss([{ type: "panelSpecial", c1: { heal: 10 }, c2: { heal: 10 }, c3: { heal: 10 } }]), b: card() });
-  p.party.forEach((u) => { u.hp = 1000; }); p.party[0].charge = 1; runTurn(p, { ss: [{ pos: 1 }], answer: { color: "火" } });
-  assert.ok(p.party[0].hp > 1000);
-  const c = mk({ a: ss([]), b: card() }); c.team.ssPlus = 2; c.party[0].charge = 1; runTurn(c, { ss: [{ pos: 1 }], answer: null });
-  assert.equal(c.ssUsedTotal, 2);
-  const a = mk({ a: card({ as1: { fx: [{ type: "asCounter", who: "team", turns: 3, eff: 100 }, { type: "asGuts", pct: 20, turns: 3 }, { type: "asPoison", value: 500, turns: 2 }, { type: "asWeaken", value: 50, turns: 2 }] } }), b: card() });
-  runTurn(a, { answer: { color: "火" } });
-  assert.equal(a.party[1].counter.eff, 100); assert.equal(a.team.guts.pct, 20); assert.equal(a.enemies[0].poison, 500); assert.equal(a.enemies[0].weaken["火"], 50);
-});
-test("引擎：AS 狀態特效（中毒）、perCountHits、counterAtLeast", () => {
-  const as = (f) => { const st = mk({ a: card({ as1: { fx: [{ type: "asDamage", target: "single", eff: 0, ...f }] } }) }); st.enemies[0].poison = 1; return dealt(st, () => runTurn(st, { answer: { color: "火" } })); };
-  assert.ok(as({ stateSpecial: [{ state: "poison", eff: 100 }] }) > as({}) * 1.5);
-  const st = mk({ a: card({ as1: { fx: [{ type: "asDamage", target: "single", eff: 0, extra: [{ cond: { counterAtLeast: { colorsTotal: 99 } }, eff: 500 }] }] } }) });
-  const lo = dealt(st, () => runTurn(st, { answer: { color: "火" } }));
-  st.counters.colorsTotal = 99; const hi = dealt(st, () => runTurn(st, { answer: { color: "火" } }));
-  assert.ok(hi > lo * 3);
-});

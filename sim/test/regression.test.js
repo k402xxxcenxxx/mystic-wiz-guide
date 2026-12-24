@@ -2,7 +2,7 @@
 // 跑法：node --test sim/test/
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildParty, startBattle, runTurn, applyStart, maxHp, atkOf, simulate, questOf } from "../engine.js";
+import { buildParty, startBattle, runTurn, applyStart, maxHp, atkOf, simulate, questOf, swapToHelper } from "../engine.js";
 import { parseHands } from "../notation.js";
 import { loadDb, loadStage, loadJson, SIM_ROOT } from "../load-node.js";
 import fs from "node:fs";
@@ -10,20 +10,21 @@ import path from "node:path";
 
 const db = loadDb();
 const run = loadJson(path.join(SIM_ROOT, "runs/k402x-thunder.json"));
+const party = () => { const st = buildParty(run, db); swapToHelper(st, 1); return st; }; // 秋辛吃蛋糕換上幫手（實戰在第 1 回合前）
 const stage = loadStage("rethread-hard5");
 const NAMES = ["幫手莉菲爾", "純粹夢魔", "伊萊恩", "拉吉特", "美幌"];
 const full = (st) => st.party.forEach((u) => { u.statUp = { hp: 24000, atk: 24000 }; u.hp = maxHp(st, u); });
 const byName = (st, n) => st.party.find((u) => u.name === n);
 
 test("戰鬥 HP 與隊伍畫面／戰鬥畫面一致（融強 24000）", () => {
-  const st = buildParty(run, db);
+  const st = party();
   assert.deepEqual(st.party.map((u) => u.name), NAMES);
   full(st);
   assert.deepEqual(st.party.map((u) => maxHp(st, u)), [35825, 36405, 36903, 34605, 34835]);
 });
 
 test("ATK：傳奇型態的 L 潛能與煌眼（實測 41066/37900/36545/40679/40721、伊萊恩非 L 35045）", () => {
-  const st = buildParty(run, db);
+  const st = party();
   full(st);
   st.party.forEach((u) => { u.inL = true; });
   assert.deepEqual(st.party.map((u) => atkOf(st, u)), [41066, 37900, 36545, 40679, 40721]);
@@ -32,14 +33,14 @@ test("ATK：傳奇型態的 L 潛能與煌眼（實測 41066/37900/36545/40679/4
 });
 
 test("開場不會觸發神雷（還沒答對過題目），幫手首次充能 8", () => {
-  const st = buildParty(run, db);
+  const st = party();
   startBattle(st, stage.battles.b1, 1);
   assert.equal(byName(st, "幫手莉菲爾").charge, 8);
   assert.ok(st.party.every((u) => !u.inL));
 });
 
 function b1Ready() {
-  const st = buildParty(run, db);
+  const st = party();
   startBattle(st, stage.battles.b1, 1);
   full(st);
   st.answers = 3; st.chain = 5;
@@ -61,7 +62,7 @@ test("第 1 戰：答 3 色題時用 AS 殺中間 → 偷竊 ≤33,750，全員�
   const st = b1Ready();
   applyStart(st, { enemies: { 左上: { dead: true, hp: 0 }, 右上: { dead: true, hp: 0 }, 左下: { dead: true, hp: 0 }, 右下: { dead: true, hp: 0 }, 中: { hp: 2220000, barrier: {} } } });
   byName(st, "純粹夢魔").charge = 5;
-  st.team.reserve = 2;
+  applyStart(st, { team: { reserve: 2 } });
   runTurn(st, { ss: [{ pos: 2, which: 2 }], answer: { color: "ALL", colors: 6 } });
   assert.ok(st.enemies.every((e) => e.dead), "中間要被 AS 打死");
   assert.ok(st.party.every((u) => !u.dead), "全員存活");
@@ -79,7 +80,7 @@ test("5-1 實戰手順第 1～2 戰：全員存活；兩發神雷一起收掉上
 
 test("第 2 戰：伊萊恩 30,878 HP 時死中打不穿 1500 萬阻隔；少 1 萬以上就打得穿（實測）", () => {
   for (const [hp, kills] of [[30878, false], [26900, true]]) {
-    const st = buildParty(run, db);
+    const st = party();
     startBattle(st, stage.battles.b2, 2);
     full(st);
     st.answers = 10; st.chain = 9; st.team.adversity = 17; st.team.limitBreak = 8;
@@ -91,10 +92,10 @@ test("第 2 戰：伊萊恩 30,878 HP 時死中打不穿 1500 萬阻隔；少 1 
   }
 });
 
-test("5-2 Boss 實戰重現：神雷時機、T2 回滿、T3 開始左右 2750 萬、T4 怒並收掉三隻", () => {
+test("5-2 Boss（K14 補上敵方 AS 特殊變化＋盤面自傷後）：T1 神雷、T2 回滿、T3 全隊被自傷＋中攻擊打倒", () => {
   const quest = questOf(stage, "HARD5-2");
   const hands = parseHands(fs.readFileSync(path.join(SIM_ROOT, "runs/k402x-hard5-2-boss.txt"), "utf8"))[0].turns;
-  const st = buildParty(run, db);
+  const st = party();
   startBattle(st, quest.battles[3], 4);
   full(st);
   applyStart(st, {
@@ -106,15 +107,73 @@ test("5-2 Boss 實戰重現：神雷時機、T2 回滿、T3 開始左右 2750 �
     team: { adversity: 15, limitBreak: 3, reserve: 2 }, chain: 30, answers: 20, maxColors: 3,
   });
   const L = () => st.enemies.find((e) => e.pos === "左");
+  // K14：這場原本敵方「盤面 ALL＋自傷 50」「AS 特殊變化」沒模擬，舊結果（T4 收掉三隻、全員存活、最低 755 HP）作廢。
+  // 新結果：T1 末左盤面 ALL＋自傷 50 蓋掉我方盤面（特殊效果的「全員充能 +7」隨之消失）；T2 開頭的「保留問題類型」是 2 格盤面轉換，蓋掉敵方盤面（T2 不自傷、也沒有 +7 充能，T3 的 SS 充能不夠）；
+  // T2 末右的盤面 ALL＋自傷 50 留到 T3 答題：全員扣 MAXHP 50%，再吃中的全體攻擊，全倒。待玩家確認 T2 的實際盤面（見 K14 回報）。
   runTurn(st, hands[0]);
+  assert.ok(Math.abs(L().hp - 27500000) < 100, "T1 神雷後左 2750 萬");
+  assert.equal(st.panel.selfDmg.pct, 50, "T1 末敵左的盤面（自傷 50）蓋掉我方盤面");
   runTurn(st, hands[1]);
-  assert.equal(L().hp, 27500000, "T3 開始時左右 2750 萬（實測）");
-  assert.equal(L().ironwall, true);
+  assert.equal(L().hp, 29000000, "T2 敵人回滿");
+  assert.ok(st.party.every((u) => !u.dead), "T2 沒有自傷（保留問題類型蓋掉敵方盤面），全員活著");
   runTurn(st, hands[2]);
-  assert.ok(Math.abs(L().hp - 24500000) <= 20, "T4 開始幫手神雷後 2450 萬（鐵壁下 AS 每下 1）");
-  assert.equal(L().angry, true);
-  assert.equal(L().ironwall, false, "怒了鐵壁消失（實測）");
-  runTurn(st, hands[3]);
-  assert.ok(st.enemies.every((e) => e.dead), "T4 弱化＋死中收掉三隻（實測）");
-  assert.ok(st.party.every((u) => !u.dead), "全員存活（實測）");
+  const hit = st.events.filter((e) => e.kind === "damage" && e.turn === 3 && /敵方盤面/.test(e.cause || ""));
+  assert.equal(hit.length, 5, "T3 答題後全員吃一次敵方盤面自傷");
+  assert.match(hit[0].cause, /敵方盤面（敵右 盤面 ALL 屬性化）/);
+  assert.ok(st.party.filter((u) => u.dead).length >= 4, "T3 至少 4 人倒下（自傷 50% 後再吃中的全體攻擊；回復取整與煌眼回復後拉吉特剩一點血）");
+});
+
+test("5-2 第 1 戰 T1（2026-12-03 實測）：開場 HP／ATK、屬性多重結界全擋、AS 回復取整、自動選有利目標", () => {
+  const st = buildParty(run, db);
+  assert.deepEqual(st.party.map((u) => [u.hp, atkOf(st, u)]), [[10097, 14682], [12405, 13200], [12903, 10345], [10605, 13979], [10835, 14021]], "幫手在候補時潛能也算（+1800）");
+  const quest = questOf(stage, "HARD5-2");
+  startBattle(st, quest.battles[0], 1);
+  runTurn(st, parseHands("1戰\n1.1P換幫手、1PSS2、2PSS1、3PSS1→答雷題")[0].turns[0]);
+  const t1 = st.events.filter((e) => e.battle === 1 && e.turn === 1);
+  const asDmg = t1.filter((e) => e.kind === "damage" && e.dmgKind === "as");
+  assert.ok(asDmg.length && asDmg.every((e) => e.amount === 0), "結界還有層數時所有 AS 傷害都是 0");
+  const pure = asDmg.filter((e) => e.src.name === "純粹夢魔");
+  assert.deepEqual(pure.map((e) => e.tgt.pos), [..."中中中中中", ..."右上右上右上右上右上".match(/右上/g)], "雷 5 下打水屬的中，打完再用副屬性火 5 下打雷屬的右上（實測）");
+  const heals = t1.filter((e) => e.kind === "heal" && e.raw > 7000 && e.raw < 9000).map((e) => e.raw);
+  assert.deepEqual(heals.slice(0, 5), [7862, 8053, 8217, 7459, 7535], "幫手 AS 回復 floor(21×1.6)=33%，量也取整（實測）");
+  assert.deepEqual(t1.filter((e) => e.kind === "heal" && e.phase === "回合結束").map((e) => e.raw), [9530, 9762, 9961, 9042, 9134], "美幌進 L（SS 模式 SS2 充滿）時煌眼回復 floor(25×1.6)=40%（實測）");
+  assert.ok(st.party.every((u) => u.hp === maxHp(st, u)), "T1 結束全隊滿血（實測）");
+  // T2（只放 SS 的履歷）：幫手 SS1 自充 8 → SS 階段就進 L、神雷被結界全擋；天穹打到無屬那下打破結界，剩 4 下各約 47.7 萬（實測 44.3～50.7 萬，合計 188.5 萬）
+  st.knowledgeDrive = true;
+  runTurn(st, parseHands("1戰\n1.1PSS1、1PSS2、5PSS2→答ALL題 答錯 8秒內")[0].turns[0]);
+  const t2 = st.events.filter((e) => e.battle === 1 && e.turn === 2 && e.phase === "我方SS" && e.kind === "damage");
+  assert.deepEqual(t2.filter((e) => e.src.name === "幫手莉菲爾").map((e) => e.amount), [0, 0, 0, 0, 0], "神雷在 SS 階段、被屬性多重結界擋下");
+  const sky = t2.filter((e) => e.src.name === "美幌" && e.amount > 0);
+  assert.deepEqual(sky.map((e) => e.tgt.pos), ["中", "右下", "左上", "右上"], "無屬第一下打左下消掉最後一層");
+  assert.ok(sky.every((e) => Math.abs(e.amount - 476637) < 2), "天穹用 L 的攻擊力算（放完才離開 L）");
+  // T2 答 ALL 轉換格、答錯（知識驅動：AS 照放、不加 +1 充能）、超過 7 秒：SP+3 給全員；美幌／拉吉特進 L（實測 T3 開場畫面）
+  assert.deepEqual(st.party.map((u) => atkOf(st, u)), [38166, 37500, 34645, 40279, 40321], "T2 結束 ATK（實測）");
+  assert.deepEqual(st.party.map((u) => [u.charge, !!u.inL]), [[3, false], [4, false], [4, false], [10, true], [2, true]], "充能與 L（實測：純粹夢魔、伊萊恩 1→4，拉吉特可放 SS2）");
+  const asT2 = st.events.filter((e) => e.turn === 2 && e.phase === "答題" && e.kind === "damage");
+  assert.equal(asT2.find((e) => e.src.name === "幫手莉菲爾").amount >= 1, true, "效果值扣到負也至少 1（實測 1）");
+  assert.ok(asT2.every((e) => !e.mods?.副屬性), "超過 4 秒：複屬性封印，沒有副屬性那一輪");
+  assert.ok(Math.abs(asT2.find((e) => e.src.name === "拉吉特").amount / 1472426 - 1) < 0.1, "拉吉特 T2 實測 1,472,426（上一場 1,641,868）：D 段 ALL 英語題沒吃知識驅動（面板紅底）；法則反轉下『連鎖 −10』變 +10 → ×1.10；效果值 2300−500；AS 攻擊力÷2、吃逆境 ×1.2");
+  assert.equal(st.chain, 10, "法則反轉【連鎖】：7 秒以上的『連鎖 −10』變成 +10（實測 T2 結束顯示 10）");
+  // T3（E 段，理科題 ×0.75，1.5 秒答對）：答對 −1 → 9
+  runTurn(st, parseHands("1戰\n1.→答雷題 2秒內 AS倍率0.75")[0].turns[0]);
+  assert.equal(st.chain, 9, "答對 −1（實測 T3 結束顯示 9）");
+  const asOfT = (t) => { const xs = st.events.filter((e) => e.turn === t && e.kind === "damage" && e.dmgKind === "as"); return [xs, (n, sub) => xs.filter((e) => e.src.name === n && !!e.mods.副屬性 === sub)]; };
+  const near = (v, g) => Math.abs(v / g - 1) < 0.12; // 遊戲傷害有亂數浮動（同招實測約 ±10%）
+  const avg = (xs) => xs.reduce((a, e) => a + e.amount, 0) / xs.length;
+  const [t3, of] = asOfT(3);
+  assert.deepEqual(of("幫手莉菲爾", true).map((e) => [e.tgt.pos, e.attr]), [["右下", "光"]], "副屬性光打闇屬的右下（實測）");
+  assert.deepEqual(of("伊萊恩", true).map((e) => e.tgt.pos).sort(), ["中", "右上", "右下", "左上", "左下"].sort(), "伊萊恩全體：副屬性闇也打全體（實測）");
+  assert.deepEqual(of("拉吉特", true).map((e) => e.tgt.pos), ["左下"], "拉吉特副屬性闇打光屬的左下");
+  assert.deepEqual(of("純粹夢魔", true).map((e) => e.tgt.pos), Array(5).fill("右上"), "副屬性火 5 下打右上");
+  assert.ok(of("美幌", true)[0].tgt.pos === "左上", "美幌副屬性水打火屬的左上");
+  // 實測（第二場 T3，28 筆）：幫手 64,117／31,164、純粹夢魔雷平均 74,810／火平均 37,618、拉吉特 1,551,802／882,414、美幌 10,114／4,488
+  for (const [n, sub, g] of [["幫手莉菲爾", false, 64117], ["幫手莉菲爾", true, 31164], ["拉吉特", false, 1551802], ["拉吉特", true, 882414], ["美幌", false, 10114], ["美幌", true, 4488]]) assert.ok(near(of(n, sub)[0].amount, g), `T3 ${n}${sub ? " 副" : ""}：${Math.round(of(n, sub)[0].amount)} vs 實測 ${g}`);
+  assert.ok(near(avg(of("純粹夢魔", false)), 74810) && near(avg(of("純粹夢魔", true)), 37618), "連擊數 5、傷害 1150：(100+1150)/5 平分到每一下");
+  assert.ok(Math.abs(t3.reduce((a, e) => a + e.amount, 0) / 4093722 - 1) < 0.05, "T3 AS 合計（實測 9,093,722 扣掉純粹夢魔進 L 的潛在 500 萬）");
+  // T4（E 段 ×0.75，答右下雷題）：純粹夢魔已在 L，AS2 1750 吻合
+  runTurn(st, parseHands("1戰\n1.→答雷題 2秒內 AS倍率0.75")[0].turns[0]);
+  const [t4, of4] = asOfT(4);
+  for (const [n, sub, g] of [["幫手莉菲爾", false, 61713], ["幫手莉菲爾", true, 28462], ["拉吉特", false, 1462702], ["拉吉特", true, 785462], ["美幌", false, 10106], ["美幌", true, 5107]]) assert.ok(near(of4(n, sub)[0].amount, g), `T4 ${n}${sub ? " 副" : ""}：${Math.round(of4(n, sub)[0].amount)} vs 實測 ${g}`);
+  assert.ok(near(avg(of4("純粹夢魔", false)), 111638) && near(avg(of4("純粹夢魔", true)), 54924), "純粹夢魔 L：AS2 1750");
+  assert.ok(Math.abs(t4.reduce((a, e) => a + e.amount, 0) / 4391553 - 1) < 0.08, "T4 AS 合計（實測 4,391,553）");
 });

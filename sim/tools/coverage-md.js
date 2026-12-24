@@ -7,7 +7,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { SIM_ROOT } from "../load-node.js";
 import * as skillfx from "../skillfx.js";
-import { parsePotential } from "../potfx.js";
+import { parsePotential, parseExEffect } from "../potfx.js";
+import { bigFx } from "../fx-compat.js";
 
 const VAL = path.join(SIM_ROOT, "runs", "validate");
 const W = (f) => JSON.parse(fs.readFileSync(path.join(SIM_ROOT, "data/wiki", f + ".json"), "utf8"));
@@ -34,16 +35,20 @@ export function engineCheck(r) {
   if (!miss.length || r.status === "none") return r;
   return { ...r, status: "partial", rest: [r.rest, "引擎未實作：" + miss.join("、")].filter(Boolean).join(" ｜ ") };
 }
-const optional = (fn) => (text, o) => (skillfx[fn] ? skillfx[fn](text, o) : { status: "none", rest: "尚無解析器" });
+const exStatus = (text) => {
+  const r = parseExEffect(text), got = Object.keys(r.mods).length + r.items.length + r.exItems.length + r.fx.length;
+  return { fx: r.fx, status: !got ? "none" : r.rest.length ? "partial" : "full", rest: r.rest.join(" ｜ ") };
+};
+const bigStatus = (skill) => { const r = bigFx(skill); return { ...r, status: !r.rest ? "full" : r.fx.length ? "partial" : "none" }; };
 const CATS = [
   ["答題技能", () => [
     ...["as", "as2"].flatMap((f) => Object.values(W(f)).filter((v) => v.info && v.type !== "無").map((v) => ({ sub: f.toUpperCase(), text: v.info, type: v.type, parse: () => skillfx.parseAS(v.info) }))),
-    ...Object.values(W("exas")).filter((v) => v.info).map((v) => ({ sub: "EX-AS", text: v.info, type: v.type, parse: () => optional("parseEX")(v.info, { type: v.type }) })),
+    ...Object.values(W("exas")).filter((v) => v.info).map((v) => ({ sub: "EX-AS", text: v.info, type: v.type, parse: () => exStatus(v.info) })),
   ]],
   ["特殊技能", () => ["ss", "ss2"].flatMap((f) => Object.values(W(f)).filter((v) => v.info && v.type !== "無").map((v) => ({ sub: f.toUpperCase(), text: v.info, type: v.type, parse: () => skillfx.parseSS(v.info, { type: v.type }) })))],
   ["潛在能力", () => Object.entries(W("senzai")).filter(([k, v]) => v.info && !/結晶/.test(k)).map(([k, v]) => ({ sub: "潛能", text: v.info, type: v.type, parse: () => potStatus(k, v.info) }))],
   ["結晶效果", () => Object.entries(W("senzai")).filter(([k, v]) => v.info && /結晶/.test(k)).map(([k, v]) => ({ sub: "結晶", text: v.info, type: v.type, parse: () => potStatus(k, v.info) }))],
-  ["大結晶效果", () => Object.values(W("bigcrystal")).filter((v) => v.skill).map((v) => ({ sub: "大結晶", text: v.skill, type: "", parse: () => optional("parseBig")(v.skill) }))],
+  ["大結晶效果", () => Object.values(W("bigcrystal")).filter((v) => v.skill).map((v) => ({ sub: "大結晶", text: v.skill, type: "", parse: () => bigStatus(v.skill) }))],
 ];
 const RANK = { none: 0, partial: 1, full: 2 };
 const ZH = { full: "完整", partial: "部分", none: "不支援" };
