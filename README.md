@@ -27,3 +27,16 @@ python tools/autoplay/box.py gifts --acct test    # 禮物盒的精靈     → b
 - 認不得的卡標 `?`，頭像存在同一個資料夾（維基還沒有它的圖示）。
 - 會把遊戲的顯示篩選改成「全部顯示」（卡片）和「只看精靈」（禮物盒）。禮物盒超過一頁時會警告，只讀第一頁。
 - 讀不到：等級、瑪那、潛能開到哪、裝的結晶。
+
+### 真手機（USB、1440×3120）
+```
+python tools/autoplay/phone_cards.py record main 1 60 --serial <序號>    # 先自己開到「統一加入我的最愛」第 1 頁；保管庫用 v1～v4，切換用 vault N
+python tools/autoplay/phone_cards.py list --acct main main=1794 v1=890   # 截圖 → box/main/cards.tsv，數字填畫面上的「所有數」
+python tools/autoplay/phone_gifts.py record 1 797 --serial <序號>        # 先自己開禮物盒、只留「精靈」、停在第 1 頁頂端
+python tools/autoplay/phone_gifts.py list --acct main                    # 錄影 → box/main/gifts.tsv
+```
+- 禮物盒用螢幕錄影讀，一頁 20 張約 2.5 秒，錄影直接傳到電腦，手機上不留檔案。需要 ffmpeg。
+- 只會滑動和按「>」；畫面不是預期的樣子就停。最後一頁沒有「>」，工具錄不了，要另外處理。
+- `list` 會檢查每頁是不是 20 張，少的頁會列出來；重錄那幾頁再跑一次就會補上。錄影時電腦不要同時跑很重的工作，會掉畫面。
+- 認不得的卡用眼睛看過後，寫進 `box/<帳號>/eye.txt`（格式見 `phone_cards.py` 開頭）。
+- 離線檢查：在 `tools/autoplay` 跑 `python test_phone.py`。
