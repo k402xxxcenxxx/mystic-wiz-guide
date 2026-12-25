@@ -11,6 +11,7 @@ for f, want in {'3-1/w1t1': (0, [2, 4, 1]), '3-1/w1t2': (1, [1, 3, 1]), '3-1/w2t
     assert got == want, (f, got, want)
 
 # damage log: who hit whom, attribute, value; the hits add up to the game's own total
+assert [stage.ready(Image.open(os.path.join(V, '..', 'couyes-2-1', f + '.jpg'))) for f in ('logos', 'attack', 'result')] == [True, False, False]  # big event logos; glowing attack; result screen
 R = stage.log_rows(Image.open(os.path.join(HERE, 'test-log.png')).convert('RGB')); hits = [(r[2]['by'], r[2]['to'], r[2]['attr'], r[2]['value'], r[2]['type']) for r in R if r[0] == 'hit']
 assert [r[2:] for r in R if r[0] == 'turn'] == [(1, 2)], R
 assert hits == [(b, t, '水', v, 'AS傷害') for b, t, v in [(1, 2, 1762), (2, 2, 2080), (3, 3, 5271), (1, 3, 1996), (2, 1, 2283), (1, 1, 1918)]], hits

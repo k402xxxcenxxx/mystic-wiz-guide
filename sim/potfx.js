@@ -119,7 +119,7 @@ function parsePotential0(raw, { isL = false, cardId } = {}) {
   }
 
   // 能力值：隊友（屬性／複屬性／全體）或自己
-  const statRe = new RegExp(`(特殊技能型態的)?(?:(主屬性為|複屬性為)?(${ATTRS})屬性的?)?(全體)?(擁有複屬性之)?隊友的?(攻擊力和HP|攻擊力＆HP|攻擊力&HP|攻擊力|HP)上升(\\d+)點`, "g");
+  const statRe = new RegExp(`(特殊技能型態的)?(?:純屬性「(${ATTRS})」的?|(主屬性為|複屬性為)?(${ATTRS})屬性的?)?(全體)?(擁有複屬性之)?(?:全體)?隊友的?(攻擊力和HP|攻擊力＆HP|攻擊力&HP|攻擊力|HP)上升(\\d+)點`, "g");
   let team = false;
   // 隊長加成：「若為隊長時又再提升N點」只有隊長；「若為隊長或援助者，則…上升N點」隊長或援助者（shortcut: 援助者以 slot<=0 判斷）
   const ldr = desc.match(/若為隊長時(?:又)?再(?:提升|上升)(\d+)點|裝備此結晶之精靈若為隊長或援助者，則(?:攻擊力|HP)上升(\d+)點/);
@@ -127,9 +127,9 @@ function parsePotential0(raw, { isL = false, cardId } = {}) {
   const raceStat = new RegExp(`種族為(?:(?:${RACES})[、與]?)+的全體隊友(攻擊力和HP|攻擊力|HP)上升`).test(desc); // 這句交給下面的種族規則，不能被當成全體隊友
   for (const s of raceStat ? [] : desc.matchAll(statRe)) {
     team = true;
-    const [, ssForm, which, attr, , sub, stat, v] = s;
+    const [, ssForm, pure, which, attr, , sub, stat, v] = s; // 純屬性「水」＝只有水、沒有複屬性（面板實測 2026-12-25）
     const bonusSS = desc.match(/(?:若自己為|裝備此結晶之精靈若為)特殊技能型態(?:時|，)?又再上升(\d+)點/); // 特殊技能型態＝還沒進傳奇型態（!inL）
-    const filter = sub ? { sub: true } : attr ? (which === "複屬性為" ? { subAttr: attr } : which === "主屬性為" ? { mainAttr: attr } : { attr }) : undefined;
+    const filter = pure ? { pure } : sub ? { sub: true } : attr ? (which === "複屬性為" ? { subAttr: attr } : which === "主屬性為" ? { mainAttr: attr } : { attr }) : undefined;
     const bonus = desc.match(/屬性數有?5個時又再上升(\d+)點/);
     const need5 = /屬性數(為|有)?5(個|種)時[^又]*上升/.test(desc) && !bonus;
     for (const st of /攻擊力/.test(stat) && /HP/.test(stat) ? ["atk", "hp"] : [/攻擊力/.test(stat) ? "atk" : "hp"]) {
@@ -141,7 +141,7 @@ function parsePotential0(raw, { isL = false, cardId } = {}) {
       if (bonusSS) f.bonusSS = Number(bonusSS[1]);
       fx.push(f);
     }
-    label.push(`${sub ? "複屬性" : attr ? (which || "") + attr + "屬" : "全體"}隊友 ${stat.replace("攻擊力", "攻擊")} +${v}${bonus ? `（5 屬性再 +${bonus[1]}）` : ""}${need5 ? "（5 屬性時）" : ""}${isL ? "（L 中）" : ""}`);
+    label.push(`${pure ? "純" + pure + "屬" : sub ? "複屬性" : attr ? (which || "") + attr + "屬" : "全體"}隊友 ${stat.replace("攻擊力", "攻擊")} +${v}${bonus ? `（5 屬性再 +${bonus[1]}）` : ""}${need5 ? "（5 屬性時）" : ""}${isL ? "（L 中）" : ""}`);
   }
   // 提升（複屬性／主屬性為）X屬性的全體隊友 N 攻擊力／HP
   for (const s of desc.matchAll(/提升(複屬性為|主屬性為)?(火|水|雷|光|闇)屬性(?:的)?全體隊友(\d+)點?(攻擊力和HP|攻擊力|HP)/g)) {

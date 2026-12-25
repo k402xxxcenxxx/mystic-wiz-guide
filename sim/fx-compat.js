@@ -73,7 +73,7 @@ function common(f) {
 }
 
 const FIELDS = { // 主引擎認得的欄位；多出來的一律放棄
-  asDamage: ["target", "eff", "cond", "extra", "onlyAttr", "special", "raceSpecial", "stateSpecial", "perCount", "perRace", "perDead", "raceBonus", "hits", "hitsIf", "hitsSplit", "lifesteal", "lowHpBonus", "lowHpAt", "selfMult", "byCounter", "pierceBarrier", "perPartyAttr"],
+  asDamage: ["target", "eff", "cond", "extra", "onlyAttr", "special", "raceSpecial", "stateSpecial", "perCount", "perRace", "perDead", "raceBonus", "hits", "hitsIf", "lifesteal", "lowHpBonus", "lowHpAt", "selfMult", "byCounter", "pierceBarrier", "perPartyAttr"],
   asHeal: ["pct", "flat", "cond", "extra", "filter", "perCount", "subBonus", "raceBonus"],
   asTeamBuff: ["value", "cond", "extra", "filter", "who", "perCount", "subBonus", "raceBonus", "byCounter"],
   asPartyReduce: ["value", "stages", "cap", "cond", "extra", "perCount"],
@@ -122,7 +122,6 @@ function asOne(f0, text) {
     if (f.teamSpecial) { f.eff = val(f.teamSpecial.eff); f.onlyAttr = { party: true }; if (f.teamSpecial.per) f.perPartyAttr = f.teamSpecial.per; delete f.teamSpecial; }
     if (f.stateSpecial) f.stateSpecial = f.stateSpecial.map((s) => ({ states: s.states || [s.state === "poison" ? "中毒" : "阻隔傷害"], eff: s.eff }));
     if (f.special?.except) { f.special = { attrs: ["火", "水", "雷", "光", "闇"].filter((a) => !f.special.attrs.includes(a)), eff: f.special.eff }; }
-    if (/連擊數：\d+[、，]傷害：/.test(text) && f.hits) f.hitsSplit = true;
   }
   return known(f);
 }

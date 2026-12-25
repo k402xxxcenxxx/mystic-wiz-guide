@@ -22,7 +22,7 @@ test("SS：逐漸回復＋提升攻擊力（塔3原文）", () => {
   assert.equal(r.status, "full");
   assert.deepEqual(r.fx, [{ type: "regen", pct: 15, turns: 4 }, { type: "atkBuff", value: 100, turns: 4 }]);
 });
-test("引擎：regen 每回合回復 floor(MAXHP×%)（塔3實測 1034/1434/1491/1502/1412，共 4 回合）", { todo: "實測值；合併後以 main 的規則為主，引擎目前不是這樣算" }, () => {
+test("引擎：regen 每回合回復 floor(MAXHP×%)（塔3實測 1034/1434/1491/1502/1412，共 4 回合）", () => {
   const hps = [6895, 9565, 9945, 10015, 9415], want = [1034, 1434, 1491, 1502, 1412];
   const st = mk(Object.fromEntries(hps.map((h, i) => ["c" + i, card({ base: { hp: h - 200, atk: 1000 } })])));
   st.party.forEach((u) => { u.hp = 1; });
