@@ -1,0 +1,56 @@
+row	group	enemy	target_slot	icon	value
+w1t1_noSS	enemy->us(sum1972)	E2(enemy pos)	5	fire	195
+w1t1_noSS	enemy->us(sum1972)	E2(enemy pos)	4	fire	215
+w1t1_noSS	enemy->us(sum1972)	E2(enemy pos)	3	fire	218
+w1t1_noSS	enemy->us(sum1972)	E2(enemy pos)	2	fire	167
+w1t1_noSS	enemy->us(sum1972)	E2(enemy pos)	1	fire	217
+w1t1_noSS	enemy->us(sum1972)	E3(enemy pos)	5	fire	98
+w1t1_noSS	enemy->us(sum1972)	E3(enemy pos)	4	fire	102
+w1t1_noSS	enemy->us(sum1972)	E3(enemy pos)	3	fire	90
+w1t1_noSS	enemy->us(sum1972)	E3(enemy pos)	2	fire	90
+w1t1_noSS	enemy->us(sum1972)	E3(enemy pos)	1	fire	108
+w1t1_noSS	enemy->us(sum1972)	E1(enemy pos)	5	fire	102
+w1t1_noSS	enemy->us(sum1972)	E1(enemy pos)	4	fire	91
+w1t1_noSS	enemy->us(sum1972)	E1(enemy pos)	3	fire	94
+w1t1_noSS	enemy->us(sum1972)	E1(enemy pos)	2	fire	86
+w1t1_noSS	enemy->us(sum1972)	E1(enemy pos)	1	fire	99
+w1t2_SS2cast_3colour	heal(sum9629) src=slot2	潛在回復	5	-	635
+w1t2_SS2cast_3colour	heal(sum9629) src=slot2	潛在回復	4	-	585
+w1t2_SS2cast_3colour	heal(sum9629) src=slot2	潛在回復	3	-	684
+w1t2_SS2cast_3colour	heal(sum9629) src=slot2	潛在回復	2	-	767
+w1t2_SS2cast_3colour	heal(sum9629) src=slot2	潛在回復	1	-	537
+w1t2_SS2cast_3colour	heal(sum9629) src=slot2	AS回復	5	-	1271
+w1t2_SS2cast_3colour	heal(sum9629) src=slot2	AS回復	4	-	1171
+w1t2_SS2cast_3colour	heal(sum9629) src=slot2	AS回復	3	-	1369
+w1t2_SS2cast_3colour	heal(sum9629) src=slot2	AS回復	2	-	1535
+w1t2_SS2cast_3colour	heal(sum9629) src=slot2	AS回復	1	-	1075
+w2t1_SS2active_noheal	enemy->us(sum1454)	E1(thunder)	5	thunder	94
+w2t1_SS2active_noheal	enemy->us(sum1454)	E1(thunder)	4	thunder	107
+w2t1_SS2active_noheal	enemy->us(sum1454)	E1(thunder)	3	thunder	92
+w2t1_SS2active_noheal	enemy->us(sum1454)	E1(thunder)	2	thunder	88
+w2t1_SS2active_noheal	enemy->us(sum1454)	E1(thunder)	1	thunder	96
+w2t1_SS2active_noheal	enemy->us(sum1454)	E2(fire)	5	fire	217
+w2t1_SS2active_noheal	enemy->us(sum1454)	E2(fire)	4	fire	192
+w2t1_SS2active_noheal	enemy->us(sum1454)	E2(fire)	3	fire	187
+w2t1_SS2active_noheal	enemy->us(sum1454)	E2(fire)	2	fire	162
+w2t1_SS2active_noheal	enemy->us(sum1454)	E2(fire)	1	fire	219
+w2t2_noShieldGenre_SS2castPrevTurn	enemy->us(sum953)	E2(fire)	5	fire	183
+w2t2_noShieldGenre_SS2castPrevTurn	enemy->us(sum953)	E2(fire)	4	fire	191
+w2t2_noShieldGenre_SS2castPrevTurn	enemy->us(sum953)	E2(fire)	3	fire	191
+w2t2_noShieldGenre_SS2castPrevTurn	enemy->us(sum953)	E2(fire)	2	fire	189
+w2t2_noShieldGenre_SS2castPrevTurn	enemy->us(sum953)	E2(fire)	1	fire	199
+w2t3_slot5SS2cast_question_unanswered(timeout)_noShield	enemy->us(sum998)	E2(fire)	5	fire	201
+w2t3_slot5SS2cast_question_unanswered(timeout)_noShield	enemy->us(sum998)	E2(fire)	4	fire	210
+w2t3_slot5SS2cast_question_unanswered(timeout)_noShield	enemy->us(sum998)	E2(fire)	3	fire	218
+w2t3_slot5SS2cast_question_unanswered(timeout)_noShield	enemy->us(sum998)	E2(fire)	2	fire	180
+w2t3_slot5SS2cast_question_unanswered(timeout)_noShield	enemy->us(sum998)	E2(fire)	1	fire	189
+w2t4_SS2active_3colour_shieldGenre_correct	enemy->us(sum746)	E2(fire)	5	fire	144
+w2t4_SS2active_3colour_shieldGenre_correct	enemy->us(sum746)	E2(fire)	4	fire	157
+w2t4_SS2active_3colour_shieldGenre_correct	enemy->us(sum746)	E2(fire)	3	fire	154
+w2t4_SS2active_3colour_shieldGenre_correct	enemy->us(sum746)	E2(fire)	2	fire	127
+w2t4_SS2active_3colour_shieldGenre_correct	enemy->us(sum746)	E2(fire)	1	fire	164
+w2t4_3colour	heal(sum6321) src=slot2	AS回復	5	-	1171
+w2t4_3colour	heal(sum6321) src=slot2	AS回復	4	-	1171
+w2t4_3colour	heal(sum6321) src=slot2	AS回復	3	-	1369
+w2t4_3colour	heal(sum6321) src=slot2	AS回復	2	-	1535
+w2t4_3colour	heal(sum6321) src=slot2	AS回復	1	-	1075

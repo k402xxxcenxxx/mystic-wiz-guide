@@ -1,0 +1,8 @@
+battle	turn	group	type	value	ally	target_pos	color	note
+3	1	我方敵人	AS傷害	6597	slot5	M	red	manual (from screenshot; sums to group total)
+3	1	我方敵人	AS傷害	6715	slot4	M	red	manual (from screenshot; sums to group total)
+3	1	我方敵人	AS傷害	6578	slot3	R	red	manual (from screenshot; sums to group total)
+3	1	我方敵人	AS傷害	7096	slot2	L	red	manual (from screenshot; sums to group total)
+3	1	我方敵人	AS傷害	19951	slot1	R	red	manual (from screenshot; sums to group total)
+3	1	我方敵人	AS傷害	20665	slot1	M	red	manual (from screenshot; sums to group total)
+3	1	我方敵人	AS傷害	18741	slot1	L	red	manual (from screenshot; sums to group total)

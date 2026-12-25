@@ -1,0 +1,12 @@
+Enemy attribute icons on the genre-select screen (full-res 900x1600). Measured on tower2c/layout2_w1t1.png, tower7d/layout1_w2t1.png, tower7d/layout3_w1t1.png (boxes drawn and checked by eye).
+Icon = round gold-ringed orb at the TOP-LEFT corner of each enemy card. Box = (x0,y0,x1,y1).
+
+1 enemy  (card x 315-585, y 190-565):   icon (318,190,395,262)                         HP bar row y 568-590, x 360-590
+2 enemies (cards x 105-375 and 527-795): icon L (105,190,185,262)  icon R (527,186,607,258)   HP bar row y 570-590; L x 148-375, R x 578-805
+3 enemies (cards x 8-275, 313-585, 622-895): icon L (8,188,92,262)  M (313,190,397,264)  R (622,190,706,264)   HP bar row y 568-590; L x 62-290, M x 365-590, R x 665-892
+(Cards are sorted left to right = L, M, R; with 1 enemy it is centred = "M"; with 2 enemies they are L and R.)
+
+Colours: red flame orb = 火, blue swirl (yin-yang drop) = 水, yellow lightning bolt = 雷, purple crescent/star = 闇, white four-point star = 光.
+Dual attribute: the orb is split vertically. LEFT half = main attribute, RIGHT half = sub attribute (seen: yellow|red = 雷/火, yellow|blue = 雷/水, yellow|purple = 雷/闇, yellow|white = 雷/光). A single attribute fills the whole orb (full yellow, full red).
+Same colour code is used for the genre buttons and for the damage-log colour badges.
+Caveat: on floor 7 the enemies carry a blue shield icon at the card's top-right and a pulsing glow over the left card; the left icon was partly hidden by the glow (looked yellow|red, read as 雷/火 with low confidence).

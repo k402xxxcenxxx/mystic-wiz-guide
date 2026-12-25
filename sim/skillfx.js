@@ -4,6 +4,8 @@
 // 條件（連鎖數、消耗連鎖、剩餘 HP、詛咒、隊長、題目顏色數）寫成 cond，由引擎在當下判斷。
 // 注意：regex 一律寫在這個檔案裡，不要用 shell 指令改（反斜線會被吃掉）。
 
+import { parseSS as moreSS, parseAS as moreAS } from "./skillfx-more.js";
+import { mergeParse } from "./fx-compat.js";
 const A = "火水雷光闇無";
 const AT = "(?:[火水雷光闇無][、‧・]?)+";
 const attrList = (s) => (s || "").split(/[、，,‧・]/).map((x) => x.trim()).filter((x) => x && A.includes(x));
@@ -119,7 +121,12 @@ const last = (fx, type) => [...fx].reverse().find((f) => (Array.isArray(type) ? 
 const clean = (info) => (info || "").replace(/\s+/g, "").replace(/％/g, "%").replace(/提昇/g, "提升");
 
 // ---------- SS ----------
-export function parseSS(info, { type = "" } = {}) {
+// 這裡讀不完整的句子才交給補充解析器（skillfx-more.js），結果翻成本檔的效果（fx-compat.js）；翻不過來就維持部分建模
+export function parseSS(info, opts = {}) {
+  const r = parseSS0(info, opts);
+  return (r.status !== "full" && mergeParse("ss", clean(info), r, moreSS(info, opts))) || r;
+}
+function parseSS0(info, { type = "" } = {}) {
   const text = clean(info);
   if (!text) return { fx: [], status: "none", rest: "" };
   const c = makeCtx(text);
@@ -1352,6 +1359,10 @@ const catConv = (x, cats) => (Array.isArray(x) ? x.map((y) => catConv(y, cats)) 
 // AS 的「依照回答X、Y類別的次數…（效果值：A，N次以上：B…）」句：改寫成「依照連鎖數…（Nch以上）」交給原本的連鎖分段規則解析，再把連鎖分段換成類別次數（byCats／catsAtLeast）。
 // 句子認不得（改寫後沒全部解析）就整句留在 rest；含「賦予額外效果」「答題類型」的句子不碰
 export function parseAS(info) {
+  const r = parseAS1(info);
+  return (r.status !== "full" && mergeParse("as", clean(info), r, moreAS(info))) || r;
+}
+function parseAS1(info) {
   const items = [], rest = clean(info).split("。").filter((s) => {
     const m = s.match(/依照回答([^，。（）]+?)類別的次數/), cats = m && catList(m[1]);
     if (!cats || /賦予額外效果|答題類型|答題題型/.test(s)) return true;

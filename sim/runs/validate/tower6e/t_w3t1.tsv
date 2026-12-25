@@ -1,0 +1,30 @@
+wave	turn	group	type	value	slot	target	color	note
+3	1	我方敵人	AS傷害	3418	4	M?	yellow	target read from portrait, uncertain M vs R
+3	1	我方敵人	AS傷害	2987	2	M	yellow	
+3	1	我方敵人	AS傷害	7404	4	L	blue	
+3	1	我方敵人	AS傷害	6906	2	L	blue	
+3	1	我方我方	AS回復	1493	4	slot5	-	
+3	1	我方我方	AS回復	1268	4	slot4	-	
+3	1	我方我方	AS回復	1268	4	slot3	-	
+3	1	我方我方	AS回復	1403	4	slot2	-	
+3	1	我方我方	AS回復	1062	4	slot1	-	
+3	1	我方我方	SP技能回復	2488	4	slot5	-	slot4 SS 回復異常狀態
+3	1	我方我方	SP技能回復	2113	4	slot4	-	
+3	1	我方我方	SP技能回復	2113	4	slot3	-	
+3	1	我方我方	SP技能回復	2338	4	slot2	-	
+3	1	我方我方	SP技能回復	1771	4	slot1	-	
+3	1	敵人我方	傷害	195	R	slot5	yellow	
+3	1	敵人我方	傷害	186	R	slot4	yellow	
+3	1	敵人我方	傷害	165	R	slot3	yellow	
+3	1	敵人我方	傷害	174	R	slot2	yellow	
+3	1	敵人我方	傷害	180	R	slot1	yellow	
+3	1	敵人我方	傷害	488	M	slot5	blue	
+3	1	敵人我方	傷害	458	M	slot4	blue	
+3	1	敵人我方	傷害	425	M	slot3	blue	
+3	1	敵人我方	傷害	494	M	slot2	blue	
+3	1	敵人我方	傷害	531	M	slot1	blue	
+3	1	敵人我方	傷害	179	L	slot5	red	
+3	1	敵人我方	傷害	188	L	slot4	red	
+3	1	敵人我方	傷害	182	L	slot3	red	
+3	1	敵人我方	傷害	196	L	slot2	red	
+3	1	敵人我方	傷害	183	L	slot1	red	

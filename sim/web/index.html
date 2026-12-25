@@ -146,6 +146,7 @@
 <body>
 <header>
   <h1>黑貓維茲 戰鬥模擬器（台版）</h1>
+  <p><a href="tools.html">工具箱：卡片與結晶搜尋、題庫、傷害試算、關卡紀錄</a></p>
   <details><summary class="muted">說明</summary><p>規則與實測依據見 <code>tools/MECHANICS.md</code>。卡片資料來自中文維基；資料庫沒有的卡要先建資料（見 <code>sim/README.md</code>）。</p></details>
 </header>
 <main>
@@ -155,7 +156,7 @@
       <div id="wikiStatus" class="muted">讀取維基潛在結晶清單中…</div>
       <div id="team"></div>
       <div class="row"><button id="teamExport">匯出隊伍</button><button id="teamImport">匯入隊伍</button><span id="teamMsg" class="muted"></span></div>
-      <details id="teamIO"><summary class="muted">匯出／匯入內容</summary><div class="muted">可複製貼給別人，或貼別人的再按「匯入隊伍」。卡片、潛能、結晶都讀中文維基。</div><textarea id="teamText" style="min-height:160px"></textarea></details>
+      <details id="teamIO"><summary class="muted">匯出／匯入內容</summary><div class="muted">可複製貼給別人，或貼別人的再按「匯入隊伍」；也可以貼 cardFinder 的隊伍連結。卡片、潛能、結晶都讀中文維基。</div><textarea id="teamText" style="min-height:160px"></textarea></details>
       <datalist id="crystal-list"></datalist>
     </section>
     <section style="margin-top:16px">

@@ -1,0 +1,5 @@
+turn	genre button (colour from screenshot)	correct	ans_s(tap)	chain	SS	our->enemy total
+ w1t1	TR 理科 yellow(雷) single	Y	3.7	1	none	62966 (wave1 all 3 killed, overkill)
+ w2t1	(open question, slow, I answered ~?s) 	Y	-	2	none	26 (26 rows x1, iron wall) ; enemy->us 1010
+ w2t2	TL 體育 yellow single	Y (picked 洛杉磯道奇 by hand)	~6	3	slot1 賦予雙重AS (chain 2)	24 (24 rows x1; wave2 killed)
+ w3t1	TR 演藝 yellow single	Y	8.1 (--wait 8)	4	none (double AS still active, 2 turns left)	115471 (all killed; shield-5 absorb rows = 0)

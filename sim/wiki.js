@@ -121,7 +121,7 @@ export function modelSkills(card) {
     sk.type = catOf(prefix);
     if (sk.type === "無" || /^(答題技能|特殊技能)：無$/.test(sk.text)) { delete card[k]; continue; } // 這張卡沒有這個技能
     const r = parse(sk.text, { type: sk.type });
-    sk.fx = r.fx; sk.parse = { status: r.status, rest: r.rest, note: r.note };
+    sk.fx = r.fx; sk.parse = { status: r.status, rest: r.rest, note: r.note, ...(r.supplement && { supplement: true }) };
   }
   if (card.form2) modelSkills(card.form2);
   // 維基卡的潛能也每次重新解析（快取或匯出的舊卡吃得到新規則）；手建卡的潛能是人工寫的 fx，不動

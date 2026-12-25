@@ -1,0 +1,16 @@
+wave	turn	group	type	value	slot	target	color	note
+3	3	敵人我方	傷害	180	R	slot5	yellow	
+3	3	敵人我方	傷害	178	R	slot4	yellow	
+3	3	敵人我方	傷害	187	R	slot3	yellow	
+3	3	敵人我方	傷害	168	R	slot2	yellow	
+3	3	敵人我方	傷害	186	R	slot1	yellow	
+3	3	敵人我方	傷害	486	M	slot5	blue	
+3	3	敵人我方	傷害	437	M	slot4	blue	
+3	3	敵人我方	傷害	450	M	slot3	blue	
+3	3	敵人我方	傷害	475	M	slot2	blue	
+3	3	敵人我方	傷害	485	M	slot1	blue	
+3	3	敵人我方	傷害	204	L	slot5	red	
+3	3	敵人我方	傷害	171	L	slot4	red	
+3	3	敵人我方	傷害	172	L	slot3	red	
+3	3	敵人我方	傷害	197	L	slot2	red	
+3	3	敵人我方	傷害	204	L	slot1	red	inferred from group total 4180 (row not on screen)

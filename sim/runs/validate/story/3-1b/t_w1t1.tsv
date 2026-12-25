@@ -1,0 +1,40 @@
+battle	turn	group	type	color	value	attacker_slot	target	note
+1	1	我方敵人	AS傷害	yellow	2941	3	L	
+1	1	我方敵人	AS傷害	blue	2413	2	L	
+1	1	我方敵人	AS傷害	yellow	2648	3	L	
+1	1	我方敵人	AS傷害	white	1761	1	L	
+1	1	我方敵人	AS傷害	blue	2619	2	L	
+1	1	我方敵人	AS傷害	yellow	2832	3	L	
+1	1	我方敵人	AS傷害	white	1610	1	L	
+1	1	我方敵人	AS傷害	blue	2340	2	L	
+1	1	我方敵人	AS傷害	blue	5079	3	L	
+1	1	我方敵人	AS傷害	white	1635	1	L	
+1	1	我方敵人	AS傷害	blue	2804	2	L	
+1	1	我方敵人	AS傷害	blue	5445	3	L	
+1	1	我方敵人	AS傷害	blue	1187	4	L	
+1	1	我方敵人	AS傷害	blue	2036	1	L	
+1	1	我方敵人	AS傷害	blue	2493	2	L	
+1	1	我方敵人	AS傷害	blue	5937	3	L	
+1	1	我方敵人	AS傷害	blue	2256	1	L	
+1	1	我方敵人	AS傷害	blue	2729	2	L	
+1	1	我方敵人	AS傷害	blue	2328	1	L	
+1	1	我方我方	自傷傷害	white	194	3	5	hand: dlog missed rows; target slot from portraits
+1	1	我方我方	自傷傷害	white	209	3	4	hand: dlog missed rows; target slot from portraits
+1	1	我方我方	自傷傷害	white	322	3	3	hand: dlog missed rows; target slot from portraits
+1	1	我方我方	自傷傷害	white	350	3	2	hand: dlog missed rows; target slot from portraits
+1	1	我方我方	自傷傷害	white	350	3	1	hand: dlog missed rows; target slot from portraits
+1	1	敵人我方	傷害	purple	497	E1dark	5	hand
+1	1	敵人我方	傷害	purple	451	E1dark	4	hand
+1	1	敵人我方	傷害	purple	499	E1dark	3	hand
+1	1	敵人我方	傷害	purple	470	E1dark	2	hand
+1	1	敵人我方	傷害	purple	502	E1dark	1	hand
+1	1	敵人我方	傷害	white	457	E2light	5	hand
+1	1	敵人我方	傷害	white	537	E2light	4	hand
+1	1	敵人我方	傷害	white	477	E2light	3	hand
+1	1	敵人我方	傷害	white	525	E2light	2	hand
+1	1	敵人我方	傷害	white	501	E2light	1	hand
+1	1	敵人我方	傷害	purple	508	E3dark	5	hand
+1	1	敵人我方	傷害	purple	546	E3dark	4	hand
+1	1	敵人我方	傷害	purple	518	E3dark	3	hand
+1	1	敵人我方	傷害	purple	500	E3dark	2	hand
+1	1	敵人我方	傷害	purple	503	E3dark	1	hand

@@ -1,0 +1,29 @@
+wave	turn	group	type	value	slot	target	color	note
+3	5	我方敵人	AS傷害	2944	5	R	purple	
+3	5	我方敵人	AS傷害	2475	4	M	blue	
+3	5	我方敵人	AS傷害	7729	5	M	yellow	
+3	5	我方敵人	AS傷害	2368	3	R	white	
+3	5	我方敵人	AS傷害	8339	4	M	yellow	
+3	5	我方敵人	AS傷害	2516	2	M	blue	
+3	5	我方敵人	AS傷害	6887	3	M	yellow	
+3	5	我方敵人	AS傷害	9265	1	R	red	
+3	5	我方敵人	AS傷害	3393	1	M	red	
+3	5	我方敵人	AS傷害	2325	2	L	yellow	L killed this turn
+3	5	我方敵人	AS傷害	9651	1	R	yellow	
+3	5	我方敵人	AS傷害	13047	1	M	yellow	
+3	5	我方敵人	AS傷害	4645	1	L	yellow	
+3	5	我方我方	AS回復	1424	3	slot5	-	
+3	5	我方我方	AS回復	1294	3	slot4	-	
+3	5	我方我方	AS回復	1229	3	slot3	-	
+3	5	我方我方	AS回復	1346	3	slot2	-	
+3	5	我方我方	AS回復	1116	3	slot1	-	
+3	5	敵人我方	傷害	204	R	slot5	yellow	
+3	5	敵人我方	傷害	193	R	slot4	yellow	
+3	5	敵人我方	傷害	170	R	slot3	yellow	
+3	5	敵人我方	傷害	181	R	slot2	yellow	
+3	5	敵人我方	傷害	218	R	slot1	yellow	
+3	5	敵人我方	傷害	505	M	slot5	blue	
+3	5	敵人我方	傷害	421	M	slot4	blue	
+3	5	敵人我方	傷害	421	M	slot3	blue	
+3	5	敵人我方	傷害	492	M	slot2	blue	
+3	5	敵人我方	傷害	454	M	slot1	blue	

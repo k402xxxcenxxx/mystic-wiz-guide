@@ -1,0 +1,16 @@
+# run wave turn chain targetAttr dealt survived crit (attacker fire centaur; dealt read by eye, dmg.py OCR fails on red-card enemies)
+1	1	1	0	fire	1080	y	n
+2	4	1	1	fire	1008	y	n
+3	1	1	0	thunder	1500	y	n
+3	3	1	1	fire	994	y	n
+4	2	1	2	water	544	y	n
+4	2	2	3	water	477	y	n
+4	4	1	6	thunder	1529	y	n
+5	2	1	1	water	549	y	n
+6	1	1	0	fire	955	y	n
+6	3	1	2	fire	1087	y	n
+6	5	1	7	thunder	1558	y	n
+6	5	2	9	thunder	1603	y	n
+7	2	1	2	fire	1008	y	n
+7	5	1	8	thunder	1760	y	n
+8	5	1	4	thunder	1663	y	n

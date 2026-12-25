@@ -2,4 +2,7 @@ __pycache__/
 *.pyc
 sim/data/wiki/*.json
 sim/data/wiki/cards/
+tools/autoplay/data/
+sim/runs/validate/*/*.png
+box/main/
 .claude/worktrees/

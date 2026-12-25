@@ -1,0 +1,7 @@
+battle	turn	group	type	value	ally	target_pos	color	note
+2	1	我方敵人	AS傷害	6630	slot4	R	red	manual (dlog misparsed group boundary)
+2	1	我方敵人	AS傷害	6924	slot3	M	red	manual (dlog misparsed group boundary)
+2	1	我方敵人	AS傷害	7463	slot2	L	red	manual (dlog misparsed group boundary)
+2	1	我方敵人	AS傷害	13777	slot1	R	red	manual (dlog misparsed group boundary)
+2	1	我方敵人	AS傷害	15730	slot1	M	red	manual (dlog misparsed group boundary)
+2	1	我方敵人	AS傷害	14716	slot1	L	red	manual (dlog misparsed group boundary)

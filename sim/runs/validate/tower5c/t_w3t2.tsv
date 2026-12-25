@@ -1,0 +1,7 @@
+shot	battle	turn	group	type	value	ally	enemy	color
+X.png	3	2	我方敵人	AS傷害	1751	slot1	e1(blond, red frame)	yellow
+X.png	3	2	我方敵人	AS傷害	4721	slot1	e2(blond, blue frame)	yellow
+X.png	3	2	我方敵人	AS傷害	3253	slot1	e3(blond, yellow frame)	yellow
+X.png	3	2	我方敵人	AS傷害	6040	slot1	e1	red
+X.png	3	2	我方敵人	AS傷害	3125	slot1	e2	red
+X.png	3	2	我方敵人	AS傷害	10242	slot1	e3	red

@@ -1,0 +1,6 @@
+turn	genre	correct	ans_s(tap)	chain	SS	our->enemy (log round)	notes
+w1t1	體育(yellow)	N (quiz.py picked None; I answered 球 ~12s late -> timeout/wrong, no chain)	~12	0	none	none logged	enemy->us 1531
+w1t2	理科(yellow)	Y	4.2	1	none	NONE logged for round 2 (enemy->us 1492 only)	no visible enemy HP drop
+w1t3	accidental tap of a genre by me	N (timeout)	-	0	-	none (enemy->us 1484)	
+w1t4	理科(yellow, tri-colour after SS1)	Y	3.5	1	slot2 SS1 變換問題類型 (chain 0)	round4 63181	wave1 cleared
+w2t1	文科(yellow)	Y	8.1 (--wait 8)	2	none	round1 of wave2: 26 (26 rows x 1 dmg; iron wall)	enemy->us 1007

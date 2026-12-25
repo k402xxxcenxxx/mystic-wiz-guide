@@ -1,0 +1,2 @@
+slot1 艾智嘉·哮哮 panel: HP 5175/5175, ATK 5988 (battle_state earlier read 7488; panel digits read 5988 here). 潛在: 10 icons + 1 grey; 潛在結晶: 2 empty slots; no listed leader/crystal bonus; 效果 box empty.
+slot2 賽羅浦斯特·V panel: HP 5455/5455, ATK 5455; 潛在: Exp + 9 icons + 3 grey; 潛在結晶 2 empty; 效果 box empty. (pans.png)

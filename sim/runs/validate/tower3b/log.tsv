@@ -1,0 +1,21 @@
+floor	wave	turn	chain	genre	attacker_slot	target_pos	part	type	value	answer_s	note
+3	1	1	1	生活常識(fire)	1	center(dark-hair girl)	fire	AS	13504	12.2(manual)	died; heal 19840
+3	2	1	1	演藝(fire)	4	right(light-hair)	fire	AS	6937	unmeasured(manual, OCR garbled, guessed)	all 3 died; slot5 had no line
+3	2	1	1	演藝(fire)	3	mid(red-hair)	fire	AS	6123	unmeasured(manual, OCR garbled, guessed)	all 3 died; slot5 had no line
+3	2	1	1	演藝(fire)	2	left(girl)	fire	AS	6319	unmeasured(manual, OCR garbled, guessed)	all 3 died; slot5 had no line
+3	2	1	1	演藝(fire)	1	right(light-hair)	fire	AS	13666	unmeasured(manual, OCR garbled, guessed)	all 3 died; slot5 had no line
+3	2	1	1	演藝(fire)	1	mid(red-hair)	fire	AS	14811	unmeasured(manual, OCR garbled, guessed)	all 3 died; slot5 had no line
+3	2	1	1	演藝(fire)	1	left(girl)	fire	AS	15308	unmeasured(manual, OCR garbled, guessed)	all 3 died; slot5 had no line
+3	3	1	2	體育(fire)	5	mid(purple-dark)	fire	AS	6648	unmeasured(manual tap, OCR garble)	w3t1 (log 第3戰1回合); right+left died, mid survived
+3	3	1	2	體育(fire)	4	mid(purple-dark)	fire	AS	6867	unmeasured(manual tap, OCR garble)	w3t1 (log 第3戰1回合); right+left died, mid survived
+3	3	1	2	體育(fire)	3	right(red-hair)	fire	AS	7504	unmeasured(manual tap, OCR garble)	w3t1 (log 第3戰1回合); right+left died, mid survived
+3	3	1	2	體育(fire)	2	left(blue)	fire	AS	7616	unmeasured(manual tap, OCR garble)	w3t1 (log 第3戰1回合); right+left died, mid survived
+3	3	1	2	體育(fire)	1	right(red-hair)	fire	AS	18561	unmeasured(manual tap, OCR garble)	w3t1 (log 第3戰1回合); right+left died, mid survived
+3	3	1	2	體育(fire)	1	mid(purple-dark)	fire	AS	20230	unmeasured(manual tap, OCR garble)	w3t1 (log 第3戰1回合); right+left died, mid survived
+3	3	1	2	體育(fire)	1	left(blue)	fire	AS	18918	unmeasured(manual tap, OCR garble)	w3t1 (log 第3戰1回合); right+left died, mid survived
+3	3	2	3	理科(fire)	5	mid(purple-dark)	fire	AS	6750	3.5	mid survived (boss-like); heal 21206
+3	3	2	3	理科(fire)	4	mid(purple-dark)	fire	AS	7473	3.5	mid survived (boss-like); heal 21206
+3	3	2	3	理科(fire)	3	mid(purple-dark)	fire	AS	7445	3.5	mid survived (boss-like); heal 21206
+3	3	2	3	理科(fire)	2	mid(purple-dark)	fire	AS	6748	3.5	mid survived (boss-like); heal 21206
+3	3	2	3	理科(fire)	1	mid(purple-dark)	fire	AS	19019	3.5	mid survived (boss-like); heal 21206
+3	3	3	4	體育(fire)	-	-	-	none	0	?	my guessed answer (Apollo) was wrong: chain reset to 2, no our-attack lines that turn (enemy dealt 2439)

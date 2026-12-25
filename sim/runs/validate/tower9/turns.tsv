@@ -1,0 +1,6 @@
+wave	turn	genre	correct	ans_s	chain_after	SS_cast	notes
+1	1	體育(水-blue)	Y	3.6	1	slot1 SS 賦予雙重AS (chain0, before answer; tutorial prompted)	all 5 got double-AS icon 2 turns; enemy atk counter 1,1,1
+1	2	文科(tri-colour after SS)	Y	6.1	2	slot2 SS1 變換問題類型 (chain1)	all 4 genres became 3-colour; middle enemy showed 0 dmg rows
+--	--	--	--	--	--	--	FLOOR CLEARED after 2 turns (single wave). 問答成績: 2/2 correct, max chain 2, avg answer time 3.59s, EXCELLENT x2 (both fast and --wait 6 answers counted EXCELLENT). Slot SS2 特殊變換問題類型 (Cerberus) and slots3-5 SS never cast (needed 2-3 more correct answers; battle ended).
+--	--	--	--	--	--	--	傷害履歷: our->enemy round "2回合" total 6788 = 888 + 3023 + 2877 (rest are ~40 rows of 0, mostly AS傷害 on enemy middle/others); enemy->us round "1回合" total 2020 (each of our 5 spirits hit ~4 times ~93-217 each). No our-side row in "1回合" (turn-1 answer produced no logged attack).
+NOTE dlog.py misparses this long log (many 0 rows): log.tsv has 35 rows, our-side rows sum 5900 vs on-screen 6788 (missed the 888 row), enemy-side 1647 vs 2020. Totals did NOT match; treat log.tsv as partial. Full-res pages F01-F13.png in this folder.

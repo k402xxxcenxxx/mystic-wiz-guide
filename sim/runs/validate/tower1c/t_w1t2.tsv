@@ -1,0 +1,11 @@
+wave	turn	group	type	value	slot	target	color	note
+1	2	我方敵人	AS傷害	3770	5	M	red	
+1	2	我方敵人	AS傷害	3887	4	M	red	
+1	2	我方敵人	AS傷害	3963	3	M	red	
+1	2	我方敵人	AS傷害	4022	2	M	red	
+1	2	我方敵人	AS傷害	12920	1	M	red	
+1	2	敵人我方	傷害	185	M	slot5	yellow	
+1	2	敵人我方	傷害	214	M	slot4	yellow	
+1	2	敵人我方	傷害	209	M	slot3	yellow	
+1	2	敵人我方	傷害	219	M	slot2	yellow	
+1	2	敵人我方	傷害	215	M	slot1	yellow	

@@ -1,0 +1,9 @@
+wave	turn	group	type	value	slot	target	color	note
+2	1	我方敵人	SP技能傷害	224290	1	R	yellow	slot1 SS2 融合大魔術 (portrait border red=火/雷=R)
+2	1	我方敵人	SP技能傷害	419457	1	M	yellow	M=雷/闇 (border dark)
+2	1	我方敵人	SP技能傷害	558468	1	L	yellow	L=水/雷 (border blue)
+2	1	我方我方	潛在回復	995	2	slot5	-	
+2	1	我方我方	潛在回復	845	2	slot4	-	
+2	1	我方我方	潛在回復	845	2	slot3	-	
+2	1	我方我方	潛在回復	935	2	slot2	-	
+2	1	我方我方	潛在回復	708	2	slot1	-	

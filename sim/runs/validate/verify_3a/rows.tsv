@@ -1,0 +1,21 @@
+row	group	src	target_slot	icon	value
+w1t1_after_both_SS	enemy->us(486)	E1(thunder, single, answer timed out)	5	thunder	107
+w1t1_after_both_SS	enemy->us(486)	E1(thunder, single, answer timed out)	4	thunder	101
+w1t1_after_both_SS	enemy->us(486)	E1(thunder, single, answer timed out)	3	thunder	90
+w1t1_after_both_SS	enemy->us(486)	E1(thunder, single, answer timed out)	2	thunder	90
+w1t1_after_both_SS	enemy->us(486)	E1(thunder, single, answer timed out)	1	thunder	98
+w1t1_after_both_SS	其他->我方 回復(sum6873)=15%maxHP	芙繆 SS	5	-	1412
+w1t1_after_both_SS	其他->我方 回復(sum6873)=15%maxHP	芙繆 SS	4	-	1502
+w1t1_after_both_SS	其他->我方 回復(sum6873)=15%maxHP	芙繆 SS	3	-	1491
+w1t1_after_both_SS	其他->我方 回復(sum6873)=15%maxHP	芙繆 SS	2	-	1434
+w1t1_after_both_SS	其他->我方 回復(sum6873)=15%maxHP	芙繆 SS	1	-	1034
+w1t2	enemy->us(473)	E1(thunder)	5	thunder	92
+w1t2	enemy->us(473)	E1(thunder)	4	thunder	93
+w1t2	enemy->us(473)	E1(thunder)	3	thunder	97
+w1t2	enemy->us(473)	E1(thunder)	2	thunder	88
+w1t2	enemy->us(473)	E1(thunder)	1	thunder	103
+w1t2	其他->我方 回復(sum6873)=15%maxHP	芙繆 SS	5	-	1412
+w1t2	其他->我方 回復(sum6873)=15%maxHP	芙繆 SS	4	-	1502
+w1t2	其他->我方 回復(sum6873)=15%maxHP	芙繆 SS	3	-	1491
+w1t2	其他->我方 回復(sum6873)=15%maxHP	芙繆 SS	2	-	1434
+w1t2	其他->我方 回復(sum6873)=15%maxHP	芙繆 SS	1	-	1034

@@ -1,0 +1,9 @@
+shot	battle	turn	group	type	value	ally	enemy	color
+result-screen	3	5	我方敵人	AS傷害	7231	slot5	e1	yellow
+result-screen	3	5	我方敵人	AS傷害	1917	slot3	e1	white
+result-screen	3	5	我方敵人	AS傷害	4984	slot4	e1	yellow
+result-screen	3	5	我方敵人	AS傷害	1787	slot2	e1	blue
+result-screen	3	5	我方敵人	AS傷害	5439	slot3	e1	yellow
+result-screen	3	5	我方敵人	AS傷害	4802	slot1	e1	red
+result-screen	3	5	我方敵人	AS傷害	4789	slot2	e1	yellow
+result-screen	3	5	我方敵人	AS傷害	31670	slot1	e1	yellow

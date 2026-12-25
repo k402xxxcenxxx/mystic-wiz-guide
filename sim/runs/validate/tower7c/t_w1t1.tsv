@@ -1,0 +1,21 @@
+battle	turn	group	type	value	ally	enemy	color	note
+1	1	我方敵人	AS傷害	1751	a1	e1	fire	
+1	1	我方敵人	AS傷害	1592	a1	e1	fire	
+1	1	我方敵人	AS傷害	1636	a1	e1	fire	
+1	1	我方敵人	AS傷害	1866	a1	e1	fire	
+1	1	我方敵人	AS傷害	1861	a1	e1	fire	
+1	1	我方敵人	AS傷害	1663	a1	e1	fire	manual (dlog missed)
+1	1	我方敵人	AS傷害	4988	a1	e1	water	
+1	1	我方敵人	AS傷害	5551	a1	e1	water	
+1	1	我方敵人	AS傷害	5676	a1	e1	water	
+1	1	我方敵人	AS傷害	5344	a1	e1	water	
+1	1	我方敵人	AS傷害	5327	a1	e1	water	
+1	1	我方敵人	AS傷害	2725	a3	e1	fire	
+1	1	我方敵人	AS傷害	1577	a1	e3	water	
+1	1	我方敵人	AS傷害	3528	a4	e4	fire	
+1	1	我方敵人	AS傷害	0	?	?	?	manual: 11 more rows value 0 (slot1,2,3 AS dealing 0, various targets) not read by dlog
+1	1	敵人我方	傷害	206	slot4(target)	girl(middle enemy)	red	manual
+1	1	敵人我方	傷害	216	slot5(target)	girl(middle enemy)	red	manual
+1	1	敵人我方	傷害	180	slot3(target)	girl(middle enemy)	red	manual
+1	1	敵人我方	傷害	196	slot2(target)	girl(middle enemy)	red	manual
+1	1	敵人我方	傷害	206	slot1(target)	girl(middle enemy)	red	manual

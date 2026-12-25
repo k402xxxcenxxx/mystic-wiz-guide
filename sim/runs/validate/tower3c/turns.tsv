@@ -1,0 +1,11 @@
+wave	turn	chain	genre_colour	enemy_attrs_L2R	mode	answered_s	score_pct	excellent	kills	notes
+1	1	1	red (picked 演藝 bottom-left)	雷 (single enemy, M)	fast	3.5	98	y	1	only slot1 AS dealt damage (11797); heal group 29918 (not itemised)
+2	1	1	red (演藝/理科 bottom-left)	雷 | 雷/火 | 雷/光	wait6	6.1	94	y	3 (all)	CHECK failed (dlog split row 6 into heal group); fixed by hand, sums 65240. slot1 全體 hits all 3; slots2,3,4 each one hit on L,M,R respectively
+3	1	2	red (體育 bottom-right)	雷/水 | 雷/闇 | 雷/火	wait10	10.1	96	n (GREAT)	2 (L and R died)	enemy->ally dmg group 2174 (not itemised); slot1 全體 on all 3 + slots2-5 one hit each (slot5 and slot4 both hit M)
+3	2	3	red (動漫遊戲 top-right)	雷/闇 (single, M)	wait15	15.1	95	n (GREAT)	0 (boss alive w/ small HP)	card count on timer bar read 3張 at 15s (5張 at 6s, 4張 at 10s) though log shows all 5 slots acted
+3	3	4	red (動漫遊戲 top-right)	雷/闇 (single, M)	fast	3.6	87	y	0	87% at 3.6s fast vs 98% at 3.5s earlier: score varies for same speed
+3	4	5	red (演藝 bottom-right)	雷/闇 (single, M)	wait6	6.1	87	y	0	battle_state for this turn not captured (w3t4.json missing)
+3	5	6	NO red genre (purple,yellow,purple,blue); picked yellow 理科 top-right	雷/闇 (single, M)	wait10	10.2	92	n (GREAT)	0	NO ally damage at all this turn (non-fire genre -> no spirit AS). Only enemy->ally 2530 logged (t_w3t5.tsv). timer bar showed 4張
+3	6	7	red (演藝)	雷/闇 (single, M)	wait15	(timeout/wrong)	n/a	n	0	FAILED TURN: quiz.py printed pick None (OCR miss, 我愛黑澀會 question); I opened the damage log while the question was open and then accidentally tapped option 3; answer wrong/timeout -> chain 7->3. Log label 第3戰6回合 has only enemy->ally 2482 (no ally damage).
+3	7	3	purple 體育 (autoselected after the failed turn; no red chosen by me)	雷/闇 (single, M)	manual	~7 (tapped by hand, timer showed 4.87 left)	85	n	0	answered 上肢 by hand (correct, chain 3->4). Purple genre -> no ally damage; log 第3戰7回合 enemy->ally 2400 only.
+3	8	4	red (動漫遊戲 bottom-left)	雷/闇 (single, M)	wait15	15.1	88	n (GREAT; bar showed 3張)	1 (boss died, floor cleared)	DAMAGE LOG NOT CAPTURED (battle ended during animation; result screen appeared before the menu tap)

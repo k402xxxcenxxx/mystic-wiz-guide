@@ -43,7 +43,7 @@ export function cardFromData(id, src) {
     const d = table[name];
     if (!name || !d || d.type === "無") return null;
     const r = (kind === "ss" ? parseSS : parseAS)(d.info, { type: d.type });
-    return { name, type: d.type, text: d.info, ...(d.turn ? { cd: Number(d.turn) } : {}), fx: r.fx, parse: { status: r.status, rest: r.rest, note: r.note } };
+    return { name, type: d.type, text: d.info, ...(d.turn ? { cd: Number(d.turn) } : {}), fx: r.fx, parse: { status: r.status, rest: r.rest, note: r.note, ...(r.supplement && { supplement: true }) } };
   };
   const ex = s.exas[String(id)];
   const card = {

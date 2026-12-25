@@ -1,0 +1,23 @@
+battle	turn	group	type	value	ally	target_pos	color	note
+1	1	我方敵人	AS傷害	1475	slot5	M	fire	manual (dlog dropped 0-rows and mis-assigned slots; slot read from highlighted dot); target L=雷/火 man, M=火 boss girl, R=雷/水 man
+1	1	我方敵人	AS傷害	1291	slot4	M	fire	manual (dlog dropped 0-rows and mis-assigned slots; slot read from highlighted dot); target L=雷/火 man, M=火 boss girl, R=雷/水 man
+1	1	我方敵人	AS傷害	1320	slot5	M	fire	manual (dlog dropped 0-rows and mis-assigned slots; slot read from highlighted dot); target L=雷/火 man, M=火 boss girl, R=雷/水 man
+1	1	我方敵人	AS傷害	1392	slot4	M	fire	manual (dlog dropped 0-rows and mis-assigned slots; slot read from highlighted dot); target L=雷/火 man, M=火 boss girl, R=雷/水 man
+1	1	我方敵人	AS傷害	1380	slot5	M	fire	manual (dlog dropped 0-rows and mis-assigned slots; slot read from highlighted dot); target L=雷/火 man, M=火 boss girl, R=雷/水 man
+1	1	我方敵人	AS傷害	1509	slot4	M	fire	manual (dlog dropped 0-rows and mis-assigned slots; slot read from highlighted dot); target L=雷/火 man, M=火 boss girl, R=雷/水 man
+1	1	我方敵人	AS傷害	4643	slot5	M	water	manual (dlog dropped 0-rows and mis-assigned slots; slot read from highlighted dot); target L=雷/火 man, M=火 boss girl, R=雷/水 man
+1	1	我方敵人	AS傷害	4084	slot4	M	water	manual (dlog dropped 0-rows and mis-assigned slots; slot read from highlighted dot); target L=雷/火 man, M=火 boss girl, R=雷/水 man
+1	1	我方敵人	AS傷害	4182	slot5	M	water	manual (dlog dropped 0-rows and mis-assigned slots; slot read from highlighted dot); target L=雷/火 man, M=火 boss girl, R=雷/水 man
+1	1	我方敵人	AS傷害	4384	slot4	M	water	manual (dlog dropped 0-rows and mis-assigned slots; slot read from highlighted dot); target L=雷/火 man, M=火 boss girl, R=雷/水 man
+1	1	我方敵人	AS傷害	4358	slot5	M	water	manual (dlog dropped 0-rows and mis-assigned slots; slot read from highlighted dot); target L=雷/火 man, M=火 boss girl, R=雷/水 man
+1	1	我方敵人	AS傷害	2866	slot3	M	fire	manual (dlog dropped 0-rows and mis-assigned slots; slot read from highlighted dot); target L=雷/火 man, M=火 boss girl, R=雷/水 man
+1	1	我方敵人	AS傷害	1312	slot4	R	water	manual (dlog dropped 0-rows and mis-assigned slots; slot read from highlighted dot); target L=雷/火 man, M=火 boss girl, R=雷/水 man
+1	1	我方敵人	AS傷害	3266	slot2	L	fire	manual (dlog dropped 0-rows and mis-assigned slots; slot read from highlighted dot); target L=雷/火 man, M=火 boss girl, R=雷/水 man
+1	1	我方敵人	AS傷害	0	slot3	M	water	manual (dlog dropped 0-rows and mis-assigned slots; slot read from highlighted dot); target L=雷/火 man, M=火 boss girl, R=雷/水 man
+1	1	我方敵人	AS傷害	0	slot1	R	fire	manual (dlog dropped 0-rows and mis-assigned slots; slot read from highlighted dot); target L=雷/火 man, M=火 boss girl, R=雷/水 man
+1	1	我方敵人	AS傷害	0	slot1	M	fire	manual (dlog dropped 0-rows and mis-assigned slots; slot read from highlighted dot); target L=雷/火 man, M=火 boss girl, R=雷/水 man
+1	1	我方敵人	AS傷害	0	slot1	L	fire	manual (dlog dropped 0-rows and mis-assigned slots; slot read from highlighted dot); target L=雷/火 man, M=火 boss girl, R=雷/水 man
+1	1	我方敵人	AS傷害	0	slot2	M	water	manual (dlog dropped 0-rows and mis-assigned slots; slot read from highlighted dot); target L=雷/火 man, M=火 boss girl, R=雷/水 man
+1	1	我方敵人	AS傷害	0	slot1	R	water	manual (dlog dropped 0-rows and mis-assigned slots; slot read from highlighted dot); target L=雷/火 man, M=火 boss girl, R=雷/水 man
+1	1	我方敵人	AS傷害	0	slot1	M	water	manual (dlog dropped 0-rows and mis-assigned slots; slot read from highlighted dot); target L=雷/火 man, M=火 boss girl, R=雷/水 man
+1	1	我方敵人	AS傷害	0	slot1	L	water	manual (dlog dropped 0-rows and mis-assigned slots; slot read from highlighted dot); target L=雷/火 man, M=火 boss girl, R=雷/水 man

@@ -1,0 +1,14 @@
+shot	battle	turn	group	type	value	ally	enemy	color
+r2w1t1_1.png	1	1	我方敵人	AS傷害	2603	slot4or5	e1	red
+r2w1t1_1.png	1	1	我方敵人	AS傷害	2469	slot4or5	e1	red
+r2w1t1_1.png	1	1	我方敵人	AS傷害	8350	slot4or5	e1	blue
+r2w1t1_1.png	1	1	我方敵人	AS傷害	3117	slot3	e1	red
+r2w1t1_1.png	1	1	我方敵人	AS傷害	2716	slot4or5	e2	blue
+r2w1t1_2.png	1	1	我方敵人	AS傷害	3719	slot2	e3	red
+r2w1t1_3.png	1	1	我方敵人	AS傷害	0	slot1	e2	red
+r2w1t1_3.png	1	1	我方敵人	AS傷害	0	slot1	e1	red
+r2w1t1_3.png	1	1	我方敵人	乁AS傷害	0	slot1	e3	red
+r2w1t1_3.png	1	1	我方敵人	AS傷害	0	slot2	e1	blue
+r2w1t1_3.png	1	1	我方敵人	AS傷害	0	slot1	e2	blue
+r2w1t1_3.png	1	1	我方敵人	AS傷害	0	slot1	e1	blue
+r2w1t1_3.png	1	1	我方敵人	AS傷害	0	slot1	e3	blue

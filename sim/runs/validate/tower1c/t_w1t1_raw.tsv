@@ -1,0 +1,12 @@
+shot	battle	turn	group	type	value	ally	enemy	color
+d1.png	1	1	我方敵人	AS傷害	3883	a1	e1	red
+d1.png	1	1	我方敵人	乁AS傷害	3679	a2	e1	red
+d1.png	1	1	我方敵人	丶AS傷害	3843	a2	e1	red
+d1.png	1	1	我方敵人	AS傷害	3859	a2	e1	red
+d1.png	1	1	我方敵人	AS傷害	12474	a3	e2	red
+d1.png	1	1	我方敵人	AS傷害	14617	a3	e3	red
+d3.png	1	1	敵人我方	傷害	207	a4	e4	yellow
+d3.png	1	1	敵人我方	傷害	198	a4	e5	yellow
+d3.png	1	1	敵人我方	傷害	191	a4	e5	yellow
+d3.png	1	1	敵人我方	傷害	198	a4	e5	yellow
+d3.png	1	1	敵人我方	傷害	201	a4	e6	yellow

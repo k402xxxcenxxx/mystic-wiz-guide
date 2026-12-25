@@ -3,6 +3,8 @@
 // isL：傳奇型態頁的潛能（只在 L 中有效）→ 能力值改成 lSelfStat／lTeamStat。
 
 import { parseSS, parseWho } from "./skillfx.js";
+import { parsePotential as morePot } from "./potfx-more.js";
+import { mergePot } from "./fx-compat.js";
 
 const ATTRS = "火|水|雷|光|闇";
 // 不影響戰鬥數字（只影響獎勵／COST／介面資訊）
@@ -15,7 +17,11 @@ const IMMUNE = [
   [/特殊技能封印/, "ssSeal"], [/答題技能封印/, "asSeal"], [/死亡秒針/, "deathTimer"],
 ];
 
-export function parsePotential(raw, { isL = false, cardId } = {}) {
+export function parsePotential(raw, opts = {}) {
+  const r = parsePotential0(raw, opts);
+  return (r.applied !== true && mergePot(raw.replace(/\s+/g, ""), r, morePot(raw, opts))) || r;
+}
+function parsePotential0(raw, { isL = false, cardId } = {}) {
   const text = raw.replace(/\s+/g, "");
   // 冒號後面才是效果說明（前面是名稱）
   const nm = text.match(/^(?:[^：【]|【[^】]*】)*?：/), desc = nm ? text.slice(nm[0].length) : text; // 名稱裡的【…：…】（例「異寶結晶【減輕：火】」）不算冒號

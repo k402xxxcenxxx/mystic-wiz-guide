@@ -1,0 +1,8 @@
+turn	genre	answer	SS	notes
+w1t1	動漫(all four buttons fire already, before AND after 愛蜜兒 SS1)	timeout/wrong (no chain)	愛蜜兒 SS1 then 芙繆 SS1	enemy->us 486 (thunder single); 其他->我方 回復 6873 = 15% maxHP each (1412/1502/1491/1434/1034), full HP so unclipped
+w1t2	體育 fire	wrong/timeout	-	enemy->us 473; heal 6873 again (same per-slot)
+w1t3	生活 fire	Y excellent	-	wave1 cleared; effect remaining 3 after t1 per state (so 4 turns total)
+w2t1	buttons fire/white/dark/fire (mixed)	Y	-	not logged
+w2t2	all four fire	Y	-	-
+w2t3	all four fire	timeout	-	-
+w2t4	buttons dark/fire/fire/fire -> after 愛蜜兒 SS2(火、光) all four = red/white split icon	-	愛蜜兒 SS2	screenshots w2t4_genre_before_amier.png / _after_amier_SS2.png

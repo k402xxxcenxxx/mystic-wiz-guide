@@ -1,0 +1,2 @@
+battle	turn	group	type	value	ally	target_pos	color	note
+1	1	我方敵人	AS傷害	13228	slot1	M	red	manual (from screenshot; sums to group total)
