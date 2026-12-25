@@ -14,7 +14,9 @@
 A state holds: battle no., quest figures (answers, average answer time, EXCELLENT, missions), special mode (知識驅動 gauge),
 field effects, chain, the four genre buttons, every enemy (name, attribute, race, HP bar, turns to its attack, statuses) and
 every spirit (HP, ATK, statuses, skill charge). Pictures of every panel are kept next to states.jsonl as proof.
-Must be on the genre-select screen. --quick skips spirits and the menu (~3 s instead of ~10 s)."""
+With 'after' states comes the damage log of the turn (who hit whom, type, attribute, value; checked against the game's total).
+Must be on the genre-select screen. --quick skips spirits, the menu and the damage log (~10 s instead of ~22 s per state).
+Compare a run with the simulator: node sim/tools/stage-check.js RUN. Offline test: python test_stage.py"""
 import base64, json, math, os, re, sys, time
 from itertools import combinations
 import numpy as np
@@ -112,7 +114,7 @@ def genres(frames, run_dir, tag):
     for i, (x, y) in enumerate(GENRE):
         b = dict(attr=button_attr(frames, x, y), genre=None, bonus=[]); red = np.asarray(frames[0].crop((x + 20, y + 50, x + 40, y + 88)).convert('RGB')).astype(int).mean(axis=(0, 1)); strip = red[0] > 60 and red[0] > red[1] * 3
         if strip: b['type'] = read_text(ImageOps.invert(frames[0].crop((x - 4, y + 52, x + 180, y + 90)).convert('L')), (2, 3, 4), lambda t: t) or '?'  # a dark red strip names the kind of question
-        cs = sorted((f.crop((x - 14, y - 98, x + 182, y + (46 if strip else 66))) for f in frames), key=clear, reverse=True); px = [np.asarray(c.convert('L')).astype(int) for c in cs]
+        cs = sorted((f.crop((x - 14, y - 98, x + 188, y + (46 if strip else 66))) for f in frames), key=clear, reverse=True); px = [np.asarray(c.convert('L')).astype(int) for c in cs]
         far = [abs(p - px[0]).mean() for p in px]; k = max(range(len(cs)), key=lambda k: far[k] * clear(cs[k])); other = cs[k] if far[k] > 12 else None
         for c in (cs[0], other):
             if c is None: continue
@@ -122,7 +124,7 @@ def genres(frames, run_dir, tag):
             for x0, y0, x1, y1 in bonus_icons(a):
                 ic = c.crop((x0, y0, x1, y1)); name = icon_name(ic)
                 if not name: f = f'{tag}_b{i + 1}_icon{len(b["bonus"]) + 1}.png'; ic.save(os.path.join(run_dir, f)); name = f
-                n = a[y0 - 2:y1 + 6, x1:196]; b['bonus'].append((name + ' ' + number(n[..., 0] - n[..., 2] > 75, 0.2)).strip())
+                n = a[y0 - 2:y1 + 6, x1:]; b['bonus'].append((name + ' ' + number(n[..., 0] - n[..., 2] > 75, 0.2)).strip())
         out.append(b)
     return out
 
@@ -290,6 +292,11 @@ def log_rows(im):
     out += [('turn', l['y'], int(m[1]), int(m[2])) for l in device.ocr([im])[0] if (m := re.search(r'第(\d+)戰(\d+)回合', l['text'].replace(' ', '')))]
     return sorted(out, key=lambda r: r[1])
 
+def folded(im, y):
+    """The arrow on the 詳細 button of a group: down = its rows are hidden."""
+    w = (np.asarray(im.crop((706, y - 14, 740, y + 20)).convert('RGB')).min(axis=2) > 200).sum(axis=1); ys = np.flatnonzero(w)
+    return len(ys) > 5 and w[ys[2]] > w[ys[-3]]
+
 def damage_log(at=(194, 1248)):
     """The newest turn of 傷害履歷 hit by hit (at = its button; the menu must be open): {battle, turn, hits: [{group, by, to, type, attr, value}], totals, ok}.
     ok = the hits of every group add up to the game's own total."""
@@ -297,10 +304,10 @@ def damage_log(at=(194, 1248)):
     for _ in range(40):
         im = device.shot(); R = log_rows(im); heads = [r for r in R if r[0] == 'turn']
         if top is None:
-            if not heads: return None  # nothing logged yet
+            if not heads: break  # nothing logged yet
             top = heads[0]
         end = next((r[1] for r in heads if r[2:] != top[2:]), 9999); R = [r for r in R if r[1] < end and r[0] != 'turn']
-        fold = next((r for r, n in zip(R, R[1:] + [None]) if r[0] == 'sum' and r[1] < 1150 and (n is None or n[0] == 'sum')), None)  # a group without rows is folded
+        fold = next((r for r in R if r[0] == 'sum' and r[1] < 1300 and folded(im, r[1])), None)
         if fold and taps < 8: device.tap(684, fold[1]); time.sleep(0.5); taps += 1; continue
         for r in R:  # rows by their place in the whole list: neighbouring pictures overlap
             if 300 < r[1] < 1290 and not any(abs(r[1] + off - y) < 25 for y in rows): rows[r[1] + off] = r
@@ -309,6 +316,10 @@ def damage_log(at=(194, 1248)):
         moved = min(range(0, 700, 1), key=lambda d: abs(a[d:] - b[:len(b) - d]).mean())
         if moved < 3: break
         off += moved
+    for _ in range(4):  # 關閉; a tap while the list still glides only stops it
+        device.tap(450, 1415); time.sleep(0.8); t = np.asarray(device.shot().crop((130, 125, 330, 155)).convert('RGB')).astype(int).mean(axis=(0, 1))
+        if not (t[1] > 60 and t[1] > 2 * t[0]): break  # the green title bar is gone
+    if top is None: return None
     hits, totals, group = [], {}, None
     for y in sorted(rows):
         r = rows[y]
@@ -338,6 +349,7 @@ def snap(run, quick=False, note=None, label=None):
     s = dict(n=n, t=time.strftime('%F %T'), label=label, note=note, chain=chain(im), modes=[], buttons=genres(frames, d, tag), enemies=[], field=[])
     if '正答率' in text or '正確率' in text or re.search(r'\d+%.*\d+%', text): s['modes'].append('知識驅動'); s['modeText'] = text
     s['modes'] += sorted({b['type'] for b in s['buttons'] if b.get('type')})
+    if any('/' in (b['attr'] or '') for b in s['buttons']): s['modes'].append('多色題板')
     p = open_panel(*FIELD)
     if p: s['field'] = read_field_effects(p); p.save(os.path.join(d, f'{tag}_field.png')) if s['field'] else None; close(p, 'ok')
     for i, (x, y) in enumerate(found):
@@ -348,7 +360,7 @@ def snap(run, quick=False, note=None, label=None):
         p = open_panel(*MENU)
         if p:
             s['quest'] = read_menu(p)
-            if label == 'after': s['damage'] = damage_log(); device.tap(450, 1415); p = None if wait_dim(False, 2) else steady()  # closes the menu too
+            if label == 'after': s['damage'] = damage_log(); p = None if wait_dim(False, 1) else steady()  # closes the menu too
             if p: close(p, 'back')
         s['allies'] = {}
         for i, x in enumerate(SPIRIT_X):
@@ -394,8 +406,8 @@ def result(run):
         time.sleep(1.5)
     else: raise SystemExit('not on the result screen')
     t = {l['text'].replace(' ', ''): l['y'] for l in lines(im, (150, 660, 420, 920))}; v = [(l['y'], l['text'].replace(' ', '')) for l in lines(im, (450, 660, 780, 920))]
-    s = dict(t=time.strftime('%F %T'), label='result', score={k: min(v, key=lambda e: abs(e[0] - y))[1].replace('·', '.') for k, y in t.items()} if v else {}, damage=damage_log((708, 1016)))
-    device.tap(450, 1415); time.sleep(1.5); im = device.shot()
+    s = dict(t=time.strftime('%F %T'), label='result', score={re.sub('^EXC.*', 'EXCELLENT', k): next((x.replace('·', '.') for q, x in v if abs(q - y) < 18), None) for k, y in t.items()}, damage=damage_log((708, 1016)))
+    im = device.shot()
     if '問答成績' in title(im, (300, 560, 600, 620)): device.tap(450, 1016); time.sleep(1.2)
     quiz.append(os.path.join(RUNS, run, 'results.jsonl'), s); quiz.book(); return s
 
