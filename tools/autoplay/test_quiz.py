@@ -1,10 +1,23 @@
-"""python tools/autoplay/test_quiz.py — choose() picks symbol answers and the one option OCR could not read."""
+"""python tools/autoplay/test_quiz.py - picking the option by drawing the answer (no emulator needed; needs Windows' Noto Sans TC)."""
+import numpy as np
 import quiz
 
-quiz.lookup = lambda q: [(0.9, '○', 'x')]
-assert quiz.choose('q', ['×', '○', '△', '□'])[0] == 1
-assert quiz.choose('q', ['甲', '', '乙', '丙'])[0] == 1
-quiz.lookup = lambda q: [(0.9, '鹿目圓', 'x')]
-assert quiz.choose('q', ['鹿目圆', '', '乙', '丙'])[0] == 0
-assert quiz.choose('q', ['巴麻美', '美樹沙耶香', '', '曉美焰'])[0] == 2
+quiz.device.ocr = quiz.ocr = lambda images: [[] for _ in images]  # the drawing alone must decide
+opt = lambda *texts: [quiz.drawn(t) for t in texts]
+pick = lambda answer, *texts, score=0.95: quiz.choose([(score, answer, 'x')], opt(*texts))[0]
+
+assert pick('一氧化碳', '一氧化硫', '一氧化碳', '一氧化氮', '一氧化鈉') == 1  # one character apart
+assert pick('IP位置', '電話號碼', '電腦名稱', '使用者名稱', 'ＩＰ位置') == 3   # bank is half-width, the game full-width
+assert pick('6個', '１８個', '６個', '１２個', '４個') == 1
+assert pick('○', '×', '○', '△', '□') == 1
+assert pick('黑', '白', '黑', '紅', '藍') == 1
+assert pick('長頸鹿', '獅子', '老虎', '大象', '斑馬') is None                    # answer not on screen
+assert pick('黑', '白', '黑', '紅', '藍', score=0.4) is None                    # not the same question
+# an answer OCR could not read is kept as a picture
+saved = quiz.pack(quiz.drawn('鱻'))
+assert pick(saved, '魚', '羊', '鱻', '牛') == 2
+
+quiz._bank = None; quiz.LEARNED = 'does-not-exist'; quiz.HERE = 'does-not-exist'
+quiz._learn('下列何者是夏天當中最常見的水果?', '芒果')
+assert quiz.lookup('下列何者是夏天當中最常見的水果')[0][:2] == (1.0, '芒果')
 print('ok')

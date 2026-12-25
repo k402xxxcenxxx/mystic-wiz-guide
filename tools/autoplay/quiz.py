@@ -1,192 +1,390 @@
-"""Answer the on-screen 4-choice quiz: screenshot -> OCR -> wiki bank lookup -> tap.
-usage: python quiz.py [--tap] [--log FILE]   (prints question, options, chosen)
-       python quiz.py --battle --go GX GY [--rec PREFIX [SECS]]   (tap genre at full-res GX,GY, then answer as soon as the question is readable)"""
-import json, os, re, subprocess, sys, time, unicodedata, difflib, collections
+"""Answer the on-screen 4-choice quiz at a chosen speed.
+
+  python quiz.py look                       read the question on screen, print the answer (no tap)
+  python quiz.py run N [--at S] [--shots DIR]   answer N questions in a row in 問答潮 (free practice)
+  python quiz.py turn GX GY [--at S]        battle: tap the genre button at GX,GY and answer the question
+  python quiz.py learn FILE                 add answers (JSON lines {"q","a"}) to quiz-learned.jsonl
+  python quiz.py book                       learn the answers listed on the open 問答手冊 page (button on the result screen)
+  python quiz.py misses                     questions seen without a known answer
+
+--at S = tap S seconds after the four options appear (default 0.3, as fast as it gets is ~0.1).
+How it stays steady: the question text shows ~0.5 s before the options, so it is OCR'd and looked up in that gap;
+the known answer is then drawn in the game's font and compared with the four options (3 ms each, no OCR).
+Banks: the wiki's 48 000 questions (data/, node fetch-quiz.mjs) + quiz-learned.jsonl (answers the wiki lacks)."""
+import base64, collections, difflib, json, os, re, sys, time, unicodedata, zlib
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+import device
+from device import ADB, ocr
+
 HERE = os.path.dirname(os.path.abspath(__file__))
-ADB = os.path.expandvars(r'%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe')
 TMP = os.path.join(os.environ['TEMP'], 'wiz'); os.makedirs(TMP, exist_ok=True)
-Q_BOX = (30, 600, 870, 890); OPT_Y = [1017, 1148, 1279, 1409]
-if '--battle' in sys.argv:  # in-battle layout (question panel sits lower)
-    Q_BOX = (20, 670, 880, 895); OPT_Y = [1033, 1163, 1292, 1422]
+LEARNED = os.path.join(HERE, 'quiz-learned.jsonl')
+MISSES = os.path.join(HERE, 'data', 'misses.jsonl')
+LOG = os.path.join(HERE, 'data', 'answers.jsonl')
+# question text box (from the top of line 1), option centres, line pitch (full-res)
+LAYOUT = {'practice': ((40, 643, 860, 823), (1017, 1148, 1279, 1409), 45), 'battle': ((40, 695, 860, 851), (1033, 1163, 1292, 1422), 52)}
 
-def norm(s):
-    s = unicodedata.normalize('NFKC', s)
-    return re.sub(r'[\s\W_]+', '', s).lower()
+def shot(path): device.shot().save(path)  # exact screenshot to a file (battle_state, box)
 
+def norm(s): return re.sub(r'[\s\W_]+', '', unicodedata.normalize('NFKC', s)).lower()
+
+# ---- question bank -----------------------------------------------------------------------------------------
 _bank = None
+
 def bank():
     global _bank
     if _bank: return _bank
-    rows = json.load(open(os.path.join(HERE, 'data', 'quiz-四選一.json'), encoding='utf-8'))
-    items = []; idx = collections.defaultdict(list)
-    for r in rows:
-        if len(r) < 4: continue
-        q = norm(r[2]); items.append((q, r[3], r[1]))
-        for i in range(len(q) - 1): idx[q[i:i + 2]].append(len(items) - 1)
+    rows = [(r['q'], r['a']) for r in _read(LEARNED) if isinstance(r['a'], str)]  # a list = 複選題, see answer_multi
+    for kind, q, a in (('四選一', 2, 3), ('每日', 1, 2)):  # rows with a picture (每日, column 3) ask about the picture: no use here
+        f = os.path.join(HERE, 'data', f'quiz-{kind}.json')
+        if os.path.exists(f): rows += [(r[q], r[a]) for r in json.load(open(f, encoding='utf-8')) if len(r) > a and (kind != '每日' or not ''.join(r[3:]).strip())]
+    items = [(norm(q), a) for q, a in rows]; idx = collections.defaultdict(list)
+    for j, (q, _) in enumerate(items):
+        for g in {q[i:i + 2] for i in range(len(q) - 1)}: idx[g].append(j)
     _bank = (items, idx); return _bank
 
-def lookup(q):
-    items, idx = bank(); qn = norm(q)
-    cnt = collections.Counter()
-    for i in range(len(qn) - 1):
-        post = set(idx.get(qn[i:i + 2], ()))
-        for j in post: cnt[j] += 1.0 / (1 + len(post)) ** 0.5
-    best = []
-    for j, _ in cnt.most_common(60):
-        best.append((difflib.SequenceMatcher(None, qn, items[j][0]).ratio(), j))
-    best.sort(reverse=True)
-    return [(s, items[j][1], items[j][0]) for s, j in best[:3]]
+def _learn(q, a):
+    items, idx = bank(); q = norm(q); items.append((q, a))
+    for g in {q[i:i + 2] for i in range(len(q) - 1)}: idx[g].append(len(items) - 1)
 
-def note_miss(q, o):
-    # questions the wiki bank lacks -> later contrib/ draft
-    with open(os.path.join(HERE, 'data', 'misses.jsonl'), 'a', encoding='utf-8') as f:
-        f.write(json.dumps(dict(q=q, opts=o, t=time.strftime('%F %T')), ensure_ascii=False) + '\n')
+def lookup(q, n=5):
+    """[(score, answer, bank question)], best first."""
+    items, idx = bank(); qn = norm(q); cnt = collections.Counter()
+    for g in {qn[i:i + 2] for i in range(len(qn) - 1)}:
+        post = idx.get(g, ())
+        for j in post: cnt[j] += (1 + len(post)) ** -0.5
+    sm = difflib.SequenceMatcher(None, '', qn, autojunk=False); best = []
+    for j, _ in cnt.most_common(40): sm.set_seq1(items[j][0]); best.append((sm.ratio(), j))
+    best.sort(key=lambda b: (-b[0], b[1]))
+    return [(s, items[j][1], items[j][0]) for s, j in best[:n]]
 
-def shot(path):
-    with open(path, 'wb') as f: subprocess.run([ADB, 'exec-out', 'screencap', '-p'], stdout=f)
+# ---- reading the screen ------------------------------------------------------------------------------------
+def grab(): return device.view(640, 1510)  # question and options
 
-def ocr(paths):
-    r = subprocess.run(['powershell', '-NoProfile', '-File', os.path.join(HERE, 'ocr.ps1'), *paths], capture_output=True)
-    return [x['lines'] or [] for x in json.loads(r.stdout.decode('utf-8-sig') or '[]')]
+def layout(im):
+    """'practice' / 'battle', or None when this is not a question screen (then nothing may be tapped: it could be any dialog).
+    All four white option buttons with their gold rims must be where that screen has them."""
+    a = np.asarray(im.convert('L')).astype(int)[:, 175:215].mean(axis=1)
+    for k, (_, ys, _) in LAYOUT.items():
+        if all(a[y - 38:y + 39].min() > 235 and a[y - 66:y - 40].min() < 215 and a[y + 40:y + 66].min() < 215 for y in ys): return k
 
-def text_rows(im):
-    """Row bands of light text in the question panel. OCR mis-reads a multi-line block as vertical text, so each line is OCR'd alone."""
-    import numpy as np
-    a = np.asarray(im.convert('L'))[:, 40:-40] > 190
-    on = a.sum(axis=1) >= 3; rows = []; y = 0; n = len(on)
-    while y < n:
-        if on[y]:
-            y0 = y
-            while y < n and (on[y] or (y + 1 < n and on[min(n - 1, y + 6)])): y += 1
-            if y - y0 >= 18: rows.append((max(0, y0 - 6), min(n, y + 6)))
-        y += 1
-    return rows
+def text_mask(im, box): return np.asarray(im.crop(box).convert('RGB')).min(axis=2) > 165  # white text only, not the orange 正確 stamp
 
-def read_screen():
-    from PIL import Image
-    p = os.path.join(TMP, 'qs.png'); shot(p); im = Image.open(p)
-    qbox = im.crop(Q_BOX); rows = text_rows(qbox.crop((0, 0, qbox.width, qbox.height - 45)))[:4]  # drop category/score strip
-    paths = []
-    for i, (a, b) in enumerate(rows):
-        pth = os.path.join(TMP, f'ql{i}.png'); qbox.crop((0, a, qbox.width, b)).save(pth); paths.append(pth)
-    for i, y in enumerate(OPT_Y):  # one crop per option: stacked short options are otherwise read as vertical text
-        pth = os.path.join(TMP, f'qo{i}.png'); im.crop((100, y - 40, 850, y + 40)).save(pth); paths.append(pth)
-    res = ocr(paths); nq = len(rows)
-    question = ''.join(l['text'] for r in res[:nq] for l in r)
-    opts = [''.join(l['text'] for l in r) for r in res[nq:]]
-    miss = [i for i, o in enumerate(opts) if not o]
-    if miss:  # short answers (2-3 chars) sometimes come back empty: retry those crops at 2x
-        big = []
-        for i in miss:
-            c = Image.open(paths[nq + i]); pth = os.path.join(TMP, f'qo{i}x2.png'); c.resize((c.width * 2, c.height * 2)).save(pth); big.append(pth)
-        for i, r in zip(miss, ocr(big)): opts[i] = ''.join(l['text'] for l in r)
-    return question, opts
+def option_crops(im, lay): return [im.crop((160, y - 34, 800, y + 34)) for y in LAYOUT[lay][1]]
 
-def choose(question, opts):
-    hits = lookup(question)
-    if not hits or hits[0][0] < 0.6: return None, hits
-    nm = lambda s: norm(s) or re.sub(r'\s+', '', unicodedata.normalize('NFKC', s))  # symbol-only answers (○, ＋, ...) norm to ''
-    ans = nm(hits[0][1])
-    sc = [difflib.SequenceMatcher(None, ans, nm(o)).ratio() if o else 0 for o in opts]
-    k = max(range(4), key=lambda i: sc[i])
-    if sc[k] < 0.5 and [bool(o) for o in opts].count(False) == 1 and max(sc) < 0.3:
-        k = [bool(o) for o in opts].index(False); sc[k] = 1  # answer not among the 3 options OCR could read -> the unreadable one
-    return (k if sc[k] >= 0.5 else None), hits
+def ink(crop):
+    a = 255 - np.asarray(crop.convert('L')).astype(float); a[a < 70] = 0
+    ys, xs = np.where(a > 110)
+    return a[ys.min():ys.max() + 1, xs.min():xs.max() + 1] if len(xs) >= 12 else None
 
-if __name__ == '__main__' and not {'--n', '--auto', '--go'} & set(sys.argv):
-    t0 = time.time(); q, o = read_screen(); k, hits = choose(q, o)
-    if k is None and len(q) > 6: note_miss(q, o)
-    print('Q:', q); print('O:', o); print('hit:', [(round(s, 2), a) for s, a, _ in hits]); print('pick:', None if k is None else k + 1, f'{time.time()-t0:.1f}s')
-    if '--tap' in sys.argv and k is not None:
-        subprocess.run([ADB, 'shell', 'input', 'tap', '450', str(OPT_Y[k])])
+def read_question(im, lay):
+    """OCR line by line: Windows OCR reads a multi-line block as vertical text."""
+    box = im.crop(LAYOUT[lay][0]); m = text_mask(im, LAYOUT[lay][0]); h = LAYOUT[lay][2]
+    rows = [y for y in range(0, box.height - h + 1, h) if m[y:y + h].sum() > 60]
+    lines = [Image.new('RGB', (box.width + 40, h + 40), box.getpixel((2, 2))) for _ in rows]  # with less margin OCR takes a line for vertical text
+    for y, l in zip(rows, lines): l.paste(box.crop((0, y, box.width, y + h - 2)), (20, 20))
+    return ''.join(l['text'] for r in ocr(lines) for l in r)
 
-def score(im):
-    # OCR can't read the lone digit; use the number box pixels (changes only when 答對數 goes up)
-    return im.crop((770, 85, 830, 130)).convert('L').resize((12, 9)).tobytes()
+_font = None
 
-def run(n, logf):
-    """Answer n questions in a row; log JSONL. correct = on-screen 答對數 went up."""
-    from PIL import Image
-    prev = None; stats = collections.Counter()
-    p0 = os.path.join(TMP, 'qb.png'); shot(p0); prev = score(Image.open(p0))
+def drawn(text):
+    global _font
+    if _font is None: _font = ImageFont.truetype(r'C:\Windows\Fonts\NotoSansTC-VF.ttf', 40); _font.set_variation_by_axes([400])
+    _, _, r, b = _font.getbbox(text); im = Image.new('L', (int(r) + 20, int(b) + 20), 255)
+    ImageDraw.Draw(im).text((10, 5), text, font=_font, fill=0)
+    return ink(im)
+
+def _fit(a, size): return np.asarray(Image.fromarray(a.astype('uint8')).resize(size)).astype(float)
+
+def _corr(x, y):
+    x, y = x - x.mean(), y - y.mean()
+    return max(0.0, float((x * y).sum() / np.sqrt((x * x).sum() * (y * y).sum() + 1e-9)))
+
+WIDE = {c: c + 0xfee0 for c in range(0x21, 0x7f)}  # the game shows Latin letters and digits full-width
+
+def pack(a):
+    """Option picture -> text, for answers OCR cannot read ('img:WIDTH:base64' of the 32 px high picture)."""
+    w = max(8, round(32 * a.shape[1] / a.shape[0])); bits = np.packbits(_fit(a, (w, 32)) > 110)
+    return f'img:{w}:' + base64.b64encode(zlib.compress(bits.tobytes(), 9)).decode()
+
+def pictures(text):
+    if text.startswith('img:'):
+        _, w, d = text.split(':'); n = int(w) * 32
+        return [np.unpackbits(np.frombuffer(zlib.decompress(base64.b64decode(d)), 'uint8'))[:n].reshape(32, int(w)) * 255.0]
+    half = unicodedata.normalize('NFKC', text)
+    return [a for a in map(drawn, dict.fromkeys((text, half, half.translate(WIDE)))) if a is not None]
+
+def similarity(text, targets):
+    """How much each option picture looks like `text` drawn in the game's font, 0..1."""
+    return max((_similar(a, targets) for a in pictures(text)), key=max, default=[0.0] * len(targets)) if text else [0.0] * len(targets)
+
+def _similar(a, targets):
+    ra = a.shape[1] / a.shape[0]; out = []
+    for t in targets:
+        rt = t.shape[1] / t.shape[0] if t is not None else 0
+        out.append(_corr(_fit(a, (z := (max(24, int(32 * rt)), 32))), _fit(t, z)) * min(ra, rt) / max(ra, rt) if rt else 0.0)
+    # options that differ in one character (一氧化碳／一氧化硫): decide on the pixels where they differ
+    near = [i for i, v in enumerate(out) if v > max(out) - 0.25 and v > 0.4]
+    if len(near) > 1:
+        size = (max(24, int(32 * ra)), 32); pics = np.stack([_fit(targets[i], size) for i in near]); w = pics.std(axis=0); w = w > max(20, w.max() * 0.4)
+        if w.sum() > 20:
+            x = _fit(a, size)[w]; c = [_corr(x, p[w]) for p in pics]; top = max(c)
+            for i, v in zip(near, c): out[i] *= 1 if v == top else 0.75 * min(1, (0.3 + v) / (0.3 + top))
+    return out
+
+def choose(hits, inks, crops=None):
+    """hits from lookup(), option pictures -> (index or None, how sure 0..1). OCR only when the drawing is not decisive."""
+    hits = [h for h in hits if h[0] >= 0.55]
+    best = (0, None)
+    for s, ans, _ in hits:
+        if s < hits[0][0] - 0.15: break
+        v = similarity(ans, inks); o = sorted(v)
+        sure = s * o[-1] * (1 if o[-1] - o[-2] > 0.12 else 0.5)
+        if sure > best[0]: best = (sure, v.index(o[-1]))
+    if best[0] >= 0.42 or not hits or crops is None: return (best[1] if best[0] >= 0.3 else None), best[0]
+    texts = [''.join(l['text'] for l in r) for r in ocr([c.resize((c.width * 2, c.height * 2)) for c in crops])]
+    v = [difflib.SequenceMatcher(None, norm(hits[0][1]) or hits[0][1], norm(t) or t).ratio() for t in texts]
+    k = max(range(4), key=v.__getitem__)
+    if v[k] >= 0.5: return k, hits[0][0] * v[k]
+    return (best[1] if best[0] >= 0.3 else None), best[0]
+
+# ---- answering ---------------------------------------------------------------------------------------------
+def append(path, rec):
+    with open(path, 'a', encoding='utf-8') as f: f.write(json.dumps(rec, ensure_ascii=False) + '\n')
+
+def _repeated(a):
+    """The same word four times in a row: Windows OCR skips a lone character but reads this."""
+    a = 255 - a; w = a.shape[1] + 14; t = np.full((a.shape[0] + 40, w * 4 + 40), 255.0)
+    for i in range(4): t[20:20 + a.shape[0], 20 + i * w:20 + i * w + a.shape[1]] = a
+    im = Image.fromarray(t.astype('uint8')); return im.resize((im.width * 2, im.height * 2))
+
+def words(crops):
+    """[(text read as it is, text read from four copies)] for pictures of a few characters each."""
+    pad = [ImageOps.expand(c.convert('RGB'), 20, c.convert('RGB').getpixel((1, 1))) for c in crops]
+    one = ocr([c.resize((c.width * 2, c.height * 2)) for c in pad]); four = ocr([_repeated(ink(c)) for c in crops]); join = lambda r: ''.join(l['text'] for l in r)
+    return [(join(a), (t := join(b))[:len(t) // 4]) for a, b in zip(one, four)]
+
+def option_text(crops):
+    """OCR of the four options; each text is checked by drawing it, '' = not sure."""
+    out = []
+    for c, (one, four) in zip(crops, words(crops)):
+        cand = {one, four} | {one.translate(str.maketrans(k, v)) for k, v in (('工丄丨', '111'), ('=', '三'), ('工', '1'), ('囗冩卩〇', '口寫阝○'), ('十', '+'))}
+        best = max(cand, key=lambda t: similarity(t, [ink(c)])[0]); out.append(best if similarity(best, [ink(c)])[0] >= 0.6 else '')
+    return out
+
+def read_book(im):
+    """The open page of 問答手冊 (button on the result screen): [(question, right answer)]."""
+    a = np.asarray(im.convert('RGB')).astype(int)[340:1250, 95:100]; tag = np.flatnonzero(np.diff(np.r_[0, ((a.max(axis=2) < 110).mean(axis=1) > 0.7).astype(int), 0]))
+    tags = [(340 + p, 340 + q) for p, q in zip(tag[::2], tag[1::2]) if q - p >= 24]; out = []; top = 345  # the dark 答對 label left of every answer
+    for p, q in tags:
+        lines = ocr([(c := im.crop((86, top, 834, p - 8))).resize((c.width * 2, c.height * 2))])[0]; c = im.crop((178, p - 4, 694, q + 4)); one, four = words([c])[0]; a = option_text([c])[0] or re.sub('=(?=[\u4e00-\u9fff])', '三', one or four)
+        out.append((''.join(l['text'] for l in sorted(lines, key=lambda l: l['y'])).translate(str.maketrans('丨亅', '「」')), a)); top = q + 14
+    return out
+
+def learn_page(im):
+    """Learn every question of a 問答手冊 page whose answer the bank lacks or has differently -> how many."""
+    n = 0
+    for q, a in read_book(im):
+        if re.search(r'選出\d個', q): continue  # 複選題: learned while playing, the answers are not kept apart here
+        h = lookup(q); new = bool(a) and readable(q) and not (h and h[0][0] > 0.9 and any(norm(x[1]) == norm(a) for x in h if x[0] > h[0][0] - 0.03)); print('NEW  ' if new else 'known', q, '->', a or '(unreadable)')
+        if new: append(LEARNED, dict(q=q, a=a)); _learn(q, a); n += 1
+    return n
+
+def book():
+    """From the result screen: open 問答手冊, learn from both tabs, close it.
+    shortcut: reads the first page of a tab (6 questions), turn pages once a stage with more questions needs it."""
+    paper = lambda im: (p := np.asarray(im.crop((52, 400, 72, 1240)).convert('RGB')).astype(float)).std(axis=(0, 1)).max() < 25 and p[..., 0].mean() > 190 > p[..., 2].mean()  # the blank left margin
+    im = device.shot()
+    if not paper(im):
+        if '手冊' not in ''.join(l['text'] for l in ocr([im.crop((80, 420, 310, 490))])[0]): raise SystemExit('open the result screen (or 問答手冊) first')
+        for _ in range(3):  # the first taps only hurry the counting figures along
+            device.tap(194, 455); time.sleep(2)
+            if paper(im := device.shot()): break
+        else: raise SystemExit('問答手冊 did not open')
+    n = 0
+    for x in (226, 470): device.tap(x, 125); time.sleep(1); n += learn_page(device.shot())
+    time.sleep(0.5); device.tap(450, 1386); time.sleep(1.5); print(n, 'learned')
+
+def options_on(im, lay):
+    """The four option pictures when the buttons are in place and all have text, else None."""
+    if layout(im) != lay: return None
+    inks = [ink(c) for c in option_crops(im, lay)]
+    return inks if all(k is not None for k in inks) else None
+
+def answer(lay, at=0.3, timeout=10, shots=None):
+    """Wait for a question, answer it `at` seconds after its options appear. None when no question comes up."""
+    t0 = last = time.perf_counter(); q = hits = before = t_text = t_opt = None; looks = 0
+    while True:
+        t = time.perf_counter()
+        if t - t0 > timeout: return None
+        im = grab()
+        if lay == 'battle' and len(on := multi_slots(im)) >= 4:  # the six buttons come up empty first
+            if all(ink(c) is not None for c in slot_crops(im, on)): return answer_multi(at, (last + t) / 2)
+            last = t; continue
+        inks = options_on(im, lay); m = text_mask(im, LAYOUT[lay][0])
+        if inks and t_opt is None: t_opt = (last + t) / 2 if last > t0 else t  # they came up between the last two pictures
+        if not inks: last = t; t_opt = None
+        if q is None and m.sum() > 250:
+            t_text = t_text or t
+            if inks or (before is not None and (m ^ before).sum() < 0.02 * m.sum()):
+                q = read_question(im, lay)
+                if len(norm(q)) < 4: q = None
+                else: hits = lookup(q)
+        before = m
+        if q is None or not inks: continue
+        crops = option_crops(im, lay); k, sure = choose(hits, inks)
+        if k is not None and sure >= 0.5: break
+        looks += 1
+        if looks == 1: continue  # the text may still have been fading in: look again before the slow way
+        im = device.shot(); q2 = read_question(im, lay); h2 = lookup(q2); crops = option_crops(im, lay)
+        if h2 and (not hits or h2[0][0] > hits[0][0]): q, hits = q2, h2
+        k, sure = choose(hits, [ink(c) for c in crops], crops); break
+    ready = time.perf_counter() - t_opt; known = k is not None
+    if not known: k = guess(q)
+    time.sleep(max(0, t_opt + at - time.perf_counter()))
+    device.tap(450, LAYOUT[lay][1][k]); took = time.perf_counter() - t_opt
+    rec = dict(q=q, hit=round(hits[0][0], 2) if hits else 0, a=hits[0][1] if known else None, pick=k + 1, known=known, sure=round(sure, 2),
+               ready=round(ready, 3), took=round(took, 3), text_lead=round(t_opt - t_text, 3), mode=lay)
+    if not known: rec['opts'] = option_text(crops)
+    if shots: os.makedirs(shots, exist_ok=True); im.save(os.path.join(shots, f'{time.strftime("%H%M%S")}.png'))
+    rec['_crops'] = crops
+    return rec
+
+# ---- 複選題: 請選出N個答案 among six options. The wiki has none of these, so everything known was learned here -------
+SLOTS = [(x, y) for y in (1132, 1254, 1374) for x in (264, 636)]
+
+def multi_slots(im):
+    a = np.asarray(im.convert('RGB')).astype(int).min(axis=2)
+    return [k for k, (x, y) in enumerate(SLOTS) if a[y - 8:y + 13, x - 104:x - 90].min() > 235 and a[y - 60:y - 46, x - 60:x + 60].mean() < 120]
+
+def slot_crops(im, on): return [im.crop((x - 86, y - 28, x + 87, y + 28)) for x, y in (SLOTS[k] for k in on)]
+
+def wanted(im):
+    """How many options to pick: the round holes in the red plaque under the question."""
+    hole = np.asarray(im.crop((300, 1004, 600, 1005)).convert('RGB'))[0, :, 0] < 70; on = np.flatnonzero(np.diff(np.r_[0, hole.astype(int), 0]))
+    return int(((on[1::2] - on[::2]) > 25).sum())
+
+def answer_multi(at, t_opt):
+    for _ in range(5):
+        im = device.shot(); q = read_question(im, 'battle')
+        if wanted(im) and len(norm(q)) > 5: break  # still fading in otherwise
+    q = re.sub(r'[?？].*', '?', q)  # without the 請選出N個答案 line
+    on = multi_slots(im); crops = slot_crops(im, on); inks = [ink(c) for c in crops]
+    n = wanted(im); key = norm(q)
+    old = [(difflib.SequenceMatcher(None, key, norm(r['q'])).ratio(), r) for r in _read(LEARNED) if isinstance(r['a'], list)]
+    hit, known = max(old, key=lambda o: o[0], default=(0, None)); pick = []
+    if hit > 0.85:
+        for a in known['a']: v = similarity(a, inks); pick += [int(np.argmax(v))] if max(v) > 0.4 else []
+    full = len(set(pick)) == n
+    pick = (list(dict.fromkeys(pick)) + [k for k in range(len(on)) if k not in pick])[:n]  # shortcut: the rest is a plain guess
+    ready = time.perf_counter() - t_opt; time.sleep(max(0, at - ready))
+    for k in pick: device.tap(*SLOTS[on[k]]); time.sleep(0.1)
+    return dict(q=q, hit=round(hit, 2), a=known['a'] if full else None, pick=[on[k] + 1 for k in pick], known=full, ready=round(ready, 3), took=round(time.perf_counter() - t_opt, 3), mode='複選題', _crops=crops, _on=on)
+
+def multi_right(im):
+    """After the tap the right options keep a red rim; wrong picks turn blue, the rest goes."""
+    if multi_slots(im): return []  # white buttons left: not judged yet, the red ones are only the picks
+    a = np.asarray(im.convert('RGB')).astype(int); red = (a[..., 0] > 170) & (a[..., 1] < 70) & (a[..., 2] < 70)
+    return [k for k, (x, y) in enumerate(SLOTS) if all(red[y0:y0 + 14, x - 70:x + 70].any(axis=0).mean() > 0.8 for y0 in (y - 44, y + 30))]
+
+def save_multi(rec, wait=1.8):
+    """Learn all right options."""
+    end = time.perf_counter() + wait; prev = right = None; crops, on = rec.pop('_crops'), rec.pop('_on'); n = len(rec['pick'])
+    while time.perf_counter() < end and right is None:
+        now = multi_right(grab()); right = now if len(now) == n and now == prev else None; prev = now
+    rec['correct'] = None if right is None else sorted(k + 1 for k in right) == sorted(rec['pick']); rec['t'] = time.strftime('%F %T'); append(LOG, rec)
+    if right and all(k in on for k in right) and not (rec['known'] and rec['correct']):
+        c = [crops[on.index(k)] for k in right]; append(LEARNED, dict(q=rec['q'], a=[t or pack(ink(x)) for t, x in zip(option_text(c), c)]))
+    return rec
+
+def guess(q):
+    """Question not in the bank: any option not already seen to be wrong."""
+    n = norm(q); wrong = {r['pick'] for r in _read(MISSES) if r.get('correct') is False and difflib.SequenceMatcher(None, n, norm(r['q'])).ratio() > 0.9}
+    return next((i for i in range(4) if i + 1 not in wrong), 0)
+
+def _read(path): return [json.loads(l) for l in open(path, encoding='utf-8')] if os.path.exists(path) else []
+
+BALL = np.array([(190, 40, 200), (60, 160, 50), (20, 110, 200), (225, 110, 30)])  # number balls 1-4
+
+def marked(im):
+    """The option with the red target on it, or None. In battle the rows slide down after the tap, so go by the ball left of the target."""
+    a = np.asarray(im.convert('RGB')).astype(int); red = (a[..., 0] > 200) & (a[..., 1] < 110) & (a[..., 2] < 90); rows = red[960:1510, 170:280].sum(axis=1) > 6
+    on = np.flatnonzero(np.diff(np.r_[0, rows.astype(int), 0])); runs = [(960 + p, 960 + q) for p, q in zip(on[::2], on[1::2]) if q - p > 40]
+    if len(runs) != 1 or runs[0][1] - runs[0][0] > 120: return None
+    y = sum(runs[0]) // 2; ball = a[y - 30:y + 30, 72:136].reshape(-1, 3); ball = ball[ball.max(axis=1) - ball.min(axis=1) > 90]
+    if len(ball) < 600: return None
+    d = [np.median(abs(ball - b).sum(axis=1)) for b in BALL]; return int(np.argmin(d))
+
+def verdict(lay, wait=1.2):
+    """After the tap: the game stamps the right option with a red target -> its index (None when not shown)."""
+    end = time.perf_counter() + wait; prev = seen = None
+    while time.perf_counter() < end:
+        on = marked(grab()); seen = seen if on is None else on
+        if on is not None and on == prev: return on  # two frames: the 正解 letters fly across the options first
+        prev = on
+    return seen
+
+def wait_gone(lay, timeout=6):
+    """Until the answered question has left the screen (its text stays up ~1 s under the 正確 stamp)."""
+    end = time.perf_counter() + timeout
+    while time.perf_counter() < end and any(ink(c) is not None for c in option_crops(grab(), lay)): time.sleep(0.02)
+
+def readable(q): return len(norm(q)) >= 6 and len(re.findall('[\u4e00-\u9fff]', q)) >= len(q) * 0.5
+
+def save(rec, right):
+    """Log the answer. The game always shows the right option, so a question the bank lacks (or has wrong) is learned here."""
+    crops = rec.pop('_crops')
+    rec['correct'] = None if right is None else right + 1 == rec['pick']; rec['t'] = time.strftime('%F %T')
+    append(LOG, rec)
+    if not rec['known'] or rec['correct'] is False:
+        o = rec.get('opts') or option_text(crops)
+        if right is not None and readable(rec['q']): a = o[right] or pack(ink(crops[right])); append(LEARNED, dict(q=rec['q'], a=a)); _learn(rec['q'], a)
+        else: append(MISSES, dict(q=rec['q'], opts=o, pick=rec['pick'], correct=rec['correct'], bank=rec['a'], t=rec['t']))
+    return rec
+
+def run(n, at=0.3, shots=None):
+    bank(); device._shell(); device.ocr([Image.new('L', (60, 40), 255)]); done = []
     for i in range(n):
-        for _ in range(6):
-            q, o = read_screen()
-            if len(q) > 6 and all(o):
-                q2, o2 = read_screen()
-                if q2 == q and o2 == o: break
-            time.sleep(1.0)
-        else:
-            print('no question on screen; stopping'); break
-        t0 = time.time(); k, hits = choose(q, o)
-        guess = k is None
-        if guess: k = 0; note_miss(q, o)
-        subprocess.run([ADB, 'shell', 'input', 'tap', '450', str(OPT_Y[k])])
-        time.sleep(1.2)
-        p = os.path.join(TMP, 'qa.png'); shot(p); sc = score(Image.open(p))
-        correct = prev is not None and max(abs(a - b) for a, b in zip(sc, prev)) > 40
-        prev = sc
-        stats['n'] += 1; stats['hit'] += (not guess); stats['correct'] += correct
-        rec = dict(q=q, opts=o, hit=[(round(s, 2), a) for s, a, _ in hits], pick=k + 1, guess=guess, correct=correct)
-        open(logf, 'a', encoding='utf-8').write(json.dumps(rec, ensure_ascii=False) + '\n')
-        print(i + 1, 'hit' if not guess else 'GUESS', 'OK' if correct else 'WRONG', q[:30], flush=True)
-        time.sleep(2.5)
-    print(dict(stats))
+        rec = answer('practice', at, shots=shots)
+        if rec is None: print('no question on screen; stopping'); break
+        right = verdict('practice'); save(rec, right); done.append(rec); wait_gone('practice')
+        print(i + 1, 'known' if rec['known'] else 'GUESS', {True: 'OK', False: 'WRONG', None: '?'}[rec['correct']], f"{rec['took']:.2f}s (ready {rec['ready']:.2f})", rec['q'][:30], '->', rec['a'], flush=True)
+    summary(done)
+    return done
 
-if __name__ == '__main__' and '--n' in sys.argv:
-    run(int(sys.argv[sys.argv.index('--n') + 1]), os.path.join(TMP, 'quiz-log.jsonl'))
+def summary(d):
+    if not d: return
+    t = sorted(r['took'] for r in d); r = sorted(r['ready'] for r in d)
+    print(f"{len(d)} questions, known {sum(x['known'] for x in d)}, right {sum(x['correct'] is True for x in d)}; seconds after options: "
+          f"min {t[0]:.2f} median {t[len(t) // 2]:.2f} max {t[-1]:.2f}; ready at median {r[len(r) // 2]:.2f} max {r[-1]:.2f}")
 
-def battle_loop(n):
-    """Rough in-battle driver: pick first genre, answer, dismiss popups. Logs hit/guess per question."""
-    stats = collections.Counter(); logf = os.path.join(TMP, 'battle-quiz-log.jsonl')
-    for i in range(n * 3):
-        if stats['n'] >= n: break
-        q, o = read_screen()
-        if len(q) > 6 and all(o):
-            k, hits = choose(q, o)
-            for _ in range(3):  # garbled mid-animation read -> re-read before giving up
-                if k is not None: break
-                time.sleep(0.7); q, o = read_screen(); k, hits = choose(q, o)
-            guess = k is None; k = 0 if guess else k
-            if guess: note_miss(q, o)
-            subprocess.run([ADB, 'shell', 'input', 'tap', '450', str(OPT_Y[k])])
-            stats['n'] += 1; stats['hit'] += (not guess)
-            open(logf, 'a', encoding='utf-8').write(json.dumps(dict(q=q, opts=o, hit=[(round(s, 2), a) for s, a, _ in hits], pick=k + 1, guess=guess), ensure_ascii=False) + '\n')
-            print(stats['n'], 'hit' if not guess else 'GUESS', q[:30], flush=True); time.sleep(5)
-        else:
-            subprocess.run([ADB, 'shell', 'input', 'tap', '250', '1092']); time.sleep(1.5)  # genre button
-            subprocess.run([ADB, 'shell', 'input', 'tap', '450', '875']); time.sleep(2)
-    print(dict(stats))
+def turn(gx, gy, at=0.3):
+    """One battle turn: tap the genre button, answer its question."""
+    bank(); device._shell(); device.ocr([Image.new('L', (60, 40), 255)])
+    device.tap(gx, gy); rec = answer('battle', at)
+    if rec: save_multi(rec) if '_on' in rec else save(rec, verdict('battle', 1.4))
+    return rec
 
-if __name__ == '__main__' and '--auto' in sys.argv:
-    battle_loop(int(sys.argv[sys.argv.index('--auto') + 1]))
+def learn(path):
+    have = {norm(json.loads(l)['q']) for l in open(LEARNED, encoding='utf-8')} if os.path.exists(LEARNED) else set(); n = 0
+    for r in _read(path):
+        if norm(r['q']) not in have: append(LEARNED, dict(q=r['q'], a=r['a'])); have.add(norm(r['q'])); n += 1
+    print(f'{n} answers added, {len(have)} learned in total')
 
-def go(gx, gy, rec=None, secs=16, wait=0):
-    """One call per turn: tap genre (full-res gx,gy), poll until the question is readable, answer at once.
-    The model round-trips between separate calls cost seconds; the in-game speed bonus needs an answer within ~4 s.
-    wait=S holds the answer until S seconds after the genre tap (slow-answer experiments).
-    rec=PREFIX also screen-records the attack (a.sh rec) and starts recording before the answer tap."""
-    bank()  # load before the question shows up
-    subprocess.run([ADB, 'shell', 'input', 'tap', str(gx), str(gy)]); t0 = time.time()
-    k = None; q, o = '', []
-    while time.time() - t0 < 8:
-        q, o = read_screen()
-        if len(q) > 6 and sum(map(bool, o)) >= 3:
-            k, hits = choose(q, o)
-            if k is not None: break
-    if k is None:
-        print('Q:', q, 'O:', o, 'pick: None (not tapped)'); return
-    y = OPT_Y[k]
-    time.sleep(max(0, t0 + wait - time.time()))
-    if rec:
-        sh = os.path.join(HERE, 'a.sh')
-        bash = os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'), 'Git', 'bin', 'bash.exe')  # plain 'bash' resolves to WSL
-        subprocess.Popen([bash, sh, 'rec', rec, str(secs), '450', str(y)]).wait()
-    else:
-        subprocess.run([ADB, 'shell', 'input', 'tap', '450', str(y)])
-    print('Q:', q); print('pick:', k + 1, o[k], f'answered {time.time() - t0:.1f}s after genre tap')
-
-if __name__ == '__main__' and '--go' in sys.argv:
-    i = sys.argv.index('--go'); r = sys.argv.index('--rec') if '--rec' in sys.argv else None
-    go(int(sys.argv[i + 1]), int(sys.argv[i + 2]), sys.argv[r + 1] if r else None, int(sys.argv[r + 2]) if r and len(sys.argv) > r + 2 and sys.argv[r + 2].isdigit() else 16,
-       float(sys.argv[sys.argv.index('--wait') + 1]) if '--wait' in sys.argv else 0)
+if __name__ == '__main__':
+    arg = lambda k, d=None: sys.argv[sys.argv.index(k) + 1] if k in sys.argv else d
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ''
+    if cmd == 'look':
+        im = grab(); lay = layout(im)
+        if not lay: sys.exit('no question on screen')
+        q = read_question(im, lay); h = lookup(q); c = option_crops(im, lay)
+        k, sure = choose(h, [ink(x) for x in c], c); print(lay, q, [(round(s, 2), a) for s, a, _ in h[:3]], 'pick', None if k is None else k + 1, round(sure, 2))
+    elif cmd == 'run': run(int(sys.argv[2]), float(arg('--at', 0.3)), arg('--shots'))
+    elif cmd == 'turn':
+        r = turn(int(sys.argv[2]), int(sys.argv[3]), float(arg('--at', 0.3))); print(json.dumps(r, ensure_ascii=False) if r else 'no question')
+    elif cmd == 'learn': learn(sys.argv[2])
+    elif cmd == 'book': book()
+    elif cmd == 'misses':
+        for r in _read(MISSES): print(json.dumps(r, ensure_ascii=False))
+    else: sys.exit(__doc__)

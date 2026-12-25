@@ -12,7 +12,7 @@ SPIRIT_X = [113, 283, 450, 617, 783]; SPIRIT_Y = 842   # full-res centres of my 
 CLOSE = (70, 305)
 STAT_BOX = (190, 370, 820, 750)    # HP / ATK / 效果 (panel shifts up ~20px for long SS text; box covers both)
 SKILL_BOX = (60, 830, 880, 1250)   # SS1 + SS2 text
-NAME_BOX = (100, 315, 800, 395)
+NAME_BOX = (100, 321, 800, 389)
 
 def tap(x, y): subprocess.run([ADB, 'shell', 'input', 'tap', str(x), str(y)])
 
@@ -53,16 +53,16 @@ def panel_dy(im):
     """Vertical offset of the detail panel vs. the usual layout, from the orange close button at x=70.
     Cards without an SS get a shorter panel that sits ~100 px lower (2026-12-10, 火之半人馬)."""
     import numpy as np
-    col = np.asarray(im.convert('RGB')).astype(int)[240:480, CLOSE[0]]
+    col = np.asarray(im.convert('RGB')).astype(int)[120:480, CLOSE[0]]
     on = (col[:, 0] > 220) & (col[:, 1] > 120) & (col[:, 1] < 215) & (col[:, 2] < 40)
     ys = np.where(on)[0]
-    return int(ys[0]) + 240 + 45 - CLOSE[1] if len(ys) else 0
+    return int(ys[0]) + 120 + 45 - CLOSE[1] if len(ys) else 0
 
 def read_panel_image(path):
     from PIL import Image
     im = Image.open(path); ps = []; dy = panel_dy(im)
     for k, (x0, y0, x1, y1) in (('n', NAME_BOX), ('a', STAT_BOX), ('b', SKILL_BOX)):
-        p = os.path.join(TMP, f'bs_{k}.png'); im.crop((x0, y0 + dy, x1, y1 + dy)).save(p); ps.append(p)
+        p = os.path.join(TMP, f'bs_{k}.png'); im.crop((x0, y0 + dy, x1, 1290 if k == 'b' and dy < -50 else y1 + dy)).save(p); ps.append(p)  # a panel that starts higher (long scrolling SS text) also ends lower
     s = parse_panel(*ocr(ps)); s['_dy'] = dy
     return s
 
