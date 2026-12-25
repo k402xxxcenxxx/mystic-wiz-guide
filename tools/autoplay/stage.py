@@ -243,7 +243,17 @@ def name_states(im, rows, x, run_dir, tag):
 
 def read_field_effects(im):
     top, bottom = dialog(im); t = [l['text'].replace(' ', '') for l in lines(im, (60, top + 60, 840, bottom - 150))]
-    return [] if any('沒有賦予' in x for x in t) else t
+    return field_rows(t)
+
+def field_rows(t):
+    """防護領域 / 效果值:1000 / 尚有10回合 -> [{name, value, turns, text}]"""
+    out = []
+    if any('沒有賦予' in x for x in t): return out
+    for x in t:
+        v, n = re.search(r'效果值[:：]([\d,.]+)', x), re.search(r'(\d+)回合', x)
+        if not out or not (v or n) and out[-1]['turns'] is not None: out.append(dict(name=x, value=None, turns=None, text=x)); continue
+        out[-1]['text'] += ' ' + x; out[-1].update({k: re.sub('[,.]', '', m[1]) if k == 'value' else int(m[1]) for k, m in (('value', v), ('turns', n)) if m})
+    return out
 
 def read_menu(im):
     """任務狀況: figures row by row, then the missions and what else is listed."""
@@ -360,12 +370,15 @@ def snap(run, quick=False, note=None, label=None):
         p = open_panel(*MENU)
         if p:
             s['quest'] = read_menu(p)
-            if label == 'after': s['damage'] = damage_log(); p = None if wait_dim(False, 1) else steady()  # closes the menu too
+            if label == 'after':
+                D = s['damage'] = damage_log()
+                if D and (note or '').startswith('ss'): D['hits'] = [h for h in D['hits'] if 'SS' in h['type']]; s['damage'] = D if D['hits'] else None  # the log still shows the turn before
+                p = None if wait_dim(False, 1) else steady()  # closes the menu too
             if p: close(p, 'back')
-        s['allies'] = {}
+        s['allies'], s['down'] = {}, []
         for i, x in enumerate(SPIRIT_X):
             p = open_panel(x, SPIRIT_Y)
-            if not p: continue
+            if not p: s['down'].append(i + 1); continue  # the panel of a fallen spirit does not open
             q = os.path.join(d, f'{tag}_p{i + 1}.png'); p.save(q); a = battle_state.read_panel_image(q); dy = a.pop('_dy', 0); a['pos'] = i + 1; a['states'] = name_states(p, status_rows(p, 528 + dy, 750 + dy, 300, 806), 214, d, f'{tag}_p{i + 1}')
             name = a.pop('name') or f'#{i + 1}'; s['allies'][name if name not in s['allies'] else f'{name}#{i + 1}'] = a; close(p, 'x')
     quiz.append(f, s); return s
@@ -428,7 +441,9 @@ def state_changes(who, A, B):
         p, q = A.get(key), B.get(key)
         if not q: out.append(f'{who} 狀態解除：{key[0]} {p["text"]}')
         elif not p: out.append(f'{who} 新狀態：{key[0]} {q["text"]}')
-        elif p['turns'] != q['turns']: out.append(f'{who} {key[0]} 剩餘回合 {p["turns"]} → {q["turns"]}')
+        else:
+            if p['value'] != q['value']: out.append(f'{who} {key[0]} 效果值 {p["value"]} → {q["value"]}')
+            if p['turns'] != q['turns']: out.append(f'{who} {key[0]} 剩餘回合 {p["turns"]} → {q["turns"]}')
     return out
 
 def changes(a, b):
@@ -437,7 +452,7 @@ def changes(a, b):
     if (a.get('quest') or {}).get('battle') != (b.get('quest') or {}).get('battle'): say('戰鬥', (a.get('quest') or {}).get('battle'), (b.get('quest') or {}).get('battle'))
     btn = lambda s: '｜'.join('・'.join(map(str, filter(None, [x['attr'], x['genre'], x.get('type'), *x['bonus']]))) for x in s['buttons'])
     if (b.get('note') or '').startswith('ss'): say('題板', btn(a), btn(b))  # new buttons come with every question anyway
-    say('連鎖', a['chain'], b['chain']); say('模式', a['modes'], b['modes']); say('領域', a['field'], b['field'])
+    say('連鎖', a['chain'], b['chain']); say('模式', a['modes'], b['modes']); fd = lambda s: {(f['name'], None): f for f in s['field']}; out += state_changes('領域', fd(a), fd(b)); out += [f'精靈{i} 倒下' for i in b.get('down') or [] if i not in (a.get('down') or [])]
     st = lambda e: {(s['name'] or re.sub(r'\d+回合', '', s['text']), s['value']): s for s in e.get('states', [])}
     A, B = a['enemies'], b['enemies']
     if {e.get('name') for e in A} & {e.get('name') for e in B} or not (A and B):
@@ -445,7 +460,7 @@ def changes(a, b):
             who = f"敵{(x or y)['pos']} {(x or y).get('name')}"
             if not y: out.append(f'{who} 倒下'); continue
             if not x: out.append(f'{who} 出現'); continue
-            say(f'{who} HP%', round(x['hpRatio'] * 100, 1), round(y['hpRatio'] * 100, 1)); say(f'{who} 攻擊回合', x['turns'], y['turns'])
+            abs(x['hpRatio'] - y['hpRatio']) < 0.006 or say(f'{who} HP%', round(x['hpRatio'] * 100, 1), round(y['hpRatio'] * 100, 1)); say(f'{who} 攻擊回合', x['turns'], y['turns'])
             out += state_changes(who, st(x), st(y))
     else: out.append('換一戰：' + '、'.join(e.get('name') or '?' for e in b['enemies']))
     for k in (a.get('allies') or {}).keys() & (b.get('allies') or {}).keys():
@@ -467,7 +482,7 @@ def show(run):
     for i, s in enumerate(L):
         print(f"[{s['n']}] {s['t']} {s.get('label') or ''} {s.get('note') or ''}")
         if i == 0 or not ({e.get('name') for e in s['enemies']} & {e.get('name') for e in L[i - 1]['enemies']}):
-            print('  ', '戰鬥', (s.get('quest') or {}).get('battle'), '模式', s['modes'] or '一般', '領域', s['field'] or '無', '連鎖', s['chain'])
+            print('  ', '戰鬥', (s.get('quest') or {}).get('battle'), '模式', s['modes'] or '一般', '領域', '；'.join(f['text'] for f in s['field']) or '無', '連鎖', s['chain'])
             for e in s['enemies']: print(f"   敵{e['pos']} {e.get('name')}（{e.get('attr')}・{e.get('race')}）HP {e['hpRatio']:.0%} 攻擊回合 {e['turns']}", '；'.join(f"{x['name'] or x.get('icon')}：{x['text']}" for x in e.get('states', [])))
         if i:
             for c in changes(L[i - 1], s): print('   ·', c)

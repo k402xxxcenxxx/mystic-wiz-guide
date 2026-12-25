@@ -240,11 +240,12 @@ def answer(lay, at=0.3, timeout=10, shots=None):
         im = device.shot(); q2 = read_question(im, lay); h2 = lookup(q2); crops = option_crops(im, lay)
         if h2 and (not hits or h2[0][0] > hits[0][0]): q, hits = q2, h2
         k, sure = choose(hits, [ink(c) for c in crops], crops); break
-    ready = time.perf_counter() - t_opt; known = k is not None
-    if not known: k = guess(q)
+    ready = time.perf_counter() - t_opt; known = k is not None and hits[0][0] >= 0.7  # below that it was another question: 5 of 12 right, 171 of 174 above it
+    like = hits[0][1] if k is not None else None
+    if k is None: k = guess(q)
     time.sleep(max(0, t_opt + at - time.perf_counter()))
     device.tap(450, LAYOUT[lay][1][k]); took = time.perf_counter() - t_opt
-    rec = dict(q=q, hit=round(hits[0][0], 2) if hits else 0, a=hits[0][1] if known else None, pick=k + 1, known=known, sure=round(sure, 2),
+    rec = dict(q=q, hit=round(hits[0][0], 2) if hits else 0, a=like, pick=k + 1, known=known, sure=round(sure, 2),
                ready=round(ready, 3), took=round(took, 3), text_lead=round(t_opt - t_text, 3), mode=lay)
     if not known: rec['opts'] = option_text(crops)
     if shots: os.makedirs(shots, exist_ok=True); im.save(os.path.join(shots, f'{time.strftime("%H%M%S")}.png'))

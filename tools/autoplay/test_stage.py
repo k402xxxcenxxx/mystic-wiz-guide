@@ -21,4 +21,6 @@ S = lambda chain, *en: dict(chain=chain, modes=[], field=[], buttons=[], enemies
 assert stage.changes(S(1, E(1, 0.4, 3), E(2, 1.0, 2, ('鐵壁防禦', 9))), S(2, E(1, 0.9, 1, ('鐵壁防禦', 8)))) == [
     '連鎖 1 → 2', '敵1 火焰傑姆 倒下', '敵2 火焰傑姆 HP% 100.0 → 90.0', '敵2 火焰傑姆 攻擊回合 2 → 1', '敵2 火焰傑姆 鐵壁防禦 剩餘回合 9 → 8']
 assert stage.changes(S(0, E(1, 1.0, 1)), S(0, E(1, 0.6, 1), E(2, 0.6, 1)))[-1] == '敵2 火焰傑姆 出現'  # 分裂
+assert stage.field_rows(['沒有賦予任何效果']) == []
+assert [(f['name'], f['value'], f['turns']) for f in stage.field_rows(['防護領域', '效果值:1000', '尚有10回合', '重擊領域', '尚有3回合'])] == [('防護領域', '1000', 10), ('重擊領域', None, 3)]
 print('ok')
