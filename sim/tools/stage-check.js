@@ -61,17 +61,18 @@ export function perHit(hits) {
 
 if (process.argv[1]?.endsWith("stage-check.js")) {
   const d = path.join(SIM_ROOT, "..", "tools", "autoplay", "data", "stages", process.argv[2] || ""), read = (f) => (fs.existsSync(path.join(d, f)) ? fs.readFileSync(path.join(d, f), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
-  const S = read("states.jsonl"), A = read("actions.jsonl"), R = read("results.jsonl");
+  const S = read("states.jsonl"), A = read("actions.jsonl"), R = read("results.jsonl"); let compared = 0;
   if (!process.argv[2] || !S.length) { console.error("用法：node sim/tools/stage-check.js <RUN>"); process.exit(1); }
   const db = { all: load("allcards"), as: load("as"), as2: load("as2"), ss: load("ss") }, told = new Set();
   for (const a of A) {
     const before = S[a.after - 1], D = S[a.after]?.damage || (a === A.at(-1) ? R.at(-1)?.damage : null), n = Number(a.action.match(/^answer (\d)/)?.[1]);
     if (!n || !a.answer?.correct || !before?.allies || !D) continue;
-    const p = predict(before, n, a.answer.took, db), sim = perHit(p.hits);
+    compared++; const p = predict(before, n, a.answer.took, db), sim = perHit(p.hits);
     const real = perHit(D.hits.filter((h) => h.group?.startsWith("我→敵") && h.type.startsWith("AS") && h.value).map((h) => ({ by: h.by, attr: h.attr, amount: h.value })));
     for (const x of p.notes) if (!told.has(x)) { told.add(x); console.log("!", x); }
     console.log(`[${before.n}] ${a.action}（${before.buttons[n - 1].attr}、連鎖 ${before.chain}、${a.answer.took} 秒）每一下平均`);
     const say = (x) => (x ? `${Math.round(x.avg).toLocaleString()}（${x.n} 下）` : "—");
     for (const k of [...new Set([...Object.keys(real), ...Object.keys(sim)])].sort()) console.log(`  ${k}  實際 ${say(real[k])}  模擬 ${say(sim[k])}${real[k] && sim[k] ? `  ×${(real[k].avg / sim[k].avg).toFixed(2)}` : ""}`);
   }
+  if (!compared) console.log("沒有可對照的回合：要用 stage act <RUN> answer N 記錄（不加 --quick，auto 也不行），而且要答對。");
 }

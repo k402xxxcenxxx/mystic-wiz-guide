@@ -15,6 +15,36 @@
 ## 用法
 問「X 活動 Y 關怎麼打」→ 查 GameWith / 巴哈的攻略與別人隊伍 → 對照 `my-box.md` 找替代 → 寫成 `guides/<活動>-<關卡>.md`。
 
+## 工具：一個入口 `python tools/wiz.py`
+不加參數會打開網頁工具箱：戰鬥模擬器、卡片與結晶搜尋、題庫搜尋、傷害試算、關卡紀錄，以及巴哈整理文裡其他工具的連結。只有這台電腦連得到。
+下面的指令需要 BlueStacks 開著遊戲。
+
+### 自動答題（可以指定秒數）
+```
+python tools/wiz.py quiz run 10 --at 0.5       # 問答潮（免費練習）連答 10 題，選項出現後 0.5 秒作答
+python tools/wiz.py quiz turn 258 1092 --at 1  # 戰鬥中點左上題板，1 秒作答
+python tools/wiz.py quiz book                  # 開著結算的「問答手冊」時，把答案學起來
+python tools/wiz.py quiz misses                # 遇過但題庫沒有答案的題目
+```
+- 2026-12-25 實機量到：指定 0.5／0.7／1.0／1.5 秒，誤差約 0.001 秒。最快約 0.3 秒；題庫沒有的題目要多讀選項，約 0.7～0.8 秒。
+- 題庫＝中文維基（`wiz.py update` 更新）＋ `tools/autoplay/quiz-learned.jsonl`（維基沒有、實戰學到的）。沒把握的題目會用猜的，結果標成 `known: false`。
+- 看圖作答的題目不支援，只能猜。
+
+### 關卡狀態紀錄
+```
+python tools/wiz.py stage act 塔8 answer 1 --at 0.5  # 記錄操作前 → 答左上題板 → 記錄操作後（動作還有 ss N、target N）
+python tools/wiz.py stage auto 塔8 5 --attr 水       # 連打 5 回合，只做快速記錄
+python tools/wiz.py stage result 塔8                 # 停在結算畫面：成績、最後一回合的傷害、學問答手冊的答案
+python tools/wiz.py stage show 塔8                   # 每一步變了什麼（網頁「關卡紀錄」也看得到，附截圖）
+python tools/wiz.py stage start 塔8 3                # 第 3 個狀態轉成模擬器的 --start 檔
+python tools/wiz.py check 塔8                        # 實際傷害跟模擬器逐下比對
+```
+- 記錄內容：特殊模式、領域（名稱、數值、剩餘回合）、連鎖、題板、每個敵人（屬性、種族、HP%、攻擊回合、異常與強化狀態）、每隻精靈（HP、攻擊、狀態、充能）、逐下傷害。
+- 完整記錄一次約 22 秒，傷害履歷很長時更久；`--quick` 約 10 秒，不讀精靈、選單和傷害。
+- 逐下傷害會跟遊戲的合計核對，不符會寫「有漏讀」。敵人 HP 是從血條量的百分比，不是數字。
+- 不認得的狀態圖示會把小圖存在紀錄資料夾，用 `stage icon` 命名一次就會記住。
+- `check` 目前和實戰有差距（例如連擊的分攤方式），原因見 `tools/MECHANICS.md`。
+
 ## 讀帳號有哪些卡
 ```
 python tools/autoplay/box.py cards --acct test    # 持有卡片＋保管庫 → box/test/cards.tsv

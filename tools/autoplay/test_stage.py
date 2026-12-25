@@ -1,5 +1,6 @@
 """python tools/autoplay/test_stage.py — the battle-state reader on saved screens (values read by eye), no emulator needed."""
 import os
+import numpy as np
 from PIL import Image
 import stage
 HERE = os.path.dirname(os.path.abspath(__file__)); V = os.path.join(HERE, '..', '..', 'sim', 'runs', 'validate', 'story')
@@ -23,4 +24,9 @@ assert stage.changes(S(1, E(1, 0.4, 3), E(2, 1.0, 2, ('鐵壁防禦', 9))), S(2,
 assert stage.changes(S(0, E(1, 1.0, 1)), S(0, E(1, 0.6, 1), E(2, 0.6, 1)))[-1] == '敵2 火焰傑姆 出現'  # 分裂
 assert stage.field_rows(['沒有賦予任何效果']) == []
 assert [(f['name'], f['value'], f['turns']) for f in stage.field_rows(['防護領域', '效果值:1000', '尚有10回合', '重擊領域', '尚有3回合'])] == [('防護領域', '1000', 10), ('重擊領域', None, 3)]
+
+# scrolling a list of hits that all look alike: the shift nearest to the swipe, and 0 at the end of the list
+rows = np.tile(np.random.default_rng(1).integers(0, 255, (121, 40)), (20, 1)); assert stage.scrolled(rows[:1090], rows[615:1705]) == 615 and stage.scrolled(rows[:1090], rows[:1090]) == 0
+# quick states have no battle number: that is not a change
+q = dict(chain=0, modes=[], field=[], buttons=[], enemies=[]); assert stage.changes(dict(q, quest={'battle': '1/1'}), q) == [] and stage.changes(dict(q, quest={'battle': '1/2'}), dict(q, quest={'battle': '2/2'})) == ['戰鬥 1/2 → 2/2']
 print('ok')

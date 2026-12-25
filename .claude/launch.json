@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "wiz", "runtimeExecutable": "python", "runtimeArgs": ["tools/wiz.py", "web", "--no-open"], "port": 8765 }
+  ]
+}

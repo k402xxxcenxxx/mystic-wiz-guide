@@ -8,6 +8,7 @@ import { setAssetMagic } from "../potfx.js";
 import { createStageEditor, customStages } from "./stage-editor.js";
 import { createHandsEditor } from "./hands-editor.js";
 import { createPlans } from "./plans.js";
+import { decodeTeam, encodeTeam } from "./tools-core.js";
 
 const $ = (id) => document.getElementById(id);
 const getJson = (p) => fetch(p, { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error(p + " " + r.status); return r.json(); });
@@ -94,18 +95,30 @@ function readRules() {
 }
 
 // ---------- 匯出／匯入隊伍：文字（給人看）＋ JSON（卡片與結晶資料一起附上，別人或模擬器 cli 不用再查維基）----------
+// 維基連結「卡片資料/Ex<編號>」的編號就是 cardFinder 用的結晶編號
+const crystalId = (name) => decodeURIComponent(db.crystals[name]?.wiki || "").match(/卡片資料\/Ex(\d+)/)?.[1];
+const crystalName = (id) => Object.keys(db.crystals).find((k) => crystalId(k) === id);
 $("teamExport").onclick = async () => {
   const t = team.read(), all = [...t.team, t.helper].filter(Boolean);
   const out = { ...t, cards: Object.fromEntries(all.map((x) => [x.card, db.cards[x.card]])), crystals: Object.fromEntries(all.flatMap((x) => x.crystals || []).map((k) => [k, db.crystals[k]])) };
-  $("teamText").value = teamText(t, db) + "\n\n" + JSON.stringify(out);
+  $("teamText").value = teamText(t, db) + "\n\ncardFinder：" + encodeTeam(t, crystalId) + "\n\n" + JSON.stringify(out);
   $("teamIO").open = true;
-  try { await navigator.clipboard.writeText($("teamText").value); $("teamMsg").textContent = "已複製到剪貼簿。"; } catch { $("teamMsg").textContent = "請手動複製下面的內容。"; }
+  const noId = all.flatMap((x) => x.crystals || []).filter((k) => !crystalId(k)), note = noId.length ? `cardFinder 連結不含 ${noId.join("、")}（查不到編號）。` : "";
+  try { await navigator.clipboard.writeText($("teamText").value); $("teamMsg").textContent = "已複製到剪貼簿。" + note; } catch { $("teamMsg").textContent = "請手動複製下面的內容。" + note; }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: "application/json" }));
   a.download = "wiz-team.json"; a.click();
 };
 $("teamImport").onclick = async () => {
   const s = $("teamText").value, i = s.indexOf("{"), j = s.lastIndexOf("}");
+  const cf = i < 0 && decodeTeam(s, crystalName);
+  if (cf) {
+    $("teamMsg").textContent = "匯入 cardFinder 隊伍中（會查維基）…";
+    await setTeam(cf); $("start").value = ""; refreshHands();
+    const lost = [...cf.team, cf.helper].filter((x) => x && !db.cards[x.card]).map((x) => x.card);
+    $("teamMsg").textContent = "隊伍已匯入。" + (lost.length ? `讀不到卡片 ${lost.join("、")}。` : "") + (cf.unknown.length ? `找不到結晶編號 ${cf.unknown.join("、")}（結晶清單還在讀的話，等一下再匯入一次）。` : "");
+    return;
+  }
   if (i < 0) { $("teamIO").open = true; $("teamMsg").textContent = "把匯出的內容貼進下面的框，再按一次「匯入隊伍」。"; return; }
   try {
     const t = JSON.parse(s.slice(i, j + 1));

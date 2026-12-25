@@ -4,7 +4,7 @@
   python stage.py act RUN ACTION [--quick]            state before, do the action, state after. ACTION is one of
         answer N [--at S]    genre button N (1-4: top-left, top-right, bottom-left, bottom-right), answered S seconds after the options show
         ss N [1|2]           spirit N uses its skill (2 = second stage when both can be used)
-        target N             focus enemy N (left to right)
+        target N             all aim at enemy N (left to right), a double tap
   python stage.py auto RUN TURNS [--attr 水] [--at S]  that many turns in a row with quick states, on a button of that attribute if there is one
   python stage.py result RUN                          on the result screen: score, hits of the last turn, learn from 問答手冊
   python stage.py show RUN                            what changed from state to state
@@ -302,6 +302,14 @@ def log_rows(im):
     out += [('turn', l['y'], int(m[1]), int(m[2])) for l in device.ocr([im])[0] if (m := re.search(r'第(\d+)戰(\d+)回合', l['text'].replace(' ', '')))]
     return sorted(out, key=lambda r: r[1])
 
+def scrolled(a, b, usual=610):
+    """How far the list moved from picture a to b. Hits that look alike fit at every row height: of the good fits take the one nearest to
+    what the swipe usually does (slow, so the list does not glide on). shortcut: a last page of more than 7 equal hits stays ambiguous; damage_log then reports ok = False."""
+    c = np.array([abs(a[d:] - b[:len(b) - d]).mean() for d in range(900)])
+    if c[0] < 0.3: return 0  # the end of the list
+    low = [d for d in range(1, 899) if c[d] <= c[d - 1] and c[d] <= c[d + 1] and c[d] < c.min() + 3]
+    return min(low, key=lambda d: abs(d - usual)) if low else int(c.argmin())
+
 def folded(im, y):
     """The arrow on the 詳細 button of a group: down = its rows are hidden."""
     w = (np.asarray(im.crop((706, y - 14, 740, y + 20)).convert('RGB')).min(axis=2) > 200).sum(axis=1); ys = np.flatnonzero(w)
@@ -310,22 +318,34 @@ def folded(im, y):
 def damage_log(at=(194, 1248)):
     """The newest turn of 傷害履歷 hit by hit (at = its button; the menu must be open): {battle, turn, hits: [{group, by, to, type, attr, value}], totals, ok}.
     ok = the hits of every group add up to the game's own total."""
-    device.tap(*at); time.sleep(1.0); rows, off, top, taps = {}, 0, None, 0; grey = lambda im: np.asarray(im.crop((370, 250, 740, 1340)).convert('L')).astype(int)
+    device.tap(*at); time.sleep(1.0); rows, off, top, taps, waits = {}, 0, None, 0, 0; grey = lambda im: np.asarray(im.crop((160, 250, 740, 1340)).convert('L')).astype(int)[:, ::4]
+    def still():
+        """The list when it has stopped gliding."""
+        p = device.shot()
+        for _ in range(12):
+            time.sleep(0.12); q = device.shot()
+            if abs(grey(p) - grey(q)).mean() < 0.3: break
+            p = q
+        return q
+    im = still()
     for _ in range(40):
-        im = device.shot(); R = log_rows(im); heads = [r for r in R if r[0] == 'turn']
+        R = log_rows(im); heads = [r for r in R if r[0] == 'turn']
         if top is None:
             if not heads: break  # nothing logged yet
             top = heads[0]
         end = next((r[1] for r in heads if r[2:] != top[2:]), 9999); R = [r for r in R if r[1] < end and r[0] != 'turn']
-        fold = next((r for r in R if r[0] == 'sum' and r[1] < 1300 and folded(im, r[1])), None)
-        if fold and taps < 8: device.tap(684, fold[1]); time.sleep(0.5); taps += 1; continue
+        fold = [r[1] for r in R if r[0] == 'sum' and r[1] < 1300 and folded(im, r[1])]
+        if fold and taps < 8:  # from the bottom up: opening one does not move those above it
+            for y in fold[::-1]: device.tap(684, y); time.sleep(0.25)
+            im = still(); taps += 1; continue
+        if R and R[-1][0] == 'sum' and R[-1][1] < 1100 and not folded(im, R[-1][1]) and waits < 8: waits += 1; im = still(); continue  # its rows are still unfolding
         for r in R:  # rows by their place in the whole list: neighbouring pictures overlap
-            if 300 < r[1] < 1290 and not any(abs(r[1] + off - y) < 25 for y in rows): rows[r[1] + off] = r
+            y = next((y for y in rows if abs(r[1] + off - y) < 25), r[1] + off)
+            if 300 < r[1] < 1290 and (y not in rows or r[0] == rows[y][0] == 'sum' and len(r[2]) > len(rows[y][2])): rows[y] = r  # OCR sometimes loses part of a heading
         if end < 9999: break
-        device.adb('shell', 'input', 'swipe', '450', '1200', '450', '750', '700'); time.sleep(0.6); a, b = grey(im), grey(device.shot())
-        moved = min(range(0, 700, 1), key=lambda d: abs(a[d:] - b[:len(b) - d]).mean())
+        device.adb('shell', 'input', 'swipe', '450', '1150', '450', '550', '1500'); new = still(); moved = scrolled(grey(im), grey(new))
         if moved < 3: break
-        off += moved
+        off += moved; im = new
     for _ in range(4):  # 關閉; a tap while the list still glides only stops it
         device.tap(450, 1415); time.sleep(0.8); t = np.asarray(device.shot().crop((130, 125, 330, 155)).convert('RGB')).astype(int).mean(axis=(0, 1))
         if not (t[1] > 60 and t[1] > 2 * t[0]): break  # the green title bar is gone
@@ -381,16 +401,17 @@ def snap(run, quick=False, note=None, label=None):
             if not p: s['down'].append(i + 1); continue  # the panel of a fallen spirit does not open
             q = os.path.join(d, f'{tag}_p{i + 1}.png'); p.save(q); a = battle_state.read_panel_image(q); dy = a.pop('_dy', 0); a['pos'] = i + 1; a['states'] = name_states(p, status_rows(p, 528 + dy, 750 + dy, 300, 806), 214, d, f'{tag}_p{i + 1}')
             name = a.pop('name') or f'#{i + 1}'; s['allies'][name if name not in s['allies'] else f'{name}#{i + 1}'] = a; close(p, 'x')
+    L = quiz._read(f); s['changes'], s['hits'] = changes(L[-1], s) if L else [], damage_text(s['damage']) if s.get('damage') else []  # as text, for the web page
     quiz.append(f, s); return s
 
 def act(run, action, quick=False, at=0.3):
     d = os.path.join(RUNS, run); L = quiz._read(os.path.join(d, 'states.jsonl')); words = action.split(); kind = words[0]; n = int(words[1])
-    if not L or L[-1].get('label') != 'after' or not (quick or L[-1].get('allies')) or time.time() - time.mktime(time.strptime(L[-1]['t'], '%Y-%m-%d %H:%M:%S')) > 120: snap(run, quick, label='before')
+    if not L or not L[-1].get('label') or not (quick or L[-1].get('allies')) or time.time() - time.mktime(time.strptime(L[-1]['t'], '%Y-%m-%d %H:%M:%S')) > 120: snap(run, quick, label='before')
     if not ready(device.shot()): raise SystemExit('not on the genre-select screen')
     rec = dict(action=action)
     if kind == 'answer': rec['answer'] = quiz.turn(*GENRE[n - 1], at)
     elif kind == 'target':
-        x, y = orbs(device.shot())[n - 1]; device.adb('shell', 'input', 'swipe', *map(str, (x + 110, y - 190, x + 110, y - 190, 700)))
+        x, y = orbs(device.shot())[n - 1]; device.adb('shell', f'input tap {x + 110} {y - 190}; input tap {x + 110} {y - 190}')  # one tap or a long press only opens its panel
     elif kind == 'ss':
         p = open_panel(SPIRIT_X[n - 1], SPIRIT_Y)
         if not p: raise SystemExit('the spirit panel did not open')
@@ -410,6 +431,7 @@ def act(run, action, quick=False, at=0.3):
 
 def result(run):
     """On the result screen: 通關成績 (answers, average answer time, EXCELLENT), the hits of the last turn, then learn from 問答手冊."""
+    os.makedirs(os.path.join(RUNS, run), exist_ok=True)
     title = lambda im, box: ''.join(l['text'] for l in device.ocr([im.crop(box)])[0]).replace(' ', '')
     for _ in range(12):  # rewards and counting figures first
         im = device.shot()
@@ -419,7 +441,7 @@ def result(run):
         time.sleep(1.5)
     else: raise SystemExit('not on the result screen')
     t = {l['text'].replace(' ', ''): l['y'] for l in lines(im, (150, 660, 420, 920))}; v = [(l['y'], l['text'].replace(' ', '')) for l in lines(im, (450, 660, 780, 920))]
-    s = dict(t=time.strftime('%F %T'), label='result', score={re.sub('^EXC.*', 'EXCELLENT', k): next((x.replace('·', '.') for q, x in v if abs(q - y) < 18), None) for k, y in t.items()}, damage=damage_log((708, 1016)))
+    s = dict(t=time.strftime('%F %T'), label='result', score={re.sub('^EXC.*', 'EXCELLENT', k): next((x.replace('·', '.') for q, x in v if abs(q - y) < 18), None) for k, y in t.items()}, damage=damage_log((708, 1016))); s['hits'] = damage_text(s['damage']) if s['damage'] else []
     im = device.shot()
     if '問答成績' in title(im, (300, 560, 600, 620)): device.tap(450, 1016); time.sleep(1.2)
     quiz.append(os.path.join(RUNS, run, 'results.jsonl'), s); quiz.book(); return s
@@ -449,7 +471,8 @@ def state_changes(who, A, B):
 def changes(a, b):
     """Human-readable differences between two states."""
     out = []; say = lambda what, x, y: out.append(f'{what} {x} → {y}') if x != y else None
-    if (a.get('quest') or {}).get('battle') != (b.get('quest') or {}).get('battle'): say('戰鬥', (a.get('quest') or {}).get('battle'), (b.get('quest') or {}).get('battle'))
+    q = [(x.get('quest') or {}).get('battle') for x in (a, b)]
+    if all(q): say('戰鬥', *q)  # quick states do not read it
     btn = lambda s: '｜'.join('・'.join(map(str, filter(None, [x['attr'], x['genre'], x.get('type'), *x['bonus']]))) for x in s['buttons'])
     if (b.get('note') or '').startswith('ss'): say('題板', btn(a), btn(b))  # new buttons come with every question anyway
     say('連鎖', a['chain'], b['chain']); say('模式', a['modes'], b['modes']); fd = lambda s: {(f['name'], None): f for f in s['field']}; out += state_changes('領域', fd(a), fd(b)); out += [f'精靈{i} 倒下' for i in b.get('down') or [] if i not in (a.get('down') or [])]
