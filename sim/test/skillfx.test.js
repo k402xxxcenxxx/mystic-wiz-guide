@@ -98,7 +98,7 @@ test("引擎：回復、延遲、毒", () => {
 function team(cards, enemies = [{ pos: "中", attr: "雷", hp: 1e9 }]) {
   const db = { cards: {}, crystals: {} };
   cards.forEach((c, i) => { db.cards[i + 1] = { id: i + 1, name: "卡" + (i + 1), short: "卡" + (i + 1), attr: ["火"], race: "戰士", base: { hp: 10000, atk: 10000 }, potentials: [], ...c }; });
-  const st = buildParty({ team: cards.map((_, i) => ({ card: i + 1, pots: 0 })) }, db);
+  const st = buildParty({ team: cards.map((_, i) => ({ card: i + 1, pots: 0 })) }, db, { basicAttack: false }); // 只驗單一技能，不讓隊友的普通攻擊混進來
   startBattle(st, { name: "t", enemies }, 1);
   st.party.forEach((u) => { u.charge = 9; });
   return st;
@@ -815,7 +815,7 @@ test("AS：連擊段升級（7連擊並提升、則連續攻擊N次、又再連�
 test("引擎：hitsIf 在 HP 夠低時改打 10 連擊並加重", () => {
   const fx = parseAS("連續攻擊敵方單體3次（效果值：50），HP20%以下時可連續攻擊10次且再加重傷害（效果值：1000）").fx;
   const run = (hp) => { const st = team([{ as1: { fx } }]); st.party[0].hp = hp; runTurn(st, { ss: [], answer: { color: "火" } }); return dealt(st); };
-  assert.ok(run(1000) > run(10000) * 10); // 10 連擊 × (100+1000+50)% 對 3 連擊 × 150%
+  assert.ok(run(1000) > run(10000) * 7); // (100+1000+50)% 分 10 下 對 150% 分 3 下
 });
 test("AS：分散攻擊[300%平均分散]＝全體平分的 200% 加成", () => {
   const r = parseAS("3連鎖時可對敵方全體發動分散攻擊 [300% 平均分散]");

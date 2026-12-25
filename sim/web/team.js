@@ -19,7 +19,7 @@ const ATTR_COLOR = { 火: "#e5533d", 水: "#3d8fe5", 雷: "#e5b83d", 光: "#d8d2
 
 // 手建卡片的潛能沒有 label，從效果組一個看得懂的說明
 function fxLabel(f) {
-  const who = f.filter?.sub ? "複屬性隊友" : f.filter?.attr ? `${f.filter.attr}屬隊友` : "全體隊友";
+  const who = f.filter?.sub ? "複屬性隊友" : f.filter?.pure ? `純${f.filter.pure}屬隊友` : f.filter?.attr ? `${f.filter.attr}屬隊友` : "全體隊友";
   const stat = f.stat === "atk" ? "攻擊" : "HP";
   switch (f.type) {
     case "teamStat": return `${who} ${stat} +${f.value}${f.bonusAt5 ? `（5 屬性再 +${f.bonusAt5}）` : ""}${f.needAttrs ? "（5 屬性時）" : ""}`;

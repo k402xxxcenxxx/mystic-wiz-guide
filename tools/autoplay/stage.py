@@ -365,8 +365,10 @@ def ready(im):
     """Genre-select screen: nothing dimmed and the four pale buttons are there."""
     if dimmed(im): return False
     a = np.asarray(im.convert('RGB')).astype(int)
-    if a[1552:1592, 20:112, 0].mean() < 160: return False
-    return all(a[y - 52:y - 40, x + 60:x + 130].min(axis=2).mean() > 110 for x, y in GENRE)
+    m = a[1552:1592, 20:112].mean(axis=(0, 1))
+    if m[0] < 160 or m[0] < m[1] + 25: return False  # the red 選單 button; the result screen is only pale there
+    above, below = ([a[y + d:y + d + 12, x + 60:x + 130].min(axis=2).mean() for x, y in GENRE] for d in (-52, 52))
+    return min(above) > 110 or min(map(max, above, below)) > 170  # the logo of an event genre covers the spot above; glowing attacks reach 156
 
 def snap(run, quick=False, note=None, label=None):
     d = os.path.join(RUNS, run); os.makedirs(d, exist_ok=True); f = os.path.join(d, 'states.jsonl'); n = len(quiz._read(f)); tag = f'{n:03d}'
@@ -387,7 +389,7 @@ def snap(run, quick=False, note=None, label=None):
         if p: p.save(os.path.join(d, f'{tag}_e{i + 1}.png')); e.update(read_enemy(p, d, f'{tag}_e{i + 1}')); close(p, 'ok')
         s['enemies'].append(e)
     if not quick:
-        p = open_panel(*MENU)
+        p = open_panel(*MENU) or open_panel(*MENU)  # the first tap can fall into the entry animation of a battle
         if p:
             s['quest'] = read_menu(p)
             if label == 'after':

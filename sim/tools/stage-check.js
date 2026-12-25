@@ -2,7 +2,6 @@
 // 把 tools/autoplay/stage.py 錄到的回合丟進模擬器重算，跟遊戲「傷害履歷」對照每位精靈 AS 每一下的平均傷害。
 // 用法：node sim/tools/stage-check.js <RUN>        （tools/autoplay/data/stages/<RUN>）
 // 卡片依名字從維基快照找（sim/data/wiki/，先跑 wiki-cards.js 與 wiki-snapshot.js）；敵人 HP 設很大、實戰打死會換目標，所以只比每一下。
-// 已知差異：模擬器照 main 的規則「AS 連擊每一下都是完整效果值」，實測是平分到每一下（tools/MECHANICS.md）。
 // shortcut: 每回合獨立重算，前幾回合留下的強化只看得到畫面上的 HP／連鎖；要驗證整串手順時改用 cli.js --start。
 import fs from "node:fs";
 import path from "node:path";

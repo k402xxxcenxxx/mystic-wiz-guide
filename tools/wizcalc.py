@@ -25,7 +25,7 @@ def ss(atk, pct, mult=1.0, a=1.0):
 
 
 def as_(atk, eff, chain=0, mult=1.0, a=1.0):
-    return atk * (100 + eff) / 100 * (1 + chain / 100) * mult * a
+    return atk / 2 * (100 + eff) / 100 * (1 + chain / 100) * mult * a  # 攻擊力÷2，連擊是全部下數的合計（實測，見 MECHANICS.md）
 
 
 # ---- 隊伍資料（雷融合隊，2026-11-29）----
@@ -96,7 +96,7 @@ def battle1(hp, atk):
     print("\n一次答題的 AS（打鎖定目標；C≈5；雷屬性對目標屬性的倍率另乘）：")
     parts = {
         "拉吉特 AS（2300＋答題倍率×2，0 結晶）": as_(atk["拉吉特"], 2300, 5, AS_MULT * 2),
-        "純粹夢魔 AS（5 連擊 × 1150）": 5 * as_(atk["純粹夢魔"], 1150, 5, AS_MULT),
+        "純粹夢魔 AS（1150，5 連擊合計）": as_(atk["純粹夢魔"], 1150, 5, AS_MULT),
         "幫手莉菲爾 AS（100，<20C）": as_(atk["幫手莉菲爾"], 100, 5, AS_MULT),
         "美幌 AS（被拉吉特降成 0.1 倍）": as_(atk["美幌"], 100, 5, AS_MULT * 0.1),
     }

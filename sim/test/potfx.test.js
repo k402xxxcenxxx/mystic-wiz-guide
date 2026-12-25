@@ -87,6 +87,9 @@ test("潛能：傷害倍率加 HP、答對 N 色倍率", () => {
 test("潛能：複屬性／種族／特殊技能型態／隊長加成的隊友能力值", () => {
   assert.deepEqual(P("提升複屬性為闇屬性的全體隊友600攻擊力").fx, [{ type: "teamStat", stat: "atk", value: 600, filter: { subAttr: "闇" } }]);
   assert.equal(P("提升複屬性為雷屬性的全體隊友200攻擊力和HP、COST-10").fx.length, 2);
+  assert.deepEqual(P("純屬性「火」的全體隊友HP上升300點").fx, [{ type: "teamStat", stat: "hp", value: 300, filter: { pure: "火" } }]);
+  assert.deepEqual(P("擁有複屬性之全體隊友HP上升600點").fx, [{ type: "teamStat", stat: "hp", value: 600, filter: { sub: true } }]);
+  assert.deepEqual(P("純屬性「水」全體隊友的攻擊力上升400點").fx, [{ type: "teamStat", stat: "atk", value: 400, filter: { pure: "水" } }]);
   assert.deepEqual(P("提升隊伍中魔族與術士種族的全體隊友300點HP").fx, [{ type: "teamStat", stat: "hp", value: 300, filter: { race: ["魔族", "術士"] } }]);
   assert.deepEqual(P("提升種族為亞人、物質全體隊友的攻擊力300點").fx[0].filter, { race: ["亞人", "物質"] });
   assert.deepEqual(P("種族為龍族、戰士的全體隊友攻擊力和HP上升500點").fx.map((f) => f.filter.race), [["龍族", "戰士"], ["龍族", "戰士"]]);
@@ -143,6 +146,11 @@ test("引擎：答對 N 色倍率、縮短 SS 回合數、特殊技能型態隊�
   assert.equal(fired([{ type: "ssCdCut", skills: ["*"], afterFirst: true, value: 1 }], 0), false, "第一次不縮短");
   assert.equal(fired([{ type: "ssCdCut", skills: ["*"], afterFirst: true, value: 1 }], 1), true);
 });
+test("modelSkills：快取的卡重新解析，保留技能類型", async () => {
+  const { modelSkills } = await import("../wiki.js");
+  const c = modelSkills({ source: "wiki", ss1: { type: "回復", text: "回復全體隊友的HP（效果值：25）", fx: [] }, potentials: [{ text: "純屬性「水」全體隊友的HP上升400點", fx: [{ type: "teamStat", stat: "hp", value: 400 }] }] });
+  assert.equal(c.ss1.type, "回復"); assert.equal(c.ss1.fx[0].pct, 25); assert.deepEqual(c.potentials[0].fx[0].filter, { pure: "水" });
+});
 test("引擎：特殊技能型態隊友／隊長加成、種族隊友能力值", () => {
   const hpOf = (potFx, mate = {}) => {
     const db = { cards: { 1: { id: 1, name: "A", short: "A", attr: ["火"], race: "戰士", base: { hp: 10000, atk: 10000 }, potentials: [{ fx: potFx }] }, 2: { id: 2, name: "B", short: "B", attr: ["水"], race: "魔族", base: { hp: 10000, atk: 10000 }, potentials: [], ...mate } }, crystals: {} };
@@ -150,6 +158,8 @@ test("引擎：特殊技能型態隊友／隊長加成、種族隊友能力值",
     return [maxHp(st, st.party[0]), maxHp(st, st.party[1])];
   };
   assert.deepEqual(hpOf([{ type: "teamStat", stat: "hp", value: 500, filter: { race: ["魔族", "術士"] } }]), [10000, 10500]);
+  assert.deepEqual(hpOf([{ type: "teamStat", stat: "hp", value: 400, filter: { pure: "水" } }]), [10000, 10400], "純屬性：單屬性水的隊友");
+  assert.deepEqual(hpOf([{ type: "teamStat", stat: "hp", value: 400, filter: { pure: "水" } }], { attr: ["水", "闇"] }), [10000, 10000], "純屬性：複屬性的隊友不加");
   assert.deepEqual(hpOf([{ type: "teamStat", stat: "hp", value: 100, bonusLeader: 300 }]), [10400, 10400], "擁有者是隊長（第 1 位）時全隊加成");
   assert.deepEqual(hpOf([], { potentials: [{ fx: [{ type: "teamStat", stat: "hp", value: 100, bonusLeader: 300 }] }] }), [10100, 10100], "擁有者不是隊長就沒加成");
   assert.deepEqual(hpOf([{ type: "teamStat", stat: "hp", value: 100, bonusSS: 50 }]), [10150, 10150], "擁有者在特殊技能型態（未進 L）時加成");

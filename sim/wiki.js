@@ -118,7 +118,7 @@ export function modelSkills(card) {
   for (const [k, prefix, parse] of [["ss1", "特殊技能", parseSS], ["ss2", "特殊技能2", parseSS], ["as1", "答題技能", parseAS], ["as2", "答題技能2", parseAS]]) {
     const sk = card[k];
     if (!sk || !sk.text) continue;
-    sk.type = catOf(prefix);
+    sk.type = catOf(prefix) || sk.type || ""; // wiki-card.js 建的卡沒有 skillCats，類型寫在技能上
     if (sk.type === "無" || /^(答題技能|特殊技能)：無$/.test(sk.text)) { delete card[k]; continue; } // 這張卡沒有這個技能
     const r = parse(sk.text, { type: sk.type });
     sk.fx = r.fx; sk.parse = { status: r.status, rest: r.rest, note: r.note, ...(r.supplement && { supplement: true }) };
