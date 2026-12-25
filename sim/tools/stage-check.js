@@ -33,7 +33,7 @@ export function predict(before, n, took, db) {
   Object.entries(before.allies).forEach(([name, a]) => {
     const f = findCard(name, a, db.all), c = f?.c || { attr: "無" };
     if (!f) notes.push(`維基找不到「${name}」`);
-    if (f && c.as && !/^(無|\[無\])$/.test(c.as) && !db.as[c.as]) notes.push(`技能快照沒有「${c.as}」（${name}）：先跑 node sim/tools/wiki-snapshot.js`);
+    if (f && c.as && !/^(無|\[無\])$/.test(c.as) && !db.as[c.as]) notes.push(`技能快照沒有「${c.as}」（${name}）：跑 node sim/tools/wiki-snapshot.js 更新；還是沒有就是維基尚未收錄`);
     const inL = !!c.as2 && (a.skills || []).length > 1 && /^說明/.test(a.skills[0].text) && !/^說明/.test(a.skills[1].text); // 面板攤開的是第二個 SS＝傳奇型態
     const as = db.as[c.as]?.info, as2 = db.as2[c.as2]?.info || db.as[c.as2]?.info, k = {};
     if (as && c.as !== "無") k.as1 = { name: c.as, text: as, fx: parseAS(as).fx, parse: parseAS(as) };
