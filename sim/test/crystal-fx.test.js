@@ -54,7 +54,7 @@ function rig(cardOver = {}, crystalTexts = [], { enemies, cards } = {}) {
   const mk = (o) => ({ name: "測試", short: "測試", attr: ["火"], race: "戰士", base: { hp: 9800, atk: 9800 }, potentials: [], lPotentials: [], ...o });
   const db = { cards: { a: mk(cardOver), ...(cards || {}) }, crystals: {} };
   crystalTexts.forEach((t, i) => { db.crystals["c" + i] = { fx: P("結晶：" + t).fx }; });
-  const st = buildParty({ team: [{ card: "a", crystals: crystalTexts.map((_, i) => "c" + i) }, ...Object.keys(cards || {}).map((c) => ({ card: c }))] }, db, { normalAttackEff: 0 });
+  const st = buildParty({ team: [{ card: "a", crystals: crystalTexts.map((_, i) => "c" + i) }, ...Object.keys(cards || {}).map((c) => ({ card: c }))] }, db, { normalAttackEff: 0, enemyAffinity: false });
   startBattle(st, { enemies: enemies || [{ pos: "中", attr: "雷", hp: 1e9 }] }, 1);
   return st;
 }

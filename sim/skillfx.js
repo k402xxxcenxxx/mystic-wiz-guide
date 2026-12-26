@@ -1071,8 +1071,8 @@ function parseSS0(info, { type = "" } = {}) {
   take(c, R("(?:使(?:(AT)屬性)?(?:全體|(一位))?隊友)?縮短發動特殊技能回合數(\\d+)回合"), (m) => { fx.push({ type: "chargeTeam", value: n(m[3]), ...(m[1] ? { filter: { attrs: attrList(m[1]) } } : {}), ...(m[2] ? { one: true } : {}) }); });
   // 特殊技能使用次數+N：approx 成「下次放 SS 不扣充能」（見引擎 ssReuse）
   take(c, /賦予(全體隊友|隊友|一名隊友|鄰近隊友|自己)特殊技能使用次數\+(\d+)的效果(\d+)回合（特殊技能使用次數增加的效果不會重複）/, (m) => { fx.push({ type: "ssReuse", uses: n(m[2]), turns: n(m[3]), to: { 一名隊友: "one", 鄰近隊友: "neighbors", 自己: "self" }[m[1]] || "all" }); });
-  // shortcut: 對象假設全體隊友（維基沒寫；消耗 MAXHP 的句子也是全體）；攻擊方向隨機不模擬，要模擬再改
-  take(c, /攻擊方向毫無章法，但必定會發動爆擊(\d+)回合/, (m) => { fx.push({ type: "atkBuff", value: 0, crit: 100, turns: n(m[1]) }); c.note.push("攻擊方向隨機（未模擬）"); });
+  // 只有自己（實測 2026-12-26：偶像ω喵 神曲級，隊友身上沒有會心）。shortcut: 攻擊方向隨機不模擬，要模擬再改
+  take(c, /攻擊方向毫無章法，但必定會發動爆擊(\d+)回合/, (m) => { fx.push({ type: "atkBuff", self: true, value: 0, crit: 100, turns: n(m[1]) }); c.note.push("攻擊方向隨機（未模擬）"); });
   take(c, /延長\d+秒EXCELLENT回答時間\d+回合(?:（上限值：\d+秒）)?/, () => {});
   take(c, /，?於一次任務中，僅限一次/, () => { c.note.push("一次任務限一次"); });
 

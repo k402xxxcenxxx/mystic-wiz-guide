@@ -108,7 +108,7 @@ test("潛能：只影響獎勵／COST／資訊的不影響模擬", () => {
 // 引擎：用假卡驗證
 const pdb = (card, extra = {}) => ({ cards: { 1: { id: 1, name: "測", short: "測", attr: ["火"], race: "戰士", base: { hp: 10000, atk: 10000 }, potentials: [], ...card } }, crystals: {} });
 const run1 = (card, enemy, turns = 1, answer = null, spec = {}) => {
-  const st = buildParty({ team: [{ card: 1, mana: 0, ...spec }] }, pdb(card));
+  const st = buildParty({ team: [{ card: 1, mana: 0, ...spec }] }, pdb(card), { enemyAffinity: false });
   startBattle(st, { name: "t", enemies: [{ pos: "中", attr: "雷", hp: 1e9, ...enemy }] }, 1);
   for (let i = 0; i < turns; i++) runTurn(st, { ss: [], answer });
   return st;
@@ -305,7 +305,7 @@ test("引擎：打倒敵人累積（答題傷害提升、達標後 ATK／HP）",
 test("引擎：戰鬥結束後回復、任務開始 SS 蓄積", () => {
   const db = { cards: { 1: { id: 1, name: "桃娘傳 甲", short: "甲", attr: ["火"], race: "戰士", base: { hp: 10000, atk: 10000 }, potentials: [], as1: p2As.as1, ss1: { name: "大魔術", type: "大魔術", cd: 4, fx: [] } }, 2: { id: 2, name: "乙", short: "乙", attr: ["火"], race: "戰士", base: { hp: 10000, atk: 10000 }, potentials: [] } },
     crystals: { h: { fx: p2P("x：戰鬥結束後，回復「桃娘傳」精靈10%HP").fx }, a: { fx: p2P("x：戰鬥結束後回復全體隊友10%HP").fx }, s: { fx: p2P("x：任務開始時，特殊技能「大魔術」以蓄積50％的狀態開始").fx } } };
-  const run = { team: [{ card: 1, pots: 0, mana: 0, crystals: ["h", "s"] }, { card: 2, pots: 0, mana: 0, crystals: ["a"] }] };
+  const run = { rules: { enemyAffinity: false }, team: [{ card: 1, pots: 0, mana: 0, crystals: ["h", "s"] }, { card: 2, pots: 0, mana: 0, crystals: ["a"] }] };
   const quest = { battles: [{ name: "t", enemies: [{ pos: "中", attr: "雷", hp: 1, cycle: [[{ type: "attackAll", dmg: 3000 }]] }] }] };
   const r = simulate(run, db, quest, [[{ ss: [], answer: { color: "水" } }, { ss: [], answer: { color: "火" } }]]);
   const [x, y] = r.st.party;
@@ -480,7 +480,7 @@ test("G3 引擎：多重魔術連擊數、AS 防禦效果值、迴避、刻印",
 const k4Ex = (cards, flags = [], enemies = [{ pos: "中", attr: "雷", hp: 1e9 }]) => {
   const db = { cards: {}, crystals: {} };
   cards.forEach((c, i) => { db.cards[i + 1] = { id: i + 1, name: "卡" + (i + 1), short: "卡" + (i + 1), attr: ["火"], race: "戰士", base: { hp: 10000, atk: 10000 }, potentials: [], ...c }; });
-  const st = buildParty({ team: cards.map((_, i) => ({ card: i + 1, pots: 0, exas: flags[i] ?? true })) }, db);
+  const st = buildParty({ team: cards.map((_, i) => ({ card: i + 1, pots: 0, exas: flags[i] ?? true })) }, db, { enemyAffinity: false });
   startBattle(st, { name: "t", enemies }, 1);
   return st;
 };

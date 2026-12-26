@@ -123,7 +123,7 @@ $("teamImport").onclick = async () => {
   try {
     const t = JSON.parse(s.slice(i, j + 1));
     // 卡片先照常讀維基（拿最新資料）；讀不到才用匯出時附上的，並用現在的規則重新解析
-    for (const [id, c] of Object.entries(t.cards || {})) if (c && !db.cards[id]) await team.ensureCard(Number(id)).catch(() => { db.cards[id] = modelSkills(c); });
+    for (const [id, c] of Object.entries(t.cards || {})) if (c?.source === "game") db.cards[id] = modelSkills(c); /* 遊戲畫面讀的比維基新 */ else if (c && !db.cards[id]) await team.ensureCard(Number(id)).catch(() => { db.cards[id] = modelSkills(c); });
     for (const [k, c] of Object.entries(t.crystals || {})) if (c) db.crystals[k] ||= c;
     await setTeam({ team: t.team || [], helper: t.helper });
     $("start").value = "";

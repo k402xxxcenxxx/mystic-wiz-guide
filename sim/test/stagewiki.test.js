@@ -19,7 +19,7 @@ test("維基關卡資訊 → 關卡 JSON：任務、站位、先制、行動順�
   const [left, mid, right] = boss;
   assert.equal(mid.attr, "雷"); assert.equal(mid.hp, 500000); assert.equal(mid.boss, true);
   // 先制技反→毒→全體攻擊↺，憤怒後，先制殘滅大魔術→(全體攻擊→蓄力→全體攻擊)↺
-  assert.deepEqual(mid.preemptive, [{ type: "reflect" }]);
+  assert.equal(mid.preemptive[0].type, "reflect"); assert.match(JSON.stringify(mid.preemptive[0].action), /殘滅|3000/);
   assert.deepEqual(mid.cycle, [[{ type: "allyPoison", value: 1500, turns: 3 }], [{ type: "attackAll", dmg: 2000 }]]);
   assert.deepEqual(mid.anger.cond, { type: "hpBelowPct", value: 50 });
   assert.deepEqual(mid.anger.preemptive[0], { type: "allyDot", dmg: 3000, attr: "雷", turns: 3 }); // 殘滅大魔術
@@ -107,7 +107,7 @@ test("蛋糕換人：換上幫手、幫手帶蛋糕可換回；候補中不充�
 // ---------- e3 批敵技：分裂／蓄力／亡者的怨念／盜取／貫穿防禦／奪取結晶／AS 特殊變化／反轉力場／暴亂／AD／類型變化 ----------
 import { skillToAction, templates } from "../stagewiki.js";
 const mk3 = (id, name, attr = "火", extra = {}) => ({ id, name, short: name, attr: [attr], race: "戰士", base: { hp: 100000, atk: 1000 }, potentials: [], ...extra });
-const team3 = (cards, crystals = {}, specs) => buildParty({ team: specs || cards.map((c) => ({ card: c, pots: 0 })) }, { cards: Object.fromEntries(cards.map((c) => [c, mk3(c, "隊" + c, c === 2 ? "水" : "火", { ss1: { name: "s", cd: 9, fx: [] } })])), crystals });
+const team3 = (cards, crystals = {}, specs) => buildParty({ team: specs || cards.map((c) => ({ card: c, pots: 0 })) }, { cards: Object.fromEntries(cards.map((c) => [c, mk3(c, "隊" + c, c === 2 ? "水" : "火", { ss1: { name: "s", cd: 9, fx: [] } })])), crystals }, { enemyAffinity: false }); // 只驗單一效果，不算相剋
 const foe = (o) => ({ pos: "中", attr: "水", hp: 1e9, cycle: [[]], ...o });
 const hpLoss = (u) => 100200 - u.hp; // mana 200
 const wk = (s) => skillToAction(templates(s).list[0], { attack: 700 });
@@ -393,15 +393,13 @@ test("敵技：重新開始＝復活、HP 全滿、效果清除、充能回開�
   assert.equal(st.chain, 1);
 });
 
-test("敵技：恐慌吶喊不能放 SS，答題攻擊目標輪流", () => {
+test("敵技：恐慌吶喊不能放 SS；答題攻擊分散到活著的敵人，集火無效（實測 2026-12-26 偶像ω喵 困難絕級）", () => {
   const st = e1St({ cycle: [[{ type: "panicShout" }]] }, undefined, ["左", "右"]);
   e1Turn(st);
   st.party[0].charge = 9; const [l, r] = st.enemies.map((e) => e.hp);
-  e1Turn(st, { ss: [{ pos: 1 }] });
+  e1Turn(st, { ss: [{ pos: 1 }], answer: { color: "火", target: "左" } });
   assert.ok(st.warnings.some((w) => /恐慌吶喊中/.test(w)));
-  assert.ok(st.enemies[0].hp < l && st.enemies[1].hp === r);
-  const l2 = st.enemies[0].hp; e1Turn(st);
-  assert.ok(st.enemies[1].hp < r && st.enemies[0].hp === l2);
+  assert.ok(st.enemies[0].hp < l && st.enemies[1].hp < r);
 });
 
 test("敵技：詛咒【能力數值】只降能力值，詛咒【解除效果】只解除效果", () => {
@@ -476,13 +474,17 @@ test("L 狀態的 EX-AS 精靈上不了 SS 給的狀態（減傷），其他隊�
   const { parseSS } = await import("../skillfx.js");
   const mk = (id, extra = {}) => ({ id, name: "卡" + id, short: "卡" + id, attr: ["水"], race: "神族", base: { hp: 100000, atk: 1000 }, potentials: [], ...extra });
   const db = { cards: { 1: mk(1, { ss1: { name: "減傷", cd: 1, fx: parseSS("賦予全體隊友減輕全屬性傷害的效果3回合（效果值：50）").fx } }), 2: mk(2) }, crystals: {} };
-  const st = buildParty({ team: [{ card: 1, pots: 0 }, { card: 2, pots: 0 }] }, db);
+  const st = buildParty({ team: [{ card: 1, pots: 0 }, { card: 2, pots: 0 }] }, db, { enemyAffinity: false });
   startBattle(st, { name: "t", enemies: [{ pos: "中", attr: "火", hp: 1e9, cycle: [[{ type: "attackAll", dmg: 10000 }]] }] }, 1);
-  st.party[0].charge = 9; st.party[1].inL = true;
+  st.party[0].charge = 9; st.party[1].inL = st.party[1].exas = true;
   const hp0 = st.party.map((u) => u.hp);
   runTurn(st, { ss: [{ pos: 1 }], answer: null });
   assert.equal(hp0[0] - st.party[0].hp, 5000);
   assert.equal(hp0[1] - st.party[1].hp, 10000);
+  st.party[1].exas = false; st.party[1].inL = true; // 一般模式進 L：照吃（實測：偶像ω喵 絕級 塔妲）
+  const hp1 = st.party[1].hp;
+  runTurn(st, { ss: [], answer: null });
+  assert.equal(hp1 - st.party[1].hp, 5000);
 });
 
 // ---------- H1：單體 SS 預設目標／資產魔法手動／變身 ----------
@@ -559,4 +561,10 @@ test("變身：L 狀態＋form2 才能 NP變身，換成 form2 的能力，解�
   u.inL = true;
   runTurn(st, { ss: [{ pos: 1, transform: true }], answer: null }); // 解除的回合結束後已過 1 回合，這回合可再變
   assert.ok(u.transformed);
+});
+test("維基對應：詛咒寫 hp=N 讀得到數值；技能反擊保留被反彈時的行動", () => {
+  const act = (s) => skillToAction(templates(s).list[0]);
+  assert.deepEqual(act("{{Monster/Skill|詛咒|hp=1000|buff_round=2}}"), { type: "curse", statDown: 1000 });
+  assert.deepEqual(act("{{Monster/Skill|技能反擊|{{Monster/Skill|答題技能封印|target=3|buff_round=4}}|buff_round=100}}"), { type: "reflect", action: { type: "seal", what: "as", turns: 4, targets: 3 } });
+  assert.deepEqual(act("{{Monster/Skill|技能反擊|buff_round=100}}"), { type: "reflect" });
 });

@@ -8,7 +8,7 @@
 | [sources.md](sources.md) | 巴哈精華區 / GameWith / 繁中維基 的索引與重點文章 |
 | [my-box.md](my-box.md) | 自己有的卡與結晶（填好後攻略才能做替代） |
 | [box/](box/) | 用 adb 從遊戲讀出來的卡片清單：`cards.tsv` 持有卡片、`gifts.tsv` 禮物盒裡還沒領的精靈（一個帳號一個資料夾） |
-| [guides/](guides/) | 每一關的攻略，一關一檔，照 `_TEMPLATE.md` 寫 |
+| [guides/](guides/) | 每一關的攻略，一關一檔，照 `_TEMPLATE.md` 寫；製作技巧見 [HOWTO.md](guides/HOWTO.md) |
 
 查詢流程寫成了 skill：`~/.claude/skills/wiz-guide/SKILL.md`。在任何 session 問黑貓的問題，agent 都會照這份流程自己查卡片和關卡資料。
 

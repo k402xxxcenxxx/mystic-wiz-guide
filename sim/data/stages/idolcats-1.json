@@ -1,0 +1,3633 @@
+{
+ "id": "idolcats-1",
+ "name": "偶像ω喵！前篇",
+ "sources": [
+  "https://nekowiz.fandom.com/zh/wiki/%E6%B4%BB%E5%8B%95%E4%BB%BB%E5%8B%99%2F%E5%81%B6%E5%83%8F%CF%89%E5%96%B5%EF%BC%81%E5%89%8D%E7%AF%87%2F%E9%97%9C%E5%8D%A1%E8%B3%87%E8%A8%8A",
+  "https://nekowiz.fandom.com/zh/wiki/%E6%B4%BB%E5%8B%95%E4%BB%BB%E5%8B%99%2F%E5%81%B6%E5%83%8F%CF%89%E5%96%B5%EF%BC%81%E5%89%8D%E7%AF%87%2F%E9%97%9C%E5%8D%A1%E8%B3%87%E8%A8%8A%E2%85%A1",
+  "https://nekowiz.fandom.com/zh/wiki/%E6%B4%BB%E5%8B%95%E4%BB%BB%E5%8B%99%2F%E5%81%B6%E5%83%8F%CF%89%E5%96%B5%EF%BC%81%E5%89%8D%E7%AF%87%2F%E9%97%9C%E5%8D%A1%E8%B3%87%E8%A8%8A%E2%85%A2",
+  "https://nekowiz.fandom.com/zh/wiki/%E6%B4%BB%E5%8B%95%E4%BB%BB%E5%8B%99%2F%E5%81%B6%E5%83%8F%CF%89%E5%96%B5%EF%BC%81%E5%89%8D%E7%AF%87%2F%E9%97%9C%E5%8D%A1%E8%B3%87%E8%A8%8A%E2%85%A3",
+  "https://nekowiz.fandom.com/zh/wiki/%E6%B4%BB%E5%8B%95%E4%BB%BB%E5%8B%99%2F%E5%81%B6%E5%83%8F%CF%89%E5%96%B5%EF%BC%81%E5%89%8D%E7%AF%87%2F%E8%B6%85%E9%AB%98%E9%9B%A3%E5%BA%A6"
+ ],
+ "notes": "維基關卡資訊Ⅰ～Ⅳ、超高難度自動轉出。2026-12-26 25 關全部實戰通關；逐下傷害只核對過普通絕級和神曲級，困難維基沒寫的攻擊力是假設值；維基沒寫攻擊力的行動不會模擬。簡單和 EXTRA 維基沒有敵人資料。神曲級的行動照維基的文字手動補上。",
+ "quests": {
+  "普通初級": [
+   "普通初級-1",
+   "普通初級-2",
+   "普通初級-3",
+   "普通初級-4"
+  ],
+  "普通中級": [
+   "普通中級-1",
+   "普通中級-2",
+   "普通中級-3",
+   "普通中級-4"
+  ],
+  "普通上級": [
+   "普通上級-1",
+   "普通上級-2",
+   "普通上級-3",
+   "普通上級-4"
+  ],
+  "普通封魔級": [
+   "普通封魔級-1",
+   "普通封魔級-2",
+   "普通封魔級-3",
+   "普通封魔級-4"
+  ],
+  "普通絕級": [
+   "普通絕級-1",
+   "普通絕級-2",
+   "普通絕級-3",
+   "普通絕級-4"
+  ],
+  "普通霸級": [
+   "普通霸級-1",
+   "普通霸級-2",
+   "普通霸級-3",
+   "普通霸級-4"
+  ],
+  "困難初級": [
+   "困難初級-1",
+   "困難初級-2",
+   "困難初級-3",
+   "困難初級-4"
+  ],
+  "困難中級": [
+   "困難中級-1",
+   "困難中級-2",
+   "困難中級-3",
+   "困難中級-4"
+  ],
+  "困難上級": [
+   "困難上級-1",
+   "困難上級-2",
+   "困難上級-3",
+   "困難上級-4"
+  ],
+  "困難封魔級": [
+   "困難封魔級-1",
+   "困難封魔級-2",
+   "困難封魔級-3",
+   "困難封魔級-4"
+  ],
+  "困難絕級": [
+   "困難絕級-1",
+   "困難絕級-2",
+   "困難絕級-3",
+   "困難絕級-4"
+  ],
+  "困難霸級": [
+   "困難霸級-1",
+   "困難霸級-2",
+   "困難霸級-3",
+   "困難霸級-4"
+  ],
+  "神曲級": [
+   "神曲級-1"
+  ]
+ },
+ "battles": {
+  "普通初級-1": {
+   "name": "R1",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "雷",
+     "hp": 2000,
+     "name": "活力系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 200
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 1500,
+     "name": "活力系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 100
+       }
+      ]
+     ],
+     "repeatFrom": 1
+    },
+    {
+     "pos": "右",
+     "attr": "雷",
+     "hp": 2000,
+     "name": "活力系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 200
+       }
+      ]
+     ],
+     "repeatFrom": 1
+    }
+   ]
+  },
+  "普通初級-2": {
+   "name": "R2",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "雷",
+     "hp": 2000,
+     "name": "最有活力的偶像團體",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 200
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 2000,
+     "name": "活力系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 200
+       }
+      ],
+      []
+     ]
+    },
+    {
+     "pos": "右",
+     "attr": "雷",
+     "hp": 2000,
+     "name": "活力系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1
+    }
+   ]
+  },
+  "普通初級-3": {
+   "name": "R3",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "雷",
+     "hp": 2000,
+     "name": "活力系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 200
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 2000,
+     "name": "活力系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 200
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "右",
+     "attr": "火",
+     "hp": 1500,
+     "name": "可愛系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 100
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "普通初級-4": {
+   "name": "王",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "雷",
+     "hp": 2000,
+     "name": "活力系地下偶像",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "chainDown",
+       "value": 1
+      }
+     ],
+     "cycle": [
+      [],
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 4500,
+     "name": "最有活力的偶像團體",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ],
+     "boss": true
+    },
+    {
+     "pos": "右",
+     "attr": "火",
+     "hp": 1500,
+     "name": "可愛系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1
+    }
+   ]
+  },
+  "普通中級-1": {
+   "name": "R1",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "水",
+     "hp": 3000,
+     "name": "帥氣系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 600
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "火",
+     "hp": 3000,
+     "name": "可愛系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 400
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 3000,
+     "name": "帥氣系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 600
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "普通中級-2": {
+   "name": "R2",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "水",
+     "hp": 3000,
+     "name": "最帥氣的偶像團體",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 300,
+        "hits": 2,
+        "targets": 2
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "水",
+     "hp": 4000,
+     "name": "帥氣系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 400
+       }
+      ]
+     ],
+     "repeatFrom": 1
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 2000,
+     "name": "帥氣系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 200
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "普通中級-3": {
+   "name": "R3",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "水",
+     "hp": 3000,
+     "name": "帥氣系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 400
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "水",
+     "hp": 2000,
+     "name": "帥氣系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 400
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 3000,
+     "name": "帥氣系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 400
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "普通中級-4": {
+   "name": "王",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "水",
+     "hp": 5000,
+     "name": "帥氣系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 400
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "水",
+     "hp": 8000,
+     "name": "最帥氣的偶像團體",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 300,
+        "hits": 3,
+        "targets": 3
+       }
+      ]
+     ],
+     "boss": true
+    },
+    {
+     "pos": "右",
+     "attr": "雷",
+     "hp": 4000,
+     "name": "活力系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 300
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "普通上級-1": {
+   "name": "R1",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "火",
+     "hp": 5000,
+     "name": "可愛系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 300,
+        "hits": 3,
+        "targets": 3
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "火",
+     "hp": 5000,
+     "name": "最可愛的偶像團體",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 600
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "右",
+     "attr": "火",
+     "hp": 5000,
+     "name": "可愛系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 300,
+        "hits": 3,
+        "targets": 3
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "普通上級-2": {
+   "name": "R2",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "火",
+     "hp": 6000,
+     "name": "可愛系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 200,
+        "hits": 4,
+        "targets": 2
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "火",
+     "hp": 6000,
+     "name": "可愛系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "allyWeaken",
+        "rate": 25,
+        "attrs": [
+         "水"
+        ],
+        "turns": 3
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "右",
+     "attr": "雷",
+     "hp": 5000,
+     "name": "活力系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 200,
+        "hits": 4,
+        "targets": 2
+       }
+      ],
+      []
+     ]
+    }
+   ]
+  },
+  "普通上級-3": {
+   "name": "R3",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "雷",
+     "hp": 8000,
+     "name": "活力系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 800
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "火",
+     "hp": 10,
+     "name": "可愛系地下偶像",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "ironwall"
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 1200
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "右",
+     "attr": "火",
+     "hp": 10000,
+     "name": "可愛系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attack",
+        "dmg": 400,
+        "hits": 3,
+        "targets": 3
+       }
+      ]
+     ],
+     "repeatFrom": 1
+    }
+   ]
+  },
+  "普通上級-4": {
+   "name": "王",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "水",
+     "hp": 10000,
+     "name": "最帥氣的偶像團體",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 800
+       }
+      ],
+      []
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "火",
+     "hp": 18000,
+     "name": "【壯觀場面】托拉虎",
+     "race": "亞人",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "damageBlock",
+        "value": 10000,
+        "all": true,
+        "turns": 6
+       }
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 600,
+        "hits": 4,
+        "targets": 3
+       }
+      ]
+     ],
+     "boss": true
+    },
+    {
+     "pos": "右",
+     "attr": "火",
+     "hp": 12000,
+     "name": "最可愛的偶像團體",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ],
+      []
+     ]
+    }
+   ]
+  },
+  "普通封魔級-1": {
+   "name": "R1",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "雷",
+     "hp": 10000,
+     "name": "經紀人的黃色謊言",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 200
+       }
+      ],
+      []
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 18000,
+     "name": "活力充沛的惡劣經紀人",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1400
+       }
+      ],
+      []
+     ]
+    },
+    {
+     "pos": "右",
+     "attr": "雷",
+     "hp": 10000,
+     "name": "活力充沛的惡劣經紀人",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 200
+       }
+      ],
+      []
+     ]
+    }
+   ]
+  },
+  "普通封魔級-2": {
+   "name": "R2",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "火",
+     "hp": 18000,
+     "name": "熱情的惡劣經紀人",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 30000,
+     "name": "活力充沛的惡劣經紀人",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "allyWeaken",
+       "rate": 25,
+       "attrs": [
+        "水"
+       ],
+       "turns": 2
+      }
+     ],
+     "cycle": [
+      [],
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1
+    },
+    {
+     "pos": "右",
+     "attr": "雷",
+     "hp": 18000,
+     "name": "活力充沛的惡劣經紀人",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "普通封魔級-3": {
+   "name": "R3",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "火",
+     "hp": 20000,
+     "name": "熱情的惡劣經紀人",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 1000
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 30000,
+     "name": "活力充沛的惡劣經紀人",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 333
+       }
+      ],
+      []
+     ]
+    },
+    {
+     "pos": "右",
+     "attr": "雷",
+     "hp": 30000,
+     "name": "活力充沛的惡劣經紀人",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "allyPoison",
+       "value": 500,
+       "turns": 3
+      }
+     ],
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attack",
+        "dmg": 200,
+        "hits": 2,
+        "all": true
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1
+    }
+   ]
+  },
+  "普通封魔級-4": {
+   "name": "王",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "雷",
+     "hp": 12,
+     "name": "經紀人的黃色謊言",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "ironwall"
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1000
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 100000,
+     "name": "【壯觀場面】騙子貓維茲",
+     "race": "術士",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "damageBlock",
+        "value": 2000,
+        "all": true,
+        "turns": 6
+       }
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 2000
+       }
+      ]
+     ],
+     "boss": true
+    },
+    {
+     "pos": "右",
+     "attr": "火",
+     "hp": 12,
+     "name": "熱情的惡劣經紀人",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "ironwall"
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1000
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "普通絕級-1": {
+   "name": "R1",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "火",
+     "hp": 25000,
+     "name": "經紀人的紅色眼淚",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "damageBlock",
+       "value": 10000,
+       "turns": 4
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 2000
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "火",
+     "hp": 30000,
+     "name": "熱情的惡劣經紀人",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1600
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1
+    },
+    {
+     "pos": "右",
+     "attr": "火",
+     "hp": 25000,
+     "name": "經紀人的紅色眼淚",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1000
+       }
+      ]
+     ],
+     "repeatFrom": 1
+    }
+   ]
+  },
+  "普通絕級-2": {
+   "name": "R2",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "火",
+     "hp": 40000,
+     "name": "熱情的惡劣經紀人",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "chainLock",
+        "turns": 4
+       }
+      ],
+      [
+       {
+        "type": "attack",
+        "dmg": 2000,
+        "targets": 2
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "火",
+     "hp": 50000,
+     "name": "經紀人的紅色眼淚",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "curse",
+        "statDown": 1000
+       }
+      ]
+     ],
+     "repeatFrom": 1
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 30000,
+     "name": "冷酷的惡劣經紀人",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1000
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "普通絕級-3": {
+   "name": "R3",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "火",
+     "hp": 60000,
+     "name": "經紀人的紅色眼淚",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "curse",
+        "statDown": 1600
+       }
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "allyPoison",
+        "value": 1000,
+        "turns": 3
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 30000,
+     "name": "活力充沛的惡劣經紀人",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 0,
+        "note": "屬性特效"
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1
+    },
+    {
+     "pos": "右",
+     "attr": "火",
+     "hp": 60000,
+     "name": "經紀人的紅色眼淚",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "damageBlock",
+       "value": 10000,
+       "turns": 4
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1000
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "普通絕級-4": {
+   "name": "王",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "火",
+     "hp": 140000,
+     "name": "經紀人的紅色眼淚",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "curse",
+        "statDown": 1000
+       }
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 800
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "oneDied"
+      },
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 1800,
+         "note": "實測 2026-12-26：怒之後全體約 900（水屬受火減半），維基沒寫"
+        }
+       ],
+       [
+        {
+         "type": "attackAll",
+         "dmg": 1800
+        }
+       ]
+      ],
+      "repeatFrom": 1,
+      "preemptive": [
+       {
+        "type": "panicShout",
+        "turns": 3,
+        "note": "實測 2026-12-26 困難絕級：隊友一倒下就放（SS 階段也是），後面的 SS 立刻被擋"
+       }
+      ]
+     }
+    },
+    {
+     "pos": "中",
+     "attr": "火",
+     "hp": 250000,
+     "name": "將一切吞噬殆盡者 貝歐路坦",
+     "race": "魔族",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "seal",
+        "what": "as",
+        "turns": 4,
+        "targets": 3
+       }
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 800,
+        "hits": 3,
+        "targets": 3
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "hpBelowPct",
+       "value": 50
+      },
+      "cycle": [
+       [
+        {
+         "type": "damageBlock",
+         "value": 20000,
+         "turns": 5
+        }
+       ],
+       [
+        {
+         "type": "attack",
+         "dmg": 800,
+         "hits": 3,
+         "all": true
+        }
+       ]
+      ]
+     },
+     "boss": true
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 100000,
+     "name": "經紀人的藍色鮮血",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attack",
+        "dmg": 1000,
+        "targets": 3
+       }
+      ],
+      [
+       {
+        "type": "note",
+        "text": " 3 體攻擊"
+       }
+      ]
+     ],
+     "repeatFrom": 1
+    }
+   ]
+  },
+  "普通霸級-1": {
+   "name": "R1",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "水",
+     "hp": 40000,
+     "name": "冷酷的惡劣經紀人",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 2000
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "水",
+     "hp": 67000,
+     "name": "經紀人的藍色鮮血",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "比例攻擊＆吸收 20% 10000 對 5 張"
+       }
+      ],
+      [],
+      []
+     ]
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 40000,
+     "name": "冷酷的惡劣經紀人",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 2000
+       }
+      ]
+     ],
+     "repeatFrom": 1
+    }
+   ]
+  },
+  "普通霸級-2": {
+   "name": "R2",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "水",
+     "hp": 55000,
+     "name": "冷酷的惡劣經紀人",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "asCounterMulti",
+        "dmg": 700,
+        "turns": 5
+       }
+      ],
+      [
+       {
+        "type": "attack",
+        "dmg": 600,
+        "hits": 3,
+        "targets": 4
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "水",
+     "hp": 70000,
+     "name": "經紀人的藍色鮮血",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 2000
+       }
+      ],
+      []
+     ]
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 55000,
+     "name": "冷酷的惡劣經紀人",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "asCounter",
+       "dmg": 1000,
+       "turns": 100
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 2000
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "普通霸級-3": {
+   "name": "R3",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "雷",
+     "hp": 45000,
+     "name": "活力充沛的惡劣經紀人",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "skillDischarge",
+        "value": 2
+       }
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 300,
+        "hits": 4,
+        "targets": 4
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "水",
+     "hp": 70000,
+     "name": "經紀人的藍色鮮血",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "chainLock",
+       "turns": 3
+      }
+     ],
+     "cycle": [
+      [],
+      [
+       {
+        "type": "skillDischarge",
+        "value": 1
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 65000,
+     "name": "冷酷的惡劣經紀人",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "charge",
+       "mult": 200
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 2000
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "普通霸級-4": {
+   "name": "王",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "火",
+     "hp": 80000,
+     "name": "經紀人的紅色眼淚",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "curse",
+        "statDown": 1400
+       }
+      }
+     ],
+     "cycle": [
+      [],
+      [],
+      [
+       {
+        "type": "note",
+        "text": "比例攻擊＆吸收 20% 10000 對 3 張"
+       }
+      ],
+      [],
+      []
+     ],
+     "repeatFrom": 2,
+     "anger": {
+      "cond": {
+       "type": "oneDied"
+      },
+      "cycle": [
+       [
+        {
+         "type": "note",
+         "text": "CD變為1，先制AS封印"
+        }
+       ],
+       [
+        {
+         "type": "note",
+         "text": "單體攻擊"
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "pos": "中",
+     "attr": "水",
+     "hp": 300000,
+     "name": "起舞的眾神 Mr.鮑伯＆麥德羅克",
+     "race": "神族",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "allyWeaken",
+        "rate": 75,
+        "turns": 5
+       }
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 700,
+        "hits": 4,
+        "all": true
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "oneDied"
+      },
+      "preemptive": [
+       {
+        "type": "curse",
+        "statDown": 2000
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "seal",
+         "turns": 2,
+         "targets": 3
+        }
+       ],
+       [
+        {
+         "type": "note",
+         "text": "連擊"
+        }
+       ],
+       [
+        {
+         "type": "note",
+         "text": "連擊"
+        }
+       ],
+       [
+        {
+         "type": "note",
+         "text": "比例攻擊＆吸收2 30% 30% 對 5 張"
+        }
+       ],
+       [
+        {
+         "type": "note",
+         "text": "連擊"
+        }
+       ]
+      ]
+     },
+     "boss": true
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 135000,
+     "name": "經紀人的藍色鮮血",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "deathClock",
+       "turns": 3
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 1000,
+        "hits": 5,
+        "targets": 2
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "oneDied"
+      },
+      "preemptive": [
+       {
+        "type": "ratioAttack",
+        "pct": 50
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "note",
+         "text": "連擊"
+        }
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  "困難初級-1": {
+   "name": "R1",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "雷",
+     "hp": 25000,
+     "name": "活力系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 40000,
+     "name": "活力系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1600
+       }
+      ]
+     ],
+     "repeatFrom": 1
+    },
+    {
+     "pos": "右",
+     "attr": "雷",
+     "hp": 25000,
+     "name": "活力系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1600
+       }
+      ]
+     ],
+     "repeatFrom": 1
+    }
+   ]
+  },
+  "困難初級-2": {
+   "name": "R2",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "雷",
+     "hp": 40000,
+     "name": "最有活力的偶像團體",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 45000,
+     "name": "活力系地下偶像",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "note",
+       "text": "全屬盾 ?% 3 回合"
+      }
+     ],
+     "cycle": [
+      [],
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1
+    },
+    {
+     "pos": "右",
+     "attr": "雷",
+     "hp": 40000,
+     "name": "活力系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1
+    }
+   ]
+  },
+  "困難初級-3": {
+   "name": "R3",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "雷",
+     "hp": 50000,
+     "name": "活力系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 60000,
+     "name": "活力系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "右",
+     "attr": "火",
+     "hp": 35000,
+     "name": "可愛系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "困難初級-4": {
+   "name": "王",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "雷",
+     "hp": 100000,
+     "name": "活力系地下偶像",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "chainDown",
+       "value": 3
+      }
+     ],
+     "cycle": [
+      [],
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 300000,
+     "name": "最有活力的偶像團體",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "note",
+       "text": "全屬盾 ?% 3 回合"
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 2000
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "note",
+       "text": "憤怒 ∞ 回合"
+      },
+      "cycle": [
+       [
+        {
+         "type": "note",
+         "text": "全屬盾 ?% 3 回合"
+        }
+       ]
+      ]
+     },
+     "boss": true
+    },
+    {
+     "pos": "右",
+     "attr": "火",
+     "hp": 70000,
+     "name": "可愛系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1
+    }
+   ]
+  },
+  "困難中級-1": {
+   "name": "R1",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "水",
+     "hp": 45000,
+     "name": "帥氣系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "火",
+     "hp": 30000,
+     "name": "可愛系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ],
+     "repeatFrom": 1
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 40000,
+     "name": "帥氣系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1
+    }
+   ]
+  },
+  "困難中級-2": {
+   "name": "R2",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "水",
+     "hp": 20000,
+     "name": "最帥氣的偶像團體",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "水",
+     "hp": 50000,
+     "name": "帥氣系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 50000,
+     "name": "帥氣系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "困難中級-3": {
+   "name": "R3",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "火",
+     "hp": 30000,
+     "name": "可愛系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1
+    },
+    {
+     "pos": "中",
+     "attr": "水",
+     "hp": 60000,
+     "name": "帥氣系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 60000,
+     "name": "帥氣系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 3000
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "困難中級-4": {
+   "name": "王",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "水",
+     "hp": 120000,
+     "name": "帥氣系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 2000
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "hpBelowPct",
+       "value": null
+      },
+      "cycle": [
+       [
+        {
+         "type": "note",
+         "text": "雷盾 ?% 4 回合"
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "pos": "中",
+     "attr": "水",
+     "hp": 400000,
+     "name": "最帥氣的偶像團體",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "chainReset"
+       }
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 600,
+        "hits": 3,
+        "targets": 3
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "note",
+       "text": "憤怒 ∞ 回合"
+      },
+      "cycle": [
+       [
+        {
+         "type": "curse",
+         "statDown": 1000
+        }
+       ],
+       [
+        {
+         "type": "attack",
+         "dmg": 600,
+         "hits": 3,
+         "all": true
+        }
+       ]
+      ]
+     },
+     "boss": true
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 14,
+     "name": "帥氣系地下偶像",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "ironwall"
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "困難上級-1": {
+   "name": "R1",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "火",
+     "hp": 40000,
+     "name": "可愛系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 600,
+        "hits": 3,
+        "targets": 3
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "火",
+     "hp": 40000,
+     "name": "最可愛的偶像團體",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 3000
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "右",
+     "attr": "火",
+     "hp": 40000,
+     "name": "可愛系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 800,
+        "hits": 3,
+        "all": true
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "困難上級-2": {
+   "name": "R2",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "火",
+     "hp": 40000,
+     "name": "可愛系地下偶像",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "seal",
+        "what": "as",
+        "turns": 5
+       }
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "火",
+     "hp": 50000,
+     "name": "可愛系地下偶像",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "charge",
+       "mult": 200
+      }
+     ],
+     "cycle": [
+      [],
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1
+    },
+    {
+     "pos": "右",
+     "attr": "雷",
+     "hp": 30000,
+     "name": "活力系地下偶像",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "note",
+       "text": "屬性吸收 火 ?% 3 回合"
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "困難上級-3": {
+   "name": "R3",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "雷",
+     "hp": 30000,
+     "name": "活力系地下偶像",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "note",
+       "text": "屬性吸收 火 ?% 3 回合"
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 200,
+        "hits": 4,
+        "targets": 3
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "火",
+     "hp": 70000,
+     "name": "可愛系地下偶像",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "healReverse"
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "右",
+     "attr": "火",
+     "hp": 50000,
+     "name": "可愛系地下偶像",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 0,
+        "hits": 1,
+        "targets": 1
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "困難上級-4": {
+   "name": "王",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "水",
+     "hp": 150000,
+     "name": "最帥氣的偶像團體",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "curse",
+        "statDown": 3000
+       }
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 2000
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "火",
+     "hp": 500000,
+     "name": "【壯觀場面】托拉虎",
+     "race": "亞人",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 600,
+        "hits": 5,
+        "all": true
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "oneDied"
+      },
+      "preemptive": [
+       {
+        "type": "reflect",
+        "action": {
+         "type": "curse",
+         "statDown": 3000
+        }
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "damageBlock",
+         "value": 15000,
+         "turns": 4
+        }
+       ],
+       [
+        {
+         "type": "note",
+         "text": "水屬性弱化"
+        }
+       ]
+      ]
+     },
+     "boss": true
+    },
+    {
+     "pos": "右",
+     "attr": "火",
+     "hp": 250000,
+     "name": "最可愛的偶像團體",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 600,
+        "hits": 5,
+        "targets": 3
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "oneDied"
+      },
+      "cycle": [
+       [
+        {
+         "type": "note",
+         "text": "連擊"
+        }
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  "困難封魔級-1": {
+   "name": "R1",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "雷",
+     "hp": 50000,
+     "name": "經紀人的黃色謊言",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 600,
+        "hits": 4,
+        "targets": 3
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 50000,
+     "name": "活力充沛的惡劣經紀人",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 2400
+       }
+      ]
+     ],
+     "repeatFrom": 1
+    },
+    {
+     "pos": "右",
+     "attr": "雷",
+     "hp": 50000,
+     "name": "活力充沛的惡劣經紀人",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 600,
+        "hits": 4,
+        "targets": 3
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "困難封魔級-2": {
+   "name": "R2",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "火",
+     "hp": 50000,
+     "name": "熱情的惡劣經紀人",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 70000,
+     "name": "活力充沛的惡劣經紀人",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "healReverse"
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "右",
+     "attr": "雷",
+     "hp": 90000,
+     "name": "活力充沛的惡劣經紀人",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "困難封魔級-3": {
+   "name": "R3",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "火",
+     "hp": 60000,
+     "name": "熱情的惡劣經紀人",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "note",
+        "text": "比例攻擊＆吸收 90% ? 對 5 張"
+       }
+      }
+     ],
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1200
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 100000,
+     "name": "活力充沛的惡劣經紀人",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "allyPoison",
+       "value": 500,
+       "turns": 3
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "hpBelowPct",
+       "value": null
+      },
+      "cycle": [
+       [
+        {
+         "type": "note",
+         "text": "全體回復 50%?"
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "pos": "右",
+     "attr": "雷",
+     "hp": 100000,
+     "name": "活力充沛的惡劣經紀人",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "asCounterMulti",
+        "dmg": 0,
+        "turns": 5
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "困難封魔級-4": {
+   "name": "王",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "雷",
+     "hp": 220000,
+     "name": "經紀人的黃色謊言",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "allyWeaken",
+        "rate": 50,
+        "attrs": [
+         "雷"
+        ],
+        "turns": 3
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "note",
+       "text": "憤怒 ∞ 回合"
+      },
+      "cycle": [
+       [
+        {
+         "type": "note",
+         "text": "三屬盾 ?% 4 回合"
+        }
+       ],
+       [
+        {
+         "type": "attack",
+         "dmg": 0,
+         "hits": 4,
+         "targets": 3
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 600000,
+     "name": "【壯觀場面】騙子貓維茲",
+     "race": "術士",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "seal",
+        "turns": 99,
+        "targets": 1
+       }
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 600,
+        "hits": 5,
+        "all": true
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "oneDied"
+      },
+      "preemptive": [
+       {
+        "type": "allyDot",
+        "dmg": 3000,
+        "turns": 3
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "note",
+         "text": "連擊"
+        }
+       ]
+      ]
+     },
+     "boss": true
+    },
+    {
+     "pos": "右",
+     "attr": "火",
+     "hp": 150000,
+     "name": "熱情的惡劣經紀人",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "damageBlock",
+       "value": 15000,
+       "turns": 4
+      }
+     ],
+     "cycle": [
+      [],
+      [
+       {
+        "type": "chainLock",
+        "turns": 3
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1
+    }
+   ]
+  },
+  "困難絕級-1": {
+   "name": "R1",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "火",
+     "hp": 50000,
+     "name": "經紀人的紅色眼淚",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "damageBlock",
+       "value": 20000,
+       "turns": 4
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 2000
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "火",
+     "hp": 60000,
+     "name": "熱情的惡劣經紀人",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 2000
+       }
+      ]
+     ],
+     "repeatFrom": 1
+    },
+    {
+     "pos": "右",
+     "attr": "火",
+     "hp": 70000,
+     "name": "經紀人的紅色眼淚",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 2000
+       }
+      ]
+     ],
+     "repeatFrom": 1
+    }
+   ]
+  },
+  "困難絕級-2": {
+   "name": "R2",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "火",
+     "hp": 70000,
+     "name": "熱情的惡劣經紀人",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "chainLock"
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "火",
+     "hp": 70000,
+     "name": "經紀人的紅色眼淚",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "curse",
+        "statDown": 0
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 50000,
+     "name": "冷酷的惡劣經紀人",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "困難絕級-3": {
+   "name": "R3",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "火",
+     "hp": 80000,
+     "name": "經紀人的紅色眼淚",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "curse",
+        "statDown": 1600
+       }
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "allyPoison",
+        "value": 1000,
+        "turns": 3
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 60000,
+     "name": "活力充沛的惡劣經紀人",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 0,
+        "note": "undefined屬性特效"
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1
+    },
+    {
+     "pos": "右",
+     "attr": "火",
+     "hp": 80000,
+     "name": "經紀人的紅色眼淚",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "damageBlock",
+       "value": 30000,
+       "turns": 4
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 2000
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "困難絕級-4": {
+   "name": "王",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "火",
+     "hp": 260000,
+     "name": "經紀人的紅色眼淚",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "curse",
+        "statDown": 1600
+       }
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "oneDied"
+      },
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 2500,
+         "note": "實測 2026-12-26：怒之後全體平均約 1,260（水屬受火減半），維基沒寫"
+        }
+       ]
+      ],
+      "preemptive": [
+       {
+        "type": "panicShout",
+        "turns": 3,
+        "note": "實測 2026-12-26 困難絕級：隊友一倒下就放（SS 階段也是），後面的 SS 立刻被擋"
+       }
+      ]
+     }
+    },
+    {
+     "pos": "中",
+     "attr": "火",
+     "hp": 750000,
+     "name": "將一切吞噬殆盡者 貝歐路坦",
+     "race": "魔族",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "seal",
+        "what": "as",
+        "turns": 4
+       }
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 0,
+        "hits": 3,
+        "targets": 3
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "hpBelowPct",
+       "value": 50
+      },
+      "cycle": [
+       [
+        {
+         "type": "damageBlock",
+         "value": 30000,
+         "turns": 6
+        }
+       ],
+       [
+        {
+         "type": "attack",
+         "dmg": 0,
+         "hits": 5,
+         "targets": 3
+        }
+       ]
+      ]
+     },
+     "boss": true
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 200000,
+     "name": "經紀人的藍色鮮血",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "全屬盾 ?% 3 回合"
+       }
+      ],
+      [
+       {
+        "type": "attack",
+        "dmg": 1000,
+        "targets": 3,
+        "note": "實測 2026-12-26：3 體平均約 950"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "困難霸級-1": {
+   "name": "R1",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "水",
+     "hp": 70000,
+     "name": "冷酷的惡劣經紀人",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "charge",
+        "mult": 200
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "水",
+     "hp": 80000,
+     "name": "經紀人的藍色鮮血",
+     "race": "物質",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attack",
+        "dmg": 600,
+        "hits": 5,
+        "targets": 3
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 70000,
+     "name": "冷酷的惡劣經紀人",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "seal",
+        "what": "as",
+        "turns": 99,
+        "targets": 1
+       }
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 600,
+        "hits": 4,
+        "targets": 3
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "困難霸級-2": {
+   "name": "R2",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "水",
+     "hp": 80000,
+     "name": "冷酷的惡劣經紀人",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "allyWeaken",
+       "rate": 50,
+       "attrs": [
+        "水"
+       ],
+       "turns": 4
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "水",
+     "hp": 120000,
+     "name": "經紀人的藍色鮮血",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 80000,
+     "name": "冷酷的惡劣經紀人",
+     "race": "物質",
+     "cycle": [
+      [
+       {
+        "type": "note",
+        "text": "普通攻擊（維基沒寫傷害，請補）"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "困難霸級-3": {
+   "name": "R3",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "雷",
+     "hp": 75000,
+     "name": "活力充沛的惡劣經紀人",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "chainLock",
+       "turns": 3
+      }
+     ],
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attack",
+        "dmg": 1200,
+        "hits": 4,
+        "targets": 4
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1
+    },
+    {
+     "pos": "中",
+     "attr": "水",
+     "hp": 140000,
+     "name": "經紀人的藍色鮮血",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "panicShout",
+       "turns": 1
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "asCounterMulti",
+        "dmg": 700,
+        "turns": 5
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 100000,
+     "name": "冷酷的惡劣經紀人",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "asCounter",
+       "dmg": 1000,
+       "turns": 4
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 2000
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "困難霸級-4": {
+   "name": "王",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "火",
+     "hp": 250000,
+     "name": "經紀人的紅色眼淚",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "attack",
+        "dmg": 600,
+        "hits": 1,
+        "targets": 1
+       }
+      }
+     ],
+     "cycle": [
+      [],
+      [
+       {
+        "type": "skillDischarge"
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1,
+     "anger": {
+      "cond": {
+       "type": "note",
+       "text": "憤怒 ∞ 回合"
+      },
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 600
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "pos": "中",
+     "attr": "水",
+     "hp": 1000000,
+     "name": "起舞的眾神 Mr.鮑伯＆麥德羅克",
+     "race": "神族",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "seal",
+        "turns": 6
+       }
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 800,
+        "hits": 5,
+        "all": true
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "hpBelowPct",
+       "value": null
+      },
+      "preemptive": [
+       {
+        "type": "swapAttr",
+        "turns": 5
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "note",
+         "text": "連擊"
+        }
+       ],
+       [
+        {
+         "type": "skillDischarge"
+        }
+       ]
+      ]
+     },
+     "boss": true
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 300000,
+     "name": "經紀人的藍色鮮血",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "damageBlock",
+       "value": 30000,
+       "turns": 4
+      }
+     ],
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attack",
+        "dmg": 600
+       }
+      ],
+      []
+     ],
+     "repeatFrom": 1,
+     "anger": {
+      "cond": {
+       "type": "hpBelowPct",
+       "value": null
+      },
+      "preemptive": [
+       {
+        "type": "panicShout",
+        "turns": 1
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "attack",
+         "dmg": 600,
+         "hits": 5,
+         "targets": 3
+        }
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  "神曲級-1": {
+   "name": "王",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "火",
+     "hp": 10000,
+     "name": "最可愛的偶像團體",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "ironwall"
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1500
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "turnEnd",
+       "value": 5
+      },
+      "preemptive": [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 10000
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 1500
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "pos": "中",
+     "attr": "火",
+     "hp": 2200000,
+     "name": "純真風暴 貝歐路坦ω",
+     "race": "魔族",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "swapAttr",
+        "turns": 99
+       }
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 3000
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "hpBelowPct",
+       "value": 50
+      },
+      "preemptive": [
+       {
+        "type": "barrier",
+        "mode": "layers",
+        "value": 5,
+        "target": "self"
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "pierceAttackAll",
+         "dmg": 3000
+        }
+       ],
+       [
+        {
+         "type": "ratioAttack",
+         "pct": 80
+        }
+       ],
+       [
+        {
+         "type": "pierceAttackAll",
+         "dmg": 6000
+        }
+       ],
+       [
+        {
+         "type": "pierceAttackAll",
+         "dmg": 8000
+        }
+       ]
+      ]
+     },
+     "boss": true
+    },
+    {
+     "pos": "右",
+     "attr": "火",
+     "hp": 10000,
+     "name": "經紀人的紅色眼淚",
+     "race": "物質",
+     "preemptive": [
+      {
+       "type": "ironwall"
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1500
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "turnEnd",
+       "value": 5
+      },
+      "preemptive": [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 10000
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 1500
+        }
+       ]
+      ]
+     }
+    }
+   ]
+  }
+ }
+}

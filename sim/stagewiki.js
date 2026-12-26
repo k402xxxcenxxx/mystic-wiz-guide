@@ -78,13 +78,13 @@ function skillToAction0(t, ctx = {}) {
       const at = t.pos.slice(1).filter((x) => ATTRS.includes(x)), as = t.pos.some((x) => /答題|AS/i.test(x)), ss = t.pos.some((x) => /特殊|SS/i.test(x));
       return as || ss ? { type: "fear", seal: as ? "as" : "ss", ...(at.length ? { attrs: at } : {}), ...(num(n.hp) != null ? { hpBelow: num(n.hp) } : {}) } : note();
     }
-    case "詛咒": case "詛咒【能力數值】": case "詛咒【解除效果】": return { type: "curse", ...(name === "詛咒" ? {} : { mode: name.includes("能力") ? "stat" : "dispel" }), ...(name.includes("解除") ? {} : { statDown: num(a2) ?? 0 }) };
+    case "詛咒": case "詛咒【能力數值】": case "詛咒【解除效果】": return { type: "curse", ...(name === "詛咒" ? {} : { mode: name.includes("能力") ? "stat" : "dispel" }), ...(name.includes("解除") ? {} : { statDown: num(a2) ?? num(n.hp) ?? num(n.atk) ?? 0 }) };
     case "反轉屬性": return { type: "swapAttr", ...(turns ? { turns } : {}) };
     case "重新開始": return { type: "restart" };
     case "恐慌吶喊": return { type: "panicShout", ...(turns ? { turns } : {}) };
     case "反轉法則【數值】": case "法則反轉【能力數值】": case "法則反轉【數值】": return { type: "lawReverse", what: "stat", ...(turns ? { turns } : {}) };
     case "法則反轉【連鎖】": case "法則反轉連鎖": return { type: "lawReverse", what: "chain", ...(turns ? { turns } : {}) };
-    case "技能反擊": return { type: "reflect" };
+    case "技能反擊": { const back = templates(a2 || "").list[0]; return { type: "reflect", ...(back ? { action: skillToAction(back, ctx) } : {}) }; }
     case "蘇生": return { type: "reviveAll", pct: num(a2) ?? 100 };
     case "全體防護牆": case "防護牆": return { type: "barrier", mode: "amount", value: num(a2) ?? 0, ...(name === "防護牆" ? { target: "self" } : {}) };
     case "全體多層防護": case "多層防護": return { type: "barrier", mode: "layers", value: num(a2) ?? 1, ...(name === "多層防護" ? { target: "self" } : {}) };

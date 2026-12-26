@@ -370,12 +370,14 @@ def ready(im):
     above, below = ([a[y + d:y + d + 12, x + 60:x + 130].min(axis=2).mean() for x, y in GENRE] for d in (-52, 52))
     return min(above) > 110 or min(map(max, above, below)) > 170  # the logo of an event genre covers the spot above; glowing attacks reach 156
 
+def wait_ready(limit=15):  # the note 問題類型屬性提昇 blinks over the buttons in the first turn of a battle, so one look is not enough
+    end = time.perf_counter() + limit
+    while not ready(device.shot()):
+        if time.perf_counter() > end: raise SystemExit('not on the genre-select screen')
+
 def snap(run, quick=False, note=None, label=None):
     d = os.path.join(RUNS, run); os.makedirs(d, exist_ok=True); f = os.path.join(d, 'states.jsonl'); n = len(quiz._read(f)); tag = f'{n:03d}'
-    end = time.perf_counter() + 6
-    while not ready(im := device.shot()):
-        if time.perf_counter() > end: raise SystemExit('not on the genre-select screen')
-    time.sleep(0.2); im = device.shot(); im.save(os.path.join(d, f'{tag}.png')); frames = [im] + [device.view(980, 1440) for _ in range(9)]
+    wait_ready(); time.sleep(0.2); im = device.shot(); im.save(os.path.join(d, f'{tag}.png')); frames = [im] + [device.view(980, 1440) for _ in range(9)]
     found = orbs(im); turns = attack_turns(im, found)
     text = ' '.join(l['text'] for l in lines(im, (0, 600, 900, 1500), 1)).replace(' ', '')
     s = dict(n=n, t=time.strftime('%F %T'), label=label, note=note, chain=chain(im), modes=[], buttons=genres(frames, d, tag), enemies=[], field=[])
@@ -409,7 +411,7 @@ def snap(run, quick=False, note=None, label=None):
 def act(run, action, quick=False, at=0.3):
     d = os.path.join(RUNS, run); L = quiz._read(os.path.join(d, 'states.jsonl')); words = action.split(); kind = words[0]; n = int(words[1])
     if not L or not L[-1].get('label') or not (quick or L[-1].get('allies')) or time.time() - time.mktime(time.strptime(L[-1]['t'], '%Y-%m-%d %H:%M:%S')) > 120: snap(run, quick, label='before')
-    if not ready(device.shot()): raise SystemExit('not on the genre-select screen')
+    wait_ready()
     rec = dict(action=action)
     if kind == 'answer': rec['answer'] = quiz.turn(*GENRE[n - 1], at)
     elif kind == 'target':
@@ -425,7 +427,7 @@ def act(run, action, quick=False, at=0.3):
     else: raise SystemExit(f'unknown action {kind}')
     time.sleep(1.2); end = time.perf_counter() + 40; calm = out = 0
     while time.perf_counter() < end and calm < 3 and out < 12:
-        im = device.view(); calm = calm + 1 if ready(im) else 0; time.sleep(0.15)
+        im = device.view(); calm = calm + 1 if ready(im) else max(0, calm - 0.5); time.sleep(0.15)  # -0.5: the blinking note
         c = np.asarray(im.crop((20, 1552, 112, 1592)).convert('RGB')).astype(int).mean(axis=(0, 1)); out = 0 if c[0] > c[1] + 25 else out + 1  # no red 選單 button: not in battle any more
     if calm < 3: rec['end'] = 'left the battle (stage cleared, all down, or an event window)'
     quiz.append(os.path.join(d, 'actions.jsonl'), dict(rec, after=len(quiz._read(os.path.join(d, 'states.jsonl'))), t=time.strftime('%F %T')))
