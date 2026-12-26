@@ -98,7 +98,7 @@ test("引擎：回復、延遲、毒", () => {
 function team(cards, enemies = [{ pos: "中", attr: "雷", hp: 1e9 }]) {
   const db = { cards: {}, crystals: {} };
   cards.forEach((c, i) => { db.cards[i + 1] = { id: i + 1, name: "卡" + (i + 1), short: "卡" + (i + 1), attr: ["火"], race: "戰士", base: { hp: 10000, atk: 10000 }, potentials: [], ...c }; });
-  const st = buildParty({ team: cards.map((_, i) => ({ card: i + 1, pots: 0 })) }, db, { basicAttack: false }); // 只驗單一技能，不讓隊友的普通攻擊混進來
+  const st = buildParty({ team: cards.map((_, i) => ({ card: i + 1, pots: 0 })) }, db, { basicAttack: false, enemyAffinity: false }); // 只驗單一技能，不讓隊友的普通攻擊混進來
   startBattle(st, { name: "t", enemies }, 1);
   st.party.forEach((u) => { u.charge = 9; });
   return st;
@@ -549,7 +549,7 @@ test("解析：q4 鐵壁‧極／自己行動反擊／使一位隊友充填／�
   r = parseSS("蓄力3回合後，賦予全體隊友特殊技能使用次數+1的效果3回合（特殊技能使用次數增加的效果不會重複）");
   assert.deepEqual(r.fx, [{ type: "chargeUp", turns: 3 }, { type: "ssReuse", uses: 1, turns: 3, to: "all" }]);
   assert.equal(parseSS("賦予鄰近隊友特殊技能使用次數+1的效果3回合（特殊技能使用次數增加的效果不會重複）").fx[0].to, "neighbors");
-  r = parseSS("攻擊方向毫無章法，但必定會發動爆擊5回合"); assert.deepEqual(r.fx, [{ type: "atkBuff", value: 0, crit: 100, turns: 5 }]); assert.equal(r.status, "full");
+  r = parseSS("攻擊方向毫無章法，但必定會發動爆擊5回合"); assert.deepEqual(r.fx, [{ type: "atkBuff", self: true, value: 0, crit: 100, turns: 5 }]); assert.equal(r.status, "full");
 });
 
 test("引擎：鐵壁‧極讓敵方攻擊 0 傷害；使一位隊友只充右邊；使用次數+1 讓下一次 SS 不扣充能", () => {

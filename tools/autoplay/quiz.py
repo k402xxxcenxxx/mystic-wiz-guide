@@ -24,6 +24,8 @@ MISSES = os.path.join(HERE, 'data', 'misses.jsonl')
 LOG = os.path.join(HERE, 'data', 'answers.jsonl')
 # question text box (from the top of line 1), option centres, line pitch (full-res)
 LAYOUT = {'practice': ((40, 643, 860, 823), (1017, 1148, 1279, 1409), 45), 'battle': ((40, 695, 860, 851), (1033, 1163, 1292, 1422), 52)}
+PASS = (450, 897)
+ASK = os.path.join(HERE, 'data', 'ask')  # while a file of this name + .on exists, unknown questions are put to whoever watches: .json holds the question, .txt takes the number
 
 def shot(path): device.shot().save(path)  # exact screenshot to a file (battle_state, box)
 
@@ -212,15 +214,16 @@ def options_on(im, lay):
     inks = [ink(c) for c in option_crops(im, lay)]
     return inks if all(k is not None for k in inks) else None
 
-def answer(lay, at=0.3, timeout=10, shots=None):
-    """Wait for a question, answer it `at` seconds after its options appear. None when no question comes up."""
+def answer(lay, at=0.3, timeout=10, shots=None, skip=False):
+    """Wait for a question, answer it `at` seconds after its options appear. None when no question comes up.
+    skip = press PASS when the answer is not known: it costs no turn and the game shows the right option."""
     t0 = last = time.perf_counter(); q = hits = before = t_text = t_opt = None; looks = 0
     while True:
         t = time.perf_counter()
         if t - t0 > timeout: return None
         im = grab()
         if lay == 'battle' and len(on := multi_slots(im)) >= 4:  # the six buttons come up empty first
-            if all(ink(c) is not None for c in slot_crops(im, on)): return answer_multi(at, (last + t) / 2)
+            if all(ink(c) is not None for c in slot_crops(im, on)): return answer_multi(at, (last + t) / 2, skip)
             last = t; continue
         inks = options_on(im, lay); m = text_mask(im, LAYOUT[lay][0])
         if inks and t_opt is None: t_opt = (last + t) / 2 if last > t0 else t  # they came up between the last two pictures
@@ -240,14 +243,16 @@ def answer(lay, at=0.3, timeout=10, shots=None):
         im = device.shot(); q2 = read_question(im, lay); h2 = lookup(q2); crops = option_crops(im, lay)
         if h2 and (not hits or h2[0][0] > hits[0][0]): q, hits = q2, h2
         k, sure = choose(hits, [ink(c) for c in crops], crops); break
-    ready = time.perf_counter() - t_opt; known = k is not None and hits[0][0] >= 0.7  # below that it was another question: 5 of 12 right, 171 of 174 above it
+    ready = time.perf_counter() - t_opt; known = k is not None and hits[0][0] >= 0.8 and sure >= 0.5  # question match below 0.8: 3 of 6 right; option match below 0.5: 3 of 10; above both 364 of 371
     like = hits[0][1] if k is not None else None
-    if k is None: k = guess(q)
+    skip = skip and not known; asking = os.path.exists(ASK + '.on') and not (known and sure >= 0.7)  # 0.5-0.7: 31 of 36 right, so worth a look
+    k = -1 if skip else ask(q, [o or '?' + w[0] for o, w in zip(option_text(crops), words(crops))], t_opt + 17, like, k) if asking else guess(q) if k is None else k
     time.sleep(max(0, t_opt + at - time.perf_counter()))
-    device.tap(450, LAYOUT[lay][1][k]); took = time.perf_counter() - t_opt
+    device.tap(*(PASS if skip else (450, LAYOUT[lay][1][k]))); took = time.perf_counter() - t_opt
     rec = dict(q=q, hit=round(hits[0][0], 2) if hits else 0, a=like, pick=k + 1, known=known, sure=round(sure, 2),
                ready=round(ready, 3), took=round(took, 3), text_lead=round(t_opt - t_text, 3), mode=lay)
     if not known: rec['opts'] = option_text(crops)
+    if skip: rec['passed'] = True
     if shots: os.makedirs(shots, exist_ok=True); im.save(os.path.join(shots, f'{time.strftime("%H%M%S")}.png'))
     rec['_crops'] = crops
     return rec
@@ -266,7 +271,7 @@ def wanted(im):
     hole = np.asarray(im.crop((300, 1004, 600, 1005)).convert('RGB'))[0, :, 0] < 70; on = np.flatnonzero(np.diff(np.r_[0, hole.astype(int), 0]))
     return int(((on[1::2] - on[::2]) > 25).sum())
 
-def answer_multi(at, t_opt):
+def answer_multi(at, t_opt, skip=False):
     for _ in range(5):
         im = device.shot(); q = read_question(im, 'battle')
         if wanted(im) and len(norm(q)) > 5: break  # still fading in otherwise
@@ -280,8 +285,11 @@ def answer_multi(at, t_opt):
     full = len(set(pick)) == n
     pick = (list(dict.fromkeys(pick)) + [k for k in range(len(on)) if k not in pick])[:n]  # shortcut: the rest is a plain guess
     ready = time.perf_counter() - t_opt; time.sleep(max(0, at - ready))
-    for k in pick: device.tap(*SLOTS[on[k]]); time.sleep(0.1)
-    return dict(q=q, hit=round(hit, 2), a=known['a'] if full else None, pick=[on[k] + 1 for k in pick], known=full, ready=round(ready, 3), took=round(time.perf_counter() - t_opt, 3), mode='複選題', _crops=crops, _on=on)
+    skip = skip and not full
+    if skip: device.tap(*PASS)
+    else:
+        for k in pick: device.tap(*SLOTS[on[k]]); time.sleep(0.1)
+    return dict(passed=skip, q=q, hit=round(hit, 2), a=known['a'] if full else None, pick=[on[k] + 1 for k in pick], known=full, ready=round(ready, 3), took=round(time.perf_counter() - t_opt, 3), mode='複選題', _crops=crops, _on=on)
 
 def multi_right(im):
     """After the tap the right options keep a red rim; wrong picks turn blue, the rest goes."""
@@ -294,10 +302,21 @@ def save_multi(rec, wait=1.8):
     end = time.perf_counter() + wait; prev = right = None; crops, on = rec.pop('_crops'), rec.pop('_on'); n = len(rec['pick'])
     while time.perf_counter() < end and right is None:
         now = multi_right(grab()); right = now if len(now) == n and now == prev else None; prev = now
-    rec['correct'] = None if right is None else sorted(k + 1 for k in right) == sorted(rec['pick']); rec['t'] = time.strftime('%F %T'); append(LOG, rec)
+    rec['correct'] = None if right is None or rec['passed'] else sorted(k + 1 for k in right) == sorted(rec['pick']); rec['t'] = time.strftime('%F %T'); append(LOG, rec)
     if right and all(k in on for k in right) and not (rec['known'] and rec['correct']):
         c = [crops[on.index(k)] for k in right]; append(LEARNED, dict(q=rec['q'], a=[t or pack(ink(x)) for t, x in zip(option_text(c), c)]))
     return rec
+
+def ask(q, opts, until, bank=None, k=None):
+    """Put a question to the person (or agent) watching; a guess when no number comes in time (the game gives 20 s)."""
+    if os.path.exists(ASK + '.txt'): os.remove(ASK + '.txt')
+    with open(ASK + '.tmp', 'w', encoding='utf-8') as f: json.dump(dict(q=q, opts=opts, bank=bank, pick=None if k is None else k + 1), f, ensure_ascii=False)
+    os.replace(ASK + '.tmp', ASK + '.json')
+    while time.perf_counter() < until:
+        t = open(ASK + '.txt').read().strip() if os.path.exists(ASK + '.txt') else ''
+        if t in ('1', '2', '3', '4'): return int(t) - 1
+        time.sleep(0.1)
+    return guess(q) if k is None else k
 
 def guess(q):
     """Question not in the bank: any option not already seen to be wrong."""
@@ -336,7 +355,7 @@ def readable(q): return len(norm(q)) >= 6 and len(re.findall('[\u4e00-\u9fff]', 
 def save(rec, right):
     """Log the answer. The game always shows the right option, so a question the bank lacks (or has wrong) is learned here."""
     crops = rec.pop('_crops')
-    rec['correct'] = None if right is None else right + 1 == rec['pick']; rec['t'] = time.strftime('%F %T')
+    rec['correct'] = None if right is None or rec.get('passed') else right + 1 == rec['pick']; rec['t'] = time.strftime('%F %T')
     append(LOG, rec)
     if not rec['known'] or rec['correct'] is False:
         o = rec.get('opts') or option_text(crops)
@@ -360,10 +379,10 @@ def summary(d):
     print(f"{len(d)} questions, known {sum(x['known'] for x in d)}, right {sum(x['correct'] is True for x in d)}; seconds after options: "
           f"min {t[0]:.2f} median {t[len(t) // 2]:.2f} max {t[-1]:.2f}; ready at median {r[len(r) // 2]:.2f} max {r[-1]:.2f}")
 
-def turn(gx, gy, at=0.3):
+def turn(gx, gy, at=0.3, skip=False):
     """One battle turn: tap the genre button, answer its question."""
     bank(); device._shell(); device.ocr([Image.new('L', (60, 40), 255)])
-    device.tap(gx, gy); rec = answer('battle', at)
+    device.tap(gx, gy); rec = answer('battle', at, skip=skip)
     if rec: save_multi(rec) if '_on' in rec else save(rec, verdict('battle', 1.4))
     return rec
 

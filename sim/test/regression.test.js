@@ -177,3 +177,49 @@ test("5-2 第 1 戰 T1（2026-12-03 實測）：開場 HP／ATK、屬性多重�
   assert.ok(near(avg(of4("純粹夢魔", false)), 111638) && near(avg(of4("純粹夢魔", true)), 54924), "純粹夢魔 L：AS2 1750");
   assert.ok(Math.abs(t4.reduce((a, e) => a + e.amount, 0) / 4391553 - 1) < 0.08, "T4 AS 合計（實測 4,391,553）");
 });
+test("敵人打我方也吃相剋：偶像ω喵 封魔級 Boss 戰（實測 2026-12-25，傷害履歷 20 筆）", () => {
+  const card = { id: 1, name: "水", short: "水", attr: ["水"], race: "術士", base: { hp: 100000, atk: 1000 }, potentials: [] };
+  const lost = (attr, dmg) => {
+    const st = buildParty({ team: [{ card: 1, pots: 0 }] }, { cards: { 1: card }, crystals: {} });
+    startBattle(st, { name: "t", enemies: [{ pos: "中", attr, hp: 1e9, cycle: [[{ type: "attackAll", dmg }]] }] }, 1);
+    const hp0 = st.party[0].hp; runTurn(st, { ss: [], answer: null }); return hp0 - st.party[0].hp;
+  };
+  const avg = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  // 塔妲絲露伊特 AS 減傷 10% 生效中；她自己另有減傷潛能，不列入
+  for (const [attr, dmg, got] of [["雷", 1000, [1219, 1356, 1346, 1448, 1266, 1389, 1238, 1301]], ["雷", 2000, [2908, 2766, 2787, 2817]], ["火", 1000, [441, 441, 472, 434]]])
+    assert.ok(Math.abs(lost(attr, dmg) * 0.9 / avg(got) - 1) < 0.06, `${attr} ${dmg}：模擬 ${lost(attr, dmg) * 0.9}／實測平均 ${avg(got)}`);
+});
+
+test("偶像ω喵 絕級 第 1 輪（實測 2026-12-26，照實際走法）：回合數、每一下、恐慌吶喊、怒之後的攻擊", () => {
+  const zr = JSON.parse(fs.readFileSync(new URL("../runs/wiztester-purewater.json", import.meta.url))), zdb = { cards: { ...db.cards, ...zr.cards }, crystals: db.crystals };
+  const zs = JSON.parse(fs.readFileSync(new URL("../data/stages/idolcats-1.json", import.meta.url))), q = questOf(zs, "普通絕級"), st = buildParty(zr, zdb);
+  const H = parseHands("1戰\n1.2PSS1→3PSS1→答水題\n2戰\n1.答水題\n3戰\n1.答水題\n4戰\n1.4PSS1→答水題 集火右\n2.1PSS1→答光題\n3.答光題\n4.1PSS1"); // T2 放①SS1 會被恐慌擋下
+  const hits = (b, t, who) => st.events.filter((e) => e.battle === b && e.turn === t && e.kind === "damage" && e.src?.name?.startsWith(who));
+  const near = (got, want, what) => assert.ok(Math.abs(got / want - 1) < 0.1, `${what}：模擬 ${Math.round(got)}／實測 ${want}`);
+  for (const b of [1, 2, 3]) { startBattle(st, q.battles[b - 1], b); runTurn(st, H[b - 1].turns[0]); assert.ok(st.enemies.every((e) => e.dead), `第 ${b} 戰 1 回合全滅（實測）`); }
+  assert.equal(new Set(hits(2, 1, "埃利安娜").map((e) => e.tgt.pos)).size, 2, "多段 AS：打死一隻，剩下的打別隻");
+  startBattle(st, q.battles[3], 4); runTurn(st, H[3].turns[0]);
+  near(hits(4, 1, "塔妲").find((e) => e.dmgKind === "as").amount, 16642, "塔妲進 L 仍吃到芙繆 SS 的 +100");
+  near(hits(4, 1, "埃利安娜").filter((e) => e.dmgKind === "as").reduce((a, e) => a + e.amount, 0) / 6, 16784, "埃利安娜每下");
+  assert.deepEqual([...new Set(hits(4, 1, "埃利安娜").filter((e) => e.dmgKind === "as").map((e) => e.tgt.pos))].sort(), ["中", "左"], "沒集火：分到兩隻火屬");
+  const left = (t) => st.events.filter((e) => e.battle === 4 && e.turn === t && e.kind === "damage" && e.src?.pos === "左" && e.tgt?.pos === 3)[0].amount;
+  near(left(1), 783, "左 怒之後全體（塔妲減傷 10%）");
+  runTurn(st, H[3].turns[1]); near(left(2), 952, "左 第 2 回合"); assert.ok(st.warnings.some((w) => /恐慌吶喊中/.test(w)), "第 2 回合不能放 SS");
+  runTurn(st, H[3].turns[2]); const n = st.warnings.length;
+  runTurn(st, H[3].turns[3]); assert.equal(st.warnings.length, n, "第 4 回合恐慌已解除"); assert.ok(st.enemies.every((e) => e.dead), "拉茲瑪 SS1 收尾");
+});
+test("偶像ω喵 神曲級（實測 2026-12-26，照實際走法）：開場數值、鐵壁只有爆擊打得破、必定爆擊只有自己、SS2 收尾", () => {
+  const zr = JSON.parse(fs.readFileSync(new URL("../runs/wiztester-water-crit.json", import.meta.url))), zdb = { cards: { ...db.cards, ...zr.cards }, crystals: db.crystals };
+  const zs = JSON.parse(fs.readFileSync(new URL("../data/stages/idolcats-1.json", import.meta.url))), q = questOf(zs, "神曲級"), st = buildParty(zr, zdb);
+  assert.deepEqual(st.party.map((u) => [u.hp, atkOf(st, u)]), [[7595, 9501], [10165, 6700], [6115, 9997], [7135, 13251], [10265, 7001]], "遊戲畫面的開場 HP／攻擊");
+  const H = parseHands("R1\n1. 2PSS1→3PSS1→答火題\n2. 5PSS1→答水題\n3. 答闇題\n4. 5PSS1→答水題\n5. 1PSS1→2PSS1→3PSS1→答水題")[0].turns;
+  startBattle(st, q.battles[0], 1); const [L, C, R] = st.enemies;
+  runTurn(st, H[0]); assert.equal(L.hp + R.hp, 20000, "沒人出手");
+  runTurn(st, H[1]); assert.ok(L.dead, "左 的鐵壁被爆擊打破"); // 右 實測剩 15.6%：模擬固定打有利的第一隻，沒有隨機
+  assert.deepEqual([...new Set(st.events.filter((e) => e.kind === "damage" && e.turn === 2 && e.tgt?.pos === "左" && e.amount > 1).map((e) => e.src.name))], ["卡多琳‧G‧U"], "鐵壁只有卡多琳打得進去");
+  for (const t of [2, 3, 4]) runTurn(st, H[t]);
+  assert.ok(st.party.every((u) => !u.dead), "全員存活");
+  runTurn(st, parseHands("R1\n1. 答闇題")[0].turns[0]);
+  C.hp = 2200000 * 0.612; C.angry = false; C.barrier = {}; // 實測第 7 回合開始時剩 61.2%
+  runTurn(st, parseHands("R1\n1. 4PSS2")[0].turns[0]); assert.ok(C.dead, "④SS2 一發收掉 135 萬");
+});
