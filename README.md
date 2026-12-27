@@ -29,6 +29,7 @@ python tools/wiz.py quiz misses                # 遇過但題庫沒有答案的�
 - 2026-12-25 實機量到：指定 0.5／0.7／1.0／1.5 秒，誤差約 0.001 秒。最快約 0.3 秒；題庫沒有的題目要多讀選項，約 0.7～0.8 秒。
 - 題庫＝中文維基（`wiz.py update` 更新）＋ `tools/autoplay/quiz-learned.jsonl`（維基沒有、實戰學到的）。沒把握的題目會用猜的，結果標成 `known: false`。
 - 看圖作答的題目不支援，只能猜。
+- 手機上只想要答案提示：用 [Android App「黑貓答題提示」](android/README.md)。
 
 ### 關卡狀態紀錄
 ```
