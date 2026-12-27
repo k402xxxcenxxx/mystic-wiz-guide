@@ -53,16 +53,16 @@ def panel_dy(im):
     """Vertical offset of the detail panel vs. the usual layout, from the orange close button at x=70.
     Cards without an SS get a shorter panel that sits ~100 px lower (2026-12-10, 火之半人馬)."""
     import numpy as np
-    col = np.asarray(im.convert('RGB')).astype(int)[120:480, CLOSE[0]]
-    on = (col[:, 0] > 220) & (col[:, 1] > 120) & (col[:, 1] < 215) & (col[:, 2] < 40)
-    ys = np.where(on)[0]
-    return int(ys[0]) + 120 + 45 - CLOSE[1] if len(ys) else 0
+    a = np.asarray(im.convert('RGB')).astype(int)[0:700, 30:60]  # left of the white cross; the button is 60-125 rows of orange, a window's gold frame only a few
+    r = np.flatnonzero(((a[..., 0] > 200) & (a[..., 1] > 90) & (a[..., 1] < 215) & (a[..., 2] < 90)).mean(axis=1) > 0.45)
+    run = next((x for x in np.split(r, np.flatnonzero(np.diff(r) > 30) + 1) if len(x) and 60 <= x[-1] - x[0] <= 125), None)
+    return int(run[0] + run[-1]) // 2 - CLOSE[1] if run is not None else 0
 
 def read_panel_image(path):
     from PIL import Image
     im = Image.open(path); ps = []; dy = panel_dy(im)
     for k, (x0, y0, x1, y1) in (('n', NAME_BOX), ('a', STAT_BOX), ('b', SKILL_BOX)):
-        p = os.path.join(TMP, f'bs_{k}.png'); im.crop((x0, y0 + dy, x1, 1290 if k == 'b' and dy < -50 else y1 + dy)).save(p); ps.append(p)  # a panel that starts higher (long scrolling SS text) also ends lower
+        p = os.path.join(TMP, f'bs_{k}.png'); im.crop((x0, y0 + dy, x1, min(im.height, 1395 + dy) if k == 'b' else y1 + dy)).save(p); ps.append(p)  # a panel that starts higher (long scrolling SS text) also ends lower
     s = parse_panel(*ocr(ps)); s['_dy'] = dy
     return s
 
