@@ -7,6 +7,7 @@
         target N             all aim at enemy N (left to right), a double tap
   python stage.py auto RUN TURNS [--attr 水] [--at S]  that many turns in a row with quick states, on a button of that attribute if there is one
   python stage.py result RUN                          on the result screen: score, hits of the last turn, learn from 問答手冊
+  python stage.py see [RUN] [--quick]                  read the screen and print it as a table with warnings; --quick = without the spirits' windows
   python stage.py show RUN                            what changed from state to state
   python stage.py start RUN [K]                       state K (default last) as JSON for sim/cli.js --start
   python stage.py icon RUN/FILE.png NAME              name a status icon the tool did not know
@@ -28,8 +29,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RUNS = os.path.join(HERE, 'data', 'stages')
 ICONS = os.path.join(HERE, 'stage-icons.json')
 GENRE = [(258, 1092), (655, 1092), (258, 1352), (655, 1352)]
-FIELD, MENU = (195, 1572), (65, 1572)
+FIELD, MENU, CHAIN = (195, 1572), (65, 1572), (640, 70)
+if device.PHONE: GENRE, FIELD, MENU, CHAIN = [(251, 1113), (652, 1113), (251, 1377), (652, 1377)], (188, 1583), (58, 1583), (640, 10)  # measured in ReReChord3 5-1
 BAR_W = 224
+LOG, LOG_CLOSE, LOG_TITLE, LOG_END = ((194, 1195), (450, 1366), 53, 1240) if device.PHONE else ((194, 1248), (450, 1415), 125, 1290)  # 傷害LOG in the menu; its 關閉, row of its title, last row that is whole
+SMALL = 1.65  # with up to five enemies on screen everything of an enemy is smaller by this
 ICON_LIMIT = 28  # the same icon differs by <= 25, two different ones by >= 38
 
 # ---- the battle field --------------------------------------------------------------------------------------
@@ -37,25 +41,33 @@ _T = np.asarray(Image.open(os.path.join(HERE, 'stage-orb.png')).convert('RGB')).
 _y, _x = np.mgrid[-26:26, -30:30]  # ring of the orb without the digit, the label above it and the HP bar beside it
 _M = (np.hypot(_x, _y) < 25) & ~((abs(_x + 1) < 13) & (abs(_y + 4) < 17)) & (_y > -12) & ~((_x > 15) & (_y < 8))
 
-def orbs(im, y0=150, y1=660):
-    """Centres of the enemies' attack-turn orbs, whatever the number and layout of enemies (masked template search by FFT).
-    Real orbs differ from the template by <= 15 per pixel, everything else by >= 31 (74 screens, 2026-12-25)."""
-    a = np.asarray(im.convert('RGB'))[y0:y1].astype(np.float32); sh = a.shape[:2]; F = np.fft.rfft2; inv = np.fft.irfft2
+def orbs(im):
+    """[(x, y, scale)]: centres of the enemies' attack-turn orbs, whatever the number and layout of enemies; scale = 1, or SMALL in the layout for five."""
+    return _orbs(im, 150, 660, 1, 22) or _orbs(im, 60, 660, SMALL, 28)
+
+def _orbs(im, y0, y1, s, limit):
+    """Masked template search by FFT. Real orbs differ from the template by <= 15 per pixel, everything else by >= 31 (74 screens, 2026-12-25); small ones by <= 23.2, everything else by >= 34 (6 screens)."""
+    c = im.convert('RGB').crop((0, y0, im.width, y1)); c = c.resize((round(c.width * s), round(c.height * s)), Image.BICUBIC) if s != 1 else c
+    a = np.asarray(c).astype(np.float32); sh = a.shape[:2]; F = np.fft.rfft2; inv = np.fft.irfft2
     K = np.conj(F(_M.astype(np.float32), sh)); d = 0
     for c in range(3):
         d = d + (_T[..., c] ** 2 * _M).sum() - 2 * inv(F(a[..., c]) * np.conj(F(_T[..., c] * _M, sh)), sh) + inv(F(a[..., c] ** 2) * K, sh)
     d = np.sqrt(np.maximum(d, 0) / (3 * _M.sum()))[:sh[0] - 52, :sh[1] - 60]; out = []
     while len(out) < 8:
         y, x = np.unravel_index(d.argmin(), d.shape)
-        if d[y, x] > 22: break
-        out.append((int(x) + 30, int(y) + 26 + y0)); d[max(0, y - 30):y + 30, max(0, x - 60):x + 60] = 999
+        if d[y, x] > limit: break
+        out.append((round((int(x) + 30) / s), round((int(y) + 26) / s) + y0, s)); d[max(0, y - 30):y + 30, max(0, x - 60):x + 60] = 999
     return sorted(out, key=lambda o: (o[0], o[1]))
 
 def hp_ratio(im, orb):
     """Filled part of the bar right of the orb, any colour (it turns red when low); the empty part is nearly black."""
-    x, y = orb; a = np.asarray(im.convert('RGB'))[y - 1:y + 3, x + 31:x + 31 + BAR_W].astype(int)
+    x, y, s = orb; dx, dy, w = (31, -1, BAR_W) if s == 1 else (23, 10, 155); a = np.asarray(im.convert('RGB'))[y + dy:y + dy + 4, x + dx:x + dx + w].astype(int)
     on = ((a.max(axis=2) > 140) & (a.max(axis=2) - a.min(axis=2) > 90)).mean(axis=0) > 0.5
-    return round(float(on.sum()) / BAR_W, 3)
+    return round(float(on.sum()) / w, 3)
+
+def body(orb):
+    """A spot on the enemy's picture that no other enemy covers. In the back row of the small layout the bar is above the picture."""
+    x, y, s = orb; return (x + 110, y - 190) if s == 1 else (x + 85, y + 80 if y < 400 else y - 110)
 
 DIGITS = [(d, quiz.pictures(p)[0]) for d, p in json.load(open(os.path.join(HERE, 'stage-digits.json')))]  # cut from the game: chain and attack-turn digits
 _f = ImageFont.truetype(r'C:\Windows\Fonts\segoeuib.ttf', 40)
@@ -85,15 +97,16 @@ def number(mask, least=0.4):
 
 def turn_mask(im, orb):
     """The digit on the orb: white, or red for a 1. Everything else on the orb is greener than it is red."""
-    x, y = orb; c = np.asarray(im.convert('RGB')).astype(int)[y - 20:y + 14, x - 16:x + 15]
+    x, y, s = orb; c = im.convert('RGB').crop((x - 16, y - 20, x + 15, y + 14) if s == 1 else (round(x - 16 / s), round(y - 20 / s), round(x + 15 / s), round(y + 14 / s)))
+    c = np.asarray(c.resize((31, 34), Image.BICUBIC)).astype(int)
     m = (c[..., 0] > 150) & (c[..., 0] >= c[..., 1] - 6); blank = np.flatnonzero(m[:12].sum(axis=1) == 0)
-    m[:blank[-1] + 1 if len(blank) else 0] = False  # the 攻擊回合 label above
+    m[:max(blank[-1] + 1 if len(blank) else 0, 5 if s > 1 else 0)] = False  # the 攻擊回合 (TURN) label above
     return m
 
 def attack_turns(im, found): return [int(t) if (t := number(turn_mask(im, o))).isdigit() else None for o in found]
 
 def chain(im):
-    a = np.asarray(im.convert('RGB')).astype(int)[70:150, 640:765]; r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    x, y = CHAIN; a = np.asarray(im.convert('RGB')).astype(int)[y:y + 80, x:x + 125]; r, g, b = a[..., 0], a[..., 1], a[..., 2]
     t = number((g > 150) & (b < 110) & (r > 90) & (g >= r - 10)); return int(t) if t.isdigit() else 0
 
 def attrs_of(px):
@@ -118,8 +131,12 @@ def genres(frames, run_dir, tag):
         far = [abs(p - px[0]).mean() for p in px]; k = max(range(len(cs)), key=lambda k: far[k] * clear(cs[k])); other = cs[k] if far[k] > 12 else None
         for c in (cs[0], other):
             if c is None: continue
-            name = read_text(c, (2, 3), lambda t: next((n for n in NAMES if sum(k in t for k in n) >= max(2, len(n) - 1)), None))
-            if name: b['genre'] = name; continue
+            known = lambda t: next((n for n in NAMES if sum(k in t for k in n) >= max(2, len(n) - 1)), None)
+            name = read_text(c, (2, 3, 4), known) or read_text(c.crop((0, 36, c.width, 116)), (2, 3, 4), known)
+            if name:
+                b['genre'] = name; o = np.asarray(frames[0].crop((x - 148, y - 50, x - 48, y + 50)).convert('RGB')).max(axis=2)
+                if (o < 90).mean() > 0.03: b.update(type='大結晶', attr='火/水/雷/光/闇')  # a picture instead of an attribute orb: the question of the big crystal, all colours
+                continue
             a = np.asarray(c.convert('RGB')).astype(int)
             for x0, y0, x1, y1 in bonus_icons(a):
                 ic = c.crop((x0, y0, x1, y1)); name = icon_name(ic)
@@ -145,22 +162,40 @@ def read_text(c, scales, ok):
     for k in scales:
         if v := ok(''.join(l['text'] for l in device.ocr([c.resize((c.width * k, c.height * k))])[0]).replace(' ', '')): return v
 
-_BAND = [(r * math.cos(math.radians(t)) - 98, r * math.sin(math.radians(t))) for r in range(86, 91) for t in range(100, 260, 2)]
+_BAND_DEG = range(100, 260, 2)
+_BAND = [(r * math.cos(math.radians(t)) - 98, r * math.sin(math.radians(t))) for r in (range(88, 93) if device.PHONE else range(86, 91)) for t in _BAND_DEG]
+
+def main_only(found, p, x, y):
+    """Some events draw the buttons a few points aside: then the band touches the white rim of the orb, which looks like 光. Both halves of the orb and the rest of the band in one colour = that colour alone."""
+    half = {max(h, key=h.get) for a in (-172, -112) if (h := {k: v for k, v in _colors(p[y - 40:y + 40, x + a:x + a + 42]).items() if k in ATTR_OF})}; return [k for k in found if k != 'W'] if half == set(found) - {'W'} else found
 
 def button_attr(frames, x, y):
     """Attribute(s) of a genre button from the plain coloured band around the left of its orb (the orb itself is drawn in several colours).
     With two attributes the colours wander along the band, hence all pictures; the left half of the orb is the main one."""
     P = [np.asarray(f.convert('RGB')) for f in frames]; c = _colors(np.array([p[int(y + dy), int(x + dx)] for p in P for dx, dy in _BAND])); n = sum(c.values())
-    main = _colors(P[0][y - 40:y + 40, x - 172:x - 130]); found = [k for k, v in c.items() if v > n * 0.12 and k in ATTR_OF]
+    main = _colors(P[0][y - 40:y + 40, x - 172:x - 130]); found = [k for k, v in c.items() if v > n * 0.03 and k in ATTR_OF]
+    top = np.median(P[0][max(0, y - 104):max(0, y - 88), x + 30:x + 170].reshape(-1, 3), axis=0)  # the dark red 爆擊率 strip: only on questions of two colours (+20) and ALL (+40)
+    if len(found) > 1 and 'W' in found: found = main_only(found, P[0], x, y)
+    if len(found) > 1 or c.get('G', 0) > n * 0.03 or top[0] > 50 and top[0] > top[1] * 2.5:  # where two colours meet the band shows a third one: the halves of the orb tell which two
+        half = [max(h, key=h.get) for a in (-172, -112) if (h := {k: v for k, v in _colors(P[0][y - 40:y + 40, x + a:x + a + 42]).items() if k in ATTR_OF})]
+        if [max(h, key=h.get, default=None) for h in (_colors(P[0][y - 40:y + 40, x + a:x + a + 42]) for a in (-172, -112))] == ['G', 'G']: return '火/水/雷/光/闇'  # the green ALL orb
+        if len(set(half)) < 2 or c.get('G', 0) > n * 0.03 and set(half) != {'B', 'Y'}: return '火/水/雷/光/闇'  # an ALL question: rainbow band, one-coloured orb (no attribute is green)
+        found = half
     return '/'.join(ATTR_OF[k] for k in sorted(found, key=lambda k: -main.get(k, 0))) or None
 
 # ---- panels ------------------------------------------------------------------------------------------------
 def dialog(im):
     """(top, bottom) of the open window (its gold frame lines) or None."""
+    rows = gold(im) if dimmed(im) else []; return (rows[0], rows[-1]) if rows and rows[-1] - rows[0] > 200 else None
+
+def gold(im):
+    """Rows with a gold line across the screen: the upper and lower edges of windows."""
     a = np.asarray(im.convert('RGB')).astype(int)[:, 60:840]
-    rows = np.flatnonzero(((a[..., 0] > 200) & (a[..., 1] > 110) & (a[..., 2] < 110)).mean(axis=1) > 0.6)
-    rows = [y for y in rows if dimmed(im)]
-    return (int(rows[0]), int(rows[-1])) if rows and rows[-1] - rows[0] > 200 else None
+    return np.flatnonzero(((a[..., 0] > 200) & (a[..., 1] > 110) & (a[..., 2] < 110)).mean(axis=1) > 0.6).tolist()
+
+def talk(im):
+    """Middle row of the box in which somebody explains the battle (above it, sometimes with a picture window below); a tap turns its page. None = no such box."""
+    r = gold(im) if dimmed(im) else []; low = [y for y in r if 200 < y - r[0] < 280]; return (r[0] + low[0]) // 2 if low and r[0] < 150 and r[-1] < 1300 else None  # a window that reaches further down is a real one (傷害履歷)
 
 def dimmed(im): return np.asarray(im.crop((20, 1552, 112, 1592)).convert('RGB'))[..., 0].mean() < 130  # the red 選單 button goes dark behind a window
 
@@ -176,10 +211,9 @@ def steady(limit=1.5):
     """Exact picture of the open window once its inside has stopped moving (the battle keeps moving behind it)."""
     prev = None; end = time.perf_counter() + limit
     while True:
-        im = device.shot(); d = dialog(im); a = d and np.asarray(im.crop((40, d[0] + 10, 860, d[1] - 10)).convert('L')).astype(int)
-        if d and prev is not None and a.shape == prev.shape and abs(a - prev).mean() < 0.8: return im
-        if time.perf_counter() > end: return im if d else None
-        prev = a if d else None
+        im = device.view(); d = dialog(im); a = d and np.asarray(im.crop((40, d[0] + 10, 860, d[1] - 10)).convert('L')).astype(int); late = time.perf_counter() > end  # looking is quick, the exact picture is not
+        if late or d and prev is not None and a.shape == prev.shape and abs(a - prev).mean() < 0.8: im = device.shot(); return im if dialog(im) else None
+        prev = a if d else None; time.sleep(0.04)
 
 def close(im, button):
     """Close the open window with its own button and make sure it is gone. button: 'x' (spirit; its lower button would USE the skill),
@@ -211,17 +245,25 @@ def icon_match(crop):
 
 def icon_name(crop): d, n = icon_match(crop); return n if d < ICON_LIMIT else None  # None: not in stage-icons.json yet
 
-def status_rows(im, top, bottom, x0, x1):
-    """Statuses of a panel: an icon followed by its text -> [{name, turns, value, text, group}]."""
-    out, group = [], None
-    for l in lines(im, (x0, top, x1, bottom)):
-        t = re.sub(r'(?<=HP|TK)[:：,]?[·一ー‐-]+(?=\d)', ':-', re.sub(r'[(（]?\)P', '(HP', l['text'].replace(' ', '')))
-        if re.fullmatch(r'.{0,2}(強化|弱化|異常|特殊).{0,2}', t): group = re.search('強化|弱化|異常|特殊', t)[0]; continue
-        if not re.search(r'[回合率值]|[0-9]', t) or 'OK' in t: 
-            if out and len(t) > 3: out[-1]['text'] += t
-            continue
-        y = int(l['y'] + l['h'] / 2); m = re.search(r'(\d+)回合', t); v = re.search(r'[:：]([-+]?\d[\d,.，]*)', t)
-        out.append(dict(name=None, turns=int(m[1]) if m else None, value=re.sub('[,，]', '', v[1]) if v else None, text=t, group=group, y=y))
+LOOKALIKE = str.maketrans('儃値剰閬収囘趽', '值值剩闇收回防')  # letters OCR takes for others in these windows
+
+def statuses(im, top, bottom, ix, x1):
+    """Statuses in rows top..bottom of a window: an icon at ix and the lines right of it -> [{name, turns, value, text, group, y}]. A line in the icon column is a heading:
+    強化, 弱化, 狀態異常 ... for what follows, anything else (AS特殊變化) is a status of its own."""
+    a = np.asarray(im.convert('RGB')).astype(int)[top:bottom, ix:ix + 52]; on = ((a.max(axis=2) > 120) | (a.max(axis=2) - a.min(axis=2) > 70)).sum(axis=1) > 2
+    e = np.flatnonzero(np.diff(np.r_[0, on.astype(int), 0])); icons = [(int(p), int(q)) for p, q in zip(e[::2], e[1::2]) if q - p >= 34 or q - p > 12 and (p == 0 or q == len(on))]; out, group, last = [], None, None
+    im = im.copy()
+    for p, q in icons: im.paste((30, 15, 15), (ix - 8, top + p, ix + 60, top + q))  # OCR takes icons for letters
+    icons = [top + p for p, q in icons]
+    for l in lines(im, (ix - 8, top, x1, bottom)):
+        t = l['text'].replace(' ', '').translate(LOOKALIKE); t = re.sub(r'(?<=HP|TK)[:：,]?[·一ー‐-]+(?=\d)', ':-', re.sub(r'[(（]?\)P', '(HP', t)); head = l['x'] < ix + 90
+        if head and (g := re.fullmatch(r'.{0,3}(強化|弱化|異常|特殊).{0,2}', t)): group = g[1]; continue
+        i = next((y for y in icons if abs(y - l['y']) <= 14 and y != last), None)
+        if i is None and not head and out: out[-1]['text'] += ' ' + t; continue
+        if i is None and not head: continue  # the lower half of a status that is scrolled out
+        last = i; out.append(dict(name=None, text=t, group=group, y=int((i if i is not None else l['y']) + 24), icon_row=i is not None))
+    for s in out:
+        m = re.search(r'(\d+)回合', s['text']); v = re.search(r'(?:值|率|HP)[、:：]([-+]?\d[\d,.，]*)', s['text']); s.update(turns=int(m[1]) if m else None, value=re.sub('[,，]', '', v[1]) if v else None)
     return out
 
 def read_enemy(im, run_dir, tag):
@@ -232,14 +274,57 @@ def read_enemy(im, run_dir, tag):
     e = dict(name=re.sub('Boss$', '', name), attr=attr, boss=bool((a[:, :300, 0] > 200).any() and _colors(a[8:52, :300].astype('uint8')).get('P', 0) > 200))
     L = lines(im, (60, top + 138, 840, bottom - 150))
     race = next((re.search(r'種族.?(.+)', l['text'].replace(' ', '')) for l in L if '種族' in l['text'].replace(' ', '')), None); e['race'] = race[1] if race else None
-    e['states'] = name_states(im, status_rows(im, top + 190, bottom - 150, 100, 860), 40, run_dir, tag); return e
+    e['states'] = name_states([(im, s) for s in statuses(im, top + 190, bottom - 140, 40, 860)], 40, run_dir, tag); return e
 
-def name_states(im, rows, x, run_dir, tag):
-    """Name every status by its icon (x = left edge of the icons); a picture of an unknown one is kept."""
-    for k, s in enumerate(rows):
-        ic = im.crop((x, s['y'] - 24, x + 52, s['y'] + 24)); s['name'] = icon_name(ic); del s['y']
+def name_states(rows, x, run_dir, tag):
+    """[(picture, status)] -> statuses named by their icon (x = left edge of the icons); a picture of an unknown one is kept."""
+    for k, (im, s) in enumerate(rows):
+        y = s.pop('y')
+        if not s.pop('icon_row'): s['name'] = re.sub(r'還有.*|還剩.*', '', s['text']) or None; continue
+        ic = im.crop((x, y - 24, x + 52, y + 24)); s['name'] = icon_name(ic)
         if not s['name']: f = f'{tag}_icon{k + 1}.png'; ic.save(os.path.join(run_dir, f)); s['icon'] = f
-    return rows
+    return [s for im, s in rows]
+def effects(p, dy):
+    """All statuses of the open spirit window: every page, scrolled to its end. dy = battle_state.panel_dy. A fear or a curse can stand on page 2 only: not reading that cost a whole run."""
+    top, bottom = 528 + dy, 752 + dy; box = lambda im: np.asarray(im.crop((200, top, 790, bottom)).convert('RGB')); out = []
+    def still():
+        q = box(device.view())
+        for _ in range(16):
+            time.sleep(0.06); r = box(device.view())
+            if abs(r.astype(int) - q).mean() < 0.4: break
+            q = r
+        return box(device.shot())
+    arrow = np.asarray(p.crop((164, 600 + dy, 190, 640 + dy)).convert('RGB')).astype(int); more = ((arrow.max(axis=2) - arrow.min(axis=2)) > 90).sum() > 60; first = None  # the arrow right of 1/2
+    for page in range(4 if more else 1):
+        if page: device.tap(176, 620 + dy); time.sleep(0.35)
+        a = still(); tall = a
+        if first is None: first = a
+        elif abs(first.astype(int) - a).mean() < 1.5: break  # round again
+        for _ in range(8 if np.ptp(a[-60:, 14:560].astype(int).max(axis=2), axis=1).max() > 60 else 0):  # an empty last line: nothing to scroll to
+            device.swipe(480, bottom - 20, 480, top + 45, 400); time.sleep(0.25); b = still(); d = scrolled(a.astype(int).mean(axis=2), b.astype(int).mean(axis=2), 150)
+            if d < 3: break
+            tall = np.concatenate([tall, b[len(b) - d:]]); a = b
+        im = Image.new('RGB', (900, len(tall) + 20), (30, 15, 15)); im.paste(Image.fromarray(tall), (200, 0)); out += [(im, s) for s in statuses(im, 0, len(tall), 214, 790)]
+    return out
+
+def red_button(im, y0=700, y1=1500, x0=305, x1=370):
+    """y of a red button (left of its lettering), or None. A greyed one is not found."""
+    a = np.asarray(im.convert('RGB')).astype(int)[y0:y1, x0:x1]; r = np.flatnonzero(((a[..., 0] > 170) & (a[..., 1] < 125) & (a[..., 2] < 110)).mean(axis=1) > 0.55)
+    run = max(np.split(r, np.flatnonzero(np.diff(r) > 6) + 1), key=len); return y0 + int(run[0] + run[-1]) // 2 if 35 < len(run) < 100 else None
+
+def skill_button(p, which=9):
+    """y of 發動技能 for that stage (the last one when there are fewer) in an open spirit window; None when it cannot be used now."""
+    L = [l for l in lines(p, (60, 800, 860, 1400)) if '發動技能' in l['text'].replace(' ', '')]
+    if not L: return red_button(p, 900 + battle_state.panel_dy(p))  # OCR sometimes loses a letter
+    k = L[min(which, len(L)) - 1]; lit = np.asarray(p.crop((int(k['x']) - 40, int(k['y']) - 6, int(k['x']) - 10, int(k['y']) + 20)).convert('RGB')).astype(int).max(axis=2).mean() >= 130
+    return int(k['y'] + k['h'] / 2) if lit else None
+
+def foes_hp(im, dy):
+    """目前敵人的總HP: some skills print it, in red, which the OCR only reads as black on white."""
+    a = np.asarray(im.crop((150, 850 + dy, 860, min(1600, 1420 + dy))).convert('RGB')).astype(int); red = a[..., 0] - a[..., 1:].max(axis=2)
+    if (red[:, :540] > 90).sum() < 500 or not (red[:, :540] > 90).any(axis=1)[100:].any(): return None  # no red text (right of it is the orange 說明 button)
+    c = Image.fromarray(np.clip(255 - 1.6 * red, 0, 255).astype('uint8'))
+    return read_text(c, (2, 3, 4), lambda t: int(re.sub(r'\D', '', m[1])) if (m := re.search(r'總\D{1,5}(\d[\d,.，·]{4,})', t)) else None)
 
 def read_field_effects(im):
     top, bottom = dialog(im); t = [l['text'].replace(' ', '') for l in lines(im, (60, top + 60, 840, bottom - 150))]
@@ -278,7 +363,9 @@ def slot(a, x0, y):
 
 def hit_type(text, mask):
     """AS傷害, SS傷害, 傷害 ... OCR sometimes leaves the first two letters out: then they are told by the shape of the first (A is narrow at the top)."""
-    text = re.sub(r'^[^A-Za-z\u4e00-\u9fff]+', '', text).replace('潽', '潛') or None; cols = np.flatnonzero(mask.any(axis=0))
+    text = re.sub(r'^[^A-Za-z\u4e00-\u9fff]+', '', text).replace('潽', '潛') or None; text = m[1].upper() + '傷害' if text and (m := re.fullmatch(r'(?i)([as]s)[^\u4e00-\u9fff]*害?', text)) else text  # OCR: ASfZ害
+    if text and len(re.findall('[\u4e00-\u9fff]', text)) < 2: text = None
+    cols = np.flatnonzero(mask.any(axis=0))
     if text in ('傷害', '回復') and len(cols) and cols[-1] - cols[0] > 80:
         g = blobs(mask)[0]; ys = np.flatnonzero(g.any(axis=1)); w = lambda y: np.ptp(np.flatnonzero(g[y])) + 1; text = ('AS' if w(ys[2]) < 0.6 * w(ys[-3]) else 'SS') + text
     return text
@@ -305,9 +392,9 @@ def log_rows(im):
 def scrolled(a, b, usual=610):
     """How far the list moved from picture a to b. Hits that look alike fit at every row height: of the good fits take the one nearest to
     what the swipe usually does (slow, so the list does not glide on). shortcut: a last page of more than 7 equal hits stays ambiguous; damage_log then reports ok = False."""
-    c = np.array([abs(a[d:] - b[:len(b) - d]).mean() for d in range(900)])
+    n = min(900, len(a) - 40); c = np.array([abs(a[d:] - b[:len(b) - d]).mean() for d in range(n)])
     if c[0] < 0.3: return 0  # the end of the list
-    low = [d for d in range(1, 899) if c[d] <= c[d - 1] and c[d] <= c[d + 1] and c[d] < c.min() + 3]
+    low = [d for d in range(1, n - 1) if c[d] <= c[d - 1] and c[d] <= c[d + 1] and c[d] < c.min() + 3]
     return min(low, key=lambda d: abs(d - usual)) if low else int(c.argmin())
 
 def folded(im, y):
@@ -315,7 +402,7 @@ def folded(im, y):
     w = (np.asarray(im.crop((706, y - 14, 740, y + 20)).convert('RGB')).min(axis=2) > 200).sum(axis=1); ys = np.flatnonzero(w)
     return len(ys) > 5 and w[ys[2]] > w[ys[-3]]
 
-def damage_log(at=(194, 1248)):
+def damage_log(at=LOG):
     """The newest turn of 傷害履歷 hit by hit (at = its button; the menu must be open): {battle, turn, hits: [{group, by, to, type, attr, value}], totals, ok}.
     ok = the hits of every group add up to the game's own total."""
     device.tap(*at); time.sleep(1.0); rows, off, top, taps, waits = {}, 0, None, 0, 0; grey = lambda im: np.asarray(im.crop((160, 250, 740, 1340)).convert('L')).astype(int)[:, ::4]
@@ -341,13 +428,13 @@ def damage_log(at=(194, 1248)):
         if R and R[-1][0] == 'sum' and R[-1][1] < 1100 and not folded(im, R[-1][1]) and waits < 8: waits += 1; im = still(); continue  # its rows are still unfolding
         for r in R:  # rows by their place in the whole list: neighbouring pictures overlap
             y = next((y for y in rows if abs(r[1] + off - y) < 25), r[1] + off)
-            if 300 < r[1] < 1290 and (y not in rows or r[0] == rows[y][0] == 'sum' and len(r[2]) > len(rows[y][2])): rows[y] = r  # OCR sometimes loses part of a heading
+            if 300 < r[1] < LOG_END and (y not in rows or r[0] == rows[y][0] == 'sum' and len(r[2]) > len(rows[y][2])): rows[y] = r  # OCR sometimes loses part of a heading
         if end < 9999: break
-        device.adb('shell', 'input', 'swipe', '450', '1150', '450', '550', '1500'); new = still(); moved = scrolled(grey(im), grey(new))
+        device.swipe(450, 1150, 450, 550, 1500); new = still(); moved = scrolled(grey(im), grey(new))
         if moved < 3: break
         off += moved; im = new
     for _ in range(4):  # 關閉; a tap while the list still glides only stops it
-        device.tap(450, 1415); time.sleep(0.8); t = np.asarray(device.shot().crop((130, 125, 330, 155)).convert('RGB')).astype(int).mean(axis=(0, 1))
+        device.tap(*LOG_CLOSE); time.sleep(0.8); t = np.asarray(device.shot().crop((130, LOG_TITLE, 330, LOG_TITLE + 30)).convert('RGB')).astype(int).mean(axis=(0, 1))
         if not (t[1] > 60 and t[1] > 2 * t[0]): break  # the green title bar is gone
     if top is None: return None
     hits, totals, group = [], {}, None
@@ -365,9 +452,14 @@ def ready(im):
     """Genre-select screen: nothing dimmed and the four pale buttons are there."""
     if dimmed(im): return False
     a = np.asarray(im.convert('RGB')).astype(int)
+    rims, light = ((1225, 1489), 215) if device.PHONE else ((1202, 1462), 165)  # the lower white rims; a note can hide the upper ones. On the answer screen a bright attack passed all the tests below
+    pale = [a[y - 5:y + 6, x:x + 180].min(axis=2).max(axis=0).mean() > light for y in rims for x in (220, 620)]
+    if a[rims[0] - 14:rims[0] - 4, 465:490].min(axis=2).mean() > 180: return False  # an answer lies across the gap between the buttons
+    if device.PHONE: return all(pale)
+    if sum(pale) < 2 or not all(p or np.median(a[y - 45:y + 45, x + 20:x + 180].max(axis=2)) < 40 for p, (x, y) in zip(pale, GENRE)): return False  # some questions have a black button without an edge
     m = a[1552:1592, 20:112].mean(axis=(0, 1))
     if m[0] < 160 or m[0] < m[1] + 25: return False  # the red 選單 button; the result screen is only pale there
-    above, below = ([a[y + d:y + d + 12, x + 60:x + 130].min(axis=2).mean() for x, y in GENRE] for d in (-52, 52))
+    above, below = ([a[y + d:y + d + 12, x + 60:x + 130].min(axis=2).mean() for p, (x, y) in zip(pale, GENRE) if p] for d in (-52, 52))
     return min(above) > 110 or min(map(max, above, below)) > 170  # the logo of an event genre covers the spot above; glowing attacks reach 156
 
 def wait_ready(limit=15):  # the note 問題類型屬性提昇 blinks over the buttons in the first turn of a battle, so one look is not enough
@@ -377,7 +469,9 @@ def wait_ready(limit=15):  # the note 問題類型屬性提昇 blinks over the b
 
 def snap(run, quick=False, note=None, label=None):
     d = os.path.join(RUNS, run); os.makedirs(d, exist_ok=True); f = os.path.join(d, 'states.jsonl'); n = len(quiz._read(f)); tag = f'{n:03d}'
-    wait_ready(); time.sleep(0.2); im = device.shot(); im.save(os.path.join(d, f'{tag}.png')); frames = [im] + [device.view(980, 1440) for _ in range(9)]
+    wait_ready(); time.sleep(0.2); end = time.time() + 6
+    while not (ready(im := device.shot()) and orbs(im)) and time.time() < end: time.sleep(0.2)  # the buttons are there before the enemies of the next battle
+    im.save(os.path.join(d, f'{tag}.png')); frames = [im] + [device.view(980, 1440) for _ in range(9)]
     found = orbs(im); turns = attack_turns(im, found)
     text = ' '.join(l['text'] for l in lines(im, (0, 600, 900, 1500), 1)).replace(' ', '')
     s = dict(n=n, t=time.strftime('%F %T'), label=label, note=note, chain=chain(im), modes=[], buttons=genres(frames, d, tag), enemies=[], field=[])
@@ -386,8 +480,8 @@ def snap(run, quick=False, note=None, label=None):
     if any('/' in (b['attr'] or '') for b in s['buttons']): s['modes'].append('多色題板')
     p = open_panel(*FIELD)
     if p: s['field'] = read_field_effects(p); p.save(os.path.join(d, f'{tag}_field.png')) if s['field'] else None; close(p, 'ok')
-    for i, (x, y) in enumerate(found):
-        e = dict(pos=i + 1, hpRatio=hp_ratio(im, (x, y)), turns=turns[i]); p = open_panel(x + 110, y - 190)
+    for i, o in enumerate(found):
+        e = dict(pos=i + 1, hpRatio=hp_ratio(im, o), turns=turns[i]); p = open_panel(*body(o))
         if p: p.save(os.path.join(d, f'{tag}_e{i + 1}.png')); e.update(read_enemy(p, d, f'{tag}_e{i + 1}')); close(p, 'ok')
         s['enemies'].append(e)
     if not quick:
@@ -403,7 +497,7 @@ def snap(run, quick=False, note=None, label=None):
         for i, x in enumerate(SPIRIT_X):
             p = open_panel(x, SPIRIT_Y)
             if not p: s['down'].append(i + 1); continue  # the panel of a fallen spirit does not open
-            q = os.path.join(d, f'{tag}_p{i + 1}.png'); p.save(q); a = battle_state.read_panel_image(q); dy = a.pop('_dy', 0); a['pos'] = i + 1; a['states'] = name_states(p, status_rows(p, 528 + dy, 750 + dy, 300, 806), 214, d, f'{tag}_p{i + 1}')
+            q = os.path.join(d, f'{tag}_p{i + 1}.png'); p.save(q); a = battle_state.read_panel_image(q); dy = a.pop('_dy', 0); a.pop('effects', None); a.update(pos=i + 1, ready=red_button(p, 900 + dy) is not None, foesHp=foes_hp(p, dy) if re.search('總|合計', ''.join(k['text'] for k in a.get('skills') or [])) else None); a['states'] = name_states(effects(p, dy), 214, d, f'{tag}_p{i + 1}')
             name = a.pop('name') or f'#{i + 1}'; s['allies'][name if name not in s['allies'] else f'{name}#{i + 1}'] = a; close(p, 'x')
     L = quiz._read(f); s['changes'], s['hits'] = changes(L[-1], s) if L else [], damage_text(s['damage']) if s.get('damage') else []  # as text, for the web page
     quiz.append(f, s); return s
@@ -415,15 +509,13 @@ def act(run, action, quick=False, at=0.3):
     rec = dict(action=action)
     if kind == 'answer': rec['answer'] = quiz.turn(*GENRE[n - 1], at)
     elif kind == 'target':
-        x, y = orbs(device.shot())[n - 1]; device.adb('shell', f'input tap {x + 110} {y - 190}; input tap {x + 110} {y - 190}')  # one tap or a long press only opens its panel
+        device.tap2(*body(orbs(device.shot())[n - 1]))  # one tap or a long press only opens its panel
     elif kind == 'ss':
         p = open_panel(SPIRIT_X[n - 1], SPIRIT_Y)
         if not p: raise SystemExit('the spirit panel did not open')
-        b = [l for l in lines(p, (60, 800, 860, 1400)) if '發動技能' in l['text'].replace(' ', '')]
-        pick = b[min(int(words[2]) if len(words) > 2 else len(b), len(b)) - 1] if b else None
-        if not pick or np.asarray(p.crop((int(pick['x']) - 40, int(pick['y']) - 6, int(pick['x']) - 10, int(pick['y']) + 20)).convert('RGB')).astype(int).max(axis=2).mean() < 130:
-            close(p, 'x'); raise SystemExit('this skill cannot be used now')
-        device.tap(450, int(pick['y'] + pick['h'] / 2))
+        y = skill_button(p, int(words[2]) if len(words) > 2 else 9)
+        if not y: close(p, 'x'); raise SystemExit('this skill cannot be used now')
+        device.tap(450, y)
     else: raise SystemExit(f'unknown action {kind}')
     time.sleep(1.2); end = time.perf_counter() + 40; calm = out = 0
     while time.perf_counter() < end and calm < 3 and out < 12:
@@ -432,6 +524,10 @@ def act(run, action, quick=False, at=0.3):
     if calm < 3: rec['end'] = 'left the battle (stage cleared, all down, or an event window)'
     quiz.append(os.path.join(d, 'actions.jsonl'), dict(rec, after=len(quiz._read(os.path.join(d, 'states.jsonl'))), t=time.strftime('%F %T')))
     return rec, (snap(run, quick, label='after', note=action) if calm >= 3 else None)
+
+def seconds(t):
+    """The game always shows two decimals; the point, or all before it ('?'), is sometimes lost in reading."""
+    return re.sub(r'^(\d*)(\d\d)秒$', lambda m: f"{m[1] or '?'}.{m[2]}秒", t)
 
 def result(run):
     """On the result screen: 通關成績 (answers, average answer time, EXCELLENT), the hits of the last turn, then learn from 問答手冊."""
@@ -445,10 +541,48 @@ def result(run):
         time.sleep(1.5)
     else: raise SystemExit('not on the result screen')
     t = {l['text'].replace(' ', ''): l['y'] for l in lines(im, (150, 660, 420, 920))}; v = [(l['y'], l['text'].replace(' ', '')) for l in lines(im, (450, 660, 780, 920))]
-    s = dict(t=time.strftime('%F %T'), label='result', score={re.sub('^EXC.*', 'EXCELLENT', k): next((x.replace('·', '.') for q, x in v if abs(q - y) < 18), None) for k, y in t.items()}, damage=damage_log((708, 1016))); s['hits'] = damage_text(s['damage']) if s['damage'] else []
+    s = dict(t=time.strftime('%F %T'), label='result', score={re.sub('^EXC.*', 'EXCELLENT', k): next((seconds(x.replace('·', '.')) for q, x in v if abs(q - y) < 18), None) for k, y in t.items()}, damage=damage_log((708, 1016))); s['hits'] = damage_text(s['damage']) if s['damage'] else []
     im = device.shot()
     if '問答成績' in title(im, (300, 560, 600, 620)): device.tap(450, 1016); time.sleep(1.2)
     quiz.append(os.path.join(RUNS, run, 'results.jsonl'), s); quiz.book(); return s
+
+# ---- the state at a glance -----------------------------------------------------------------------------------
+STOP = {'屬性結界': '要先打破', '鐵壁防禦': '每下只扣 1', '屬性防禦': '要先解除', '阻隔傷害': '', '防護牆': '', '技能反彈': '放 SS 會被反擊', '物理反擊': '', '蓄力': '下次行動是大招', '注意': ''}
+
+def alerts(s):
+    """What can lose the battle, from a state."""
+    out = []
+    for name, a in (s.get('allies') or {}).items():
+        who, hp, top = f"我{a['pos']} {name}", a.get('hp'), a.get('maxHp'); S = {x['name']: x for x in a.get('states', [])}
+        if not hp or not top: out.append(f'{who}：HP 沒讀到，要用眼睛看'); continue
+        if 'SS封印' in S: out.append(f'{who}：SS 被封印')
+        elif '恐怖' in S: out.append(f'{who}：恐怖，HP {hp / top:.0%}，' + ('SS 已鎖' if hp * 2 <= top else f'再掉 {hp - top // 2:,} 就鎖 SS（扣血、解除加成都算）'))
+        if '詛咒' in S: out.append(f"{who}：詛咒，還有 {S['詛咒']['turns']} 回合")
+        if hp < top * 0.3: out.append(f'{who}：HP 只剩 {hp:,}（{hp / top:.0%}）')
+        if (last := [x['name'] or x['text'][:8] for x in a.get('states', []) if x['turns'] == 1]): out.append(f"{who}：這回合後消失 → {'、'.join(last)}")
+        if (odd := [x.get('icon') for x in a.get('states', []) if x.get('icon')]): out.append(f"{who}：不認得的狀態圖示 {'、'.join(odd)}")
+    out += [f'我{i}：視窗打不開（倒下，或沒點到）' for i in s.get('down') or []]
+    for e in s['enemies']:
+        bad = [x for x in e.get('states', []) if x['name'] in STOP]; out += [f"敵{e['pos']} {e.get('name')}：{x['name']}（{x['text']}）{STOP[x['name']]}" for x in bad]
+        if not e.get('name'): out.append(f"敵{e['pos']}：視窗沒讀到")
+    return out
+
+def passes(q): return int(m[1]) if (m := re.search(r'(\d)/3', ''.join(q.get('other') or []))) else None
+
+def charge(x): return f"{x['cd']} 題的" + (f"還差 {x['remaining']} 題" if x['remaining'] else '好了' if x['remaining'] == 0 else '？')
+
+def brief(s):
+    """A state as a short table."""
+    q = s.get('quest') or {}; st = lambda L: '；'.join((x['name'] or '？') + (f" {x['value']}" if x['value'] else '') + (f" 剩{x['turns']}" if x['turns'] else '') for x in L) or '無'
+    out = [f"第 {q['battle']} 戰　連鎖 {s['chain']}　答對 {q.get('correct')}/{q.get('asked')}　PASS 剩 {passes(q)}" if q else f"連鎖 {s['chain']}"]
+    out += ['領域：' + '；'.join(f['text'] for f in s['field'])] if s['field'] else []
+    out += [f"敵{e['pos']} {e.get('name')}（{e.get('attr')}・{e.get('race')}）HP {e['hpRatio']:.0%}　{e['turns']} 回合後攻擊　{st(e.get('states', []))}" for e in s['enemies']]
+    if (hp := next((a['foesHp'] for a in (s.get('allies') or {}).values() if a.get('foesHp')), None)): out.append(f'敵人總 HP {hp:,}')
+    for name, a in (s.get('allies') or {}).items():
+        k = [x for x in a.get('skills') or [] if x.get('cd')]; hp, top = a.get('hp') or 0, a.get('maxHp') or 0
+        out.append(f"我{a['pos']} {name}　HP {hp:,}/{top:,}（{hp / max(top, 1):.0%}）　ATK {a.get('atk') or 0:,}　SS {'可放' if a.get('ready') else '不能放'}" + (f"（{'、'.join(charge(x) for x in k)}）" if k else '') + f"　{st(a['states'])}")
+    out += ['題目：' + '｜'.join(f"{i + 1} {b['attr'] if len(b['attr'] or '') < 9 else 'ALL'} {b['genre'] or '？'}{'（大結晶）' if b.get('type') == '大結晶' else ''}" for i, b in enumerate(s['buttons']))]
+    return '\n'.join(out + ['⚠ ' + a for a in alerts(s)])
 
 # ---- reading a run back ------------------------------------------------------------------------------------
 def pair(A, B):
@@ -531,6 +665,7 @@ if __name__ == '__main__':
             B = (s or snap(pos[1], True, label='before'))['buttons']; k = max(range(4), key=lambda i: (bool(want) and want in (B[i]['attr'] or ''), len(B[i]['bonus'])))
             rec, s = act(pos[1], f'answer {k + 1}', True, float(arg('--at', 0.3))); a = rec.get('answer') or {}; print(k + 1, a.get('took'), a.get('correct'), a.get('q'), '->', a.get('a'), rec.get('end', ''), flush=True)
             if not s: break
+    elif cmd == 'see': print(brief(snap(pos[1] if len(pos) > 1 else 'see', quick)))
     elif cmd == 'show': show(pos[1])
     elif cmd == 'start':
         s = quiz._read(os.path.join(RUNS, pos[1], 'states.jsonl'))[int(pos[2]) if len(pos) > 2 else -1]

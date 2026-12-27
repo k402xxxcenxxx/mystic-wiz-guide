@@ -7,7 +7,7 @@
   tap(x, y)      touch event written to the emulator's touch device (~1 ms; `input tap` took 110-400 ms)
   ocr(images)    Windows OCR in one resident PowerShell (~15 ms per crop; a fresh process took ~1 s)
 
-Only the emulator is ever touched: the serial must start with `emulator-` (real phones are refused).
+Only the emulator is touched: the serial must start with `emulator-`. A real phone needs WIZ_PHONE=its serial, and then phone.py takes over.
 usage: python device.py bench | python device.py tap X Y | python device.py shot FILE"""
 import atexit, base64, ctypes, json, os, socket, struct, subprocess, sys, time, zlib
 from ctypes import wintypes as W
@@ -50,6 +50,12 @@ def tap(x, y, hold=0.05):
     down = _events((3, 0x2f, 0), (3, 0x39, _track), (3, 0x35, rx), (3, 0x36, ry), (1, 0x14a, 1), (0, 0, 0))
     up = _events((3, 0x2f, 0), (3, 0x39, -1), (1, 0x14a, 0), (0, 0, 0))
     sh.stdin.write(f'{down}; sleep {hold}; {up}\n'.encode()); sh.stdin.flush()
+
+def tap2(x, y): adb('shell', f'input tap {x} {y}; input tap {x} {y}')  # two quick taps: aim at an enemy
+
+def swipe(x0, y0, x1, y1, ms=500): adb('shell', 'input', 'swipe', *map(str, (x0, y0, x1, y1, ms)))
+
+def drag(x0, y0, x1, y1, ms=1500): adb('shell', 'input', 'draganddrop', *map(str, (x0, y0, x1, y1, ms)))  # press, wait, move
 
 # ---- screen ------------------------------------------------------------------------------------------------
 class _BI(ctypes.Structure):
@@ -151,6 +157,9 @@ def ocr(images):
     line = p.stdout.readline().decode('utf-8-sig')
     if not line: raise RuntimeError('OCR process ended')
     return [r['lines'] or [] for r in json.loads(line)]
+
+PHONE = os.environ.get('WIZ_PHONE')
+if PHONE: import phone; phone.attach(sys.modules[__name__])
 
 if __name__ == '__main__':
     cmd = sys.argv[1] if len(sys.argv) > 1 else ''

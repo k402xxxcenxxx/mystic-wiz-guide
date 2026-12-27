@@ -30,4 +30,9 @@ assert [(f['name'], f['value'], f['turns']) for f in stage.field_rows(['防護�
 rows = np.tile(np.random.default_rng(1).integers(0, 255, (121, 40)), (20, 1)); assert stage.scrolled(rows[:1090], rows[615:1705]) == 615 and stage.scrolled(rows[:1090], rows[:1090]) == 0
 # quick states have no battle number: that is not a change
 q = dict(chain=0, modes=[], field=[], buttons=[], enemies=[]); assert stage.changes(dict(q, quest={'battle': '1/1'}), q) == [] and stage.changes(dict(q, quest={'battle': '1/2'}), dict(q, quest={'battle': '2/2'})) == ['戰鬥 1/2 → 2/2']
+# ReReChord3 on the emulator: a bright victory over the answer screen is not a turn; a button drawn 7 points aside is not ALL; the explaining box (with a picture below it) is found, the damage log is not such a box
+load = lambda n: Image.open(os.path.join(stage.HERE, '..', '..', 'sim', 'runs', 'validate', 'rerechord3-5-1', n + '.jpg')).convert('RGB'); im = load('buttons_emulator')
+assert not stage.ready(load('victory_emulator')) and stage.ready(im) and [stage.button_attr([im], *g) for g in stage.GENRE] == ['水', '雷', '雷', '火/水/雷/光/闇']
+assert stage.talk(load('talk_emulator')) == 223 and stage.talk(im) is None and stage.talk(load('log')) is None
+assert [stage.seconds(x) for x in ('0.72秒', '072秒', '24秒', '6次')] == ['0.72秒', '0.72秒', '?.24秒', '6次']
 print('ok')

@@ -4,6 +4,7 @@
   python quiz.py run N [--at S] [--shots DIR]   answer N questions in a row in 問答潮 (free practice)
   python quiz.py turn GX GY [--at S]        battle: tap the genre button at GX,GY and answer the question
   python quiz.py learn FILE                 add answers (JSON lines {"q","a"}) to quiz-learned.jsonl
+  python quiz.py reply [N|p]                a watched battle (play.py --watch): answer the question put to you (1-4, p = PASS), then wait for the next one or the end
   python quiz.py book                       learn the answers listed on the open 問答手冊 page (button on the result screen)
   python quiz.py misses                     questions seen without a known answer
 
@@ -196,7 +197,7 @@ def learn_page(im):
 def book():
     """From the result screen: open 問答手冊, learn from both tabs, close it.
     shortcut: reads the first page of a tab (6 questions), turn pages once a stage with more questions needs it."""
-    paper = lambda im: (p := np.asarray(im.crop((52, 400, 72, 1240)).convert('RGB')).astype(float)).std(axis=(0, 1)).max() < 25 and p[..., 0].mean() > 190 > p[..., 2].mean()  # the blank left margin
+    paper = lambda im: (p := np.asarray(im.crop((52, 400, 72, 1240)).convert('RGB')).astype(float), m := np.median(p, axis=(0, 1))) and (abs(p - m).max(axis=2) < 40).mean() > 0.6 and m[0] > 190 > m[2]  # the left margin: blank paper, with a PASS stamp here and there
     im = device.shot()
     if not paper(im):
         if '手冊' not in ''.join(l['text'] for l in ocr([im.crop((80, 420, 310, 490))])[0]): raise SystemExit('open the result screen (or 問答手冊) first')
@@ -216,7 +217,8 @@ def options_on(im, lay):
 
 def answer(lay, at=0.3, timeout=10, shots=None, skip=False):
     """Wait for a question, answer it `at` seconds after its options appear. None when no question comes up.
-    skip = press PASS when the answer is not known: it costs no turn and the game shows the right option."""
+    skip = press PASS when the answer is not known ('always' = also when it is): it costs no turn and the game shows the right option.
+    'wrong' = take a wrong option on purpose: nobody attacks. 'ask' = put an unknown question to whoever watches; PASS when they say so or say nothing."""
     t0 = last = time.perf_counter(); q = hits = before = t_text = t_opt = None; looks = 0
     while True:
         t = time.perf_counter()
@@ -245,12 +247,17 @@ def answer(lay, at=0.3, timeout=10, shots=None, skip=False):
         k, sure = choose(hits, [ink(c) for c in crops], crops); break
     ready = time.perf_counter() - t_opt; known = k is not None and hits[0][0] >= 0.8 and sure >= 0.5  # question match below 0.8: 3 of 6 right; option match below 0.5: 3 of 10; above both 364 of 371
     like = hits[0][1] if k is not None else None
-    skip = skip and not known; asking = os.path.exists(ASK + '.on') and not (known and sure >= 0.7)  # 0.5-0.7: 31 of 36 right, so worth a look
-    k = -1 if skip else ask(q, [o or '?' + w[0] for o, w in zip(option_text(crops), words(crops))], t_opt + 17, like, k) if asking else guess(q) if k is None else k
+    wrong, may_pass = skip == 'wrong', skip == 'ask'; skip = not wrong and not may_pass and (skip == 'always' or skip and not known); asked = None
+    if not (skip or wrong or known and sure >= 0.7) and (may_pass or os.path.exists(ASK + '.on')):  # 0.5-0.7: 31 of 36 right, so worth a look
+        asked = ask(q, [o or '?' + w[0] for o, w in zip(option_text(crops), words(crops))], t_opt + 17, like, k, may_pass, im)
+        skip = asked == 'p' or asked is None and may_pass and not known
+    k = -1 if skip else asked if isinstance(asked, int) else guess(q) if k is None else k
+    if wrong: k = (k + 1) % 4
     time.sleep(max(0, t_opt + at - time.perf_counter()))
     device.tap(*(PASS if skip else (450, LAYOUT[lay][1][k]))); took = time.perf_counter() - t_opt
     rec = dict(q=q, hit=round(hits[0][0], 2) if hits else 0, a=like, pick=k + 1, known=known, sure=round(sure, 2),
                ready=round(ready, 3), took=round(took, 3), text_lead=round(t_opt - t_text, 3), mode=lay)
+    if asked is not None: rec['asked'] = True
     if not known: rec['opts'] = option_text(crops)
     if skip: rec['passed'] = True
     if shots: os.makedirs(shots, exist_ok=True); im.save(os.path.join(shots, f'{time.strftime("%H%M%S")}.png'))
@@ -285,7 +292,8 @@ def answer_multi(at, t_opt, skip=False):
     full = len(set(pick)) == n
     pick = (list(dict.fromkeys(pick)) + [k for k in range(len(on)) if k not in pick])[:n]  # shortcut: the rest is a plain guess
     ready = time.perf_counter() - t_opt; time.sleep(max(0, at - ready))
-    skip = skip and not full
+    wrong = skip == 'wrong'; skip = not wrong and (skip == 'always' or skip and not full)
+    if wrong: pick = [k for k in range(len(on)) if k not in pick][:n]
     if skip: device.tap(*PASS)
     else:
         for k in pick: device.tap(*SLOTS[on[k]]); time.sleep(0.1)
@@ -307,16 +315,35 @@ def save_multi(rec, wait=1.8):
         c = [crops[on.index(k)] for k in right]; append(LEARNED, dict(q=rec['q'], a=[t or pack(ink(x)) for t, x in zip(option_text(c), c)]))
     return rec
 
-def ask(q, opts, until, bank=None, k=None):
-    """Put a question to the person (or agent) watching; a guess when no number comes in time (the game gives 20 s)."""
+def ask(q, opts, until, bank=None, k=None, may_pass=False, im=None):
+    """Put a question to the person (or agent) watching -> option 0-3, 'p' (PASS), or None when no reply comes in time (the game gives 20 s)."""
     if os.path.exists(ASK + '.txt'): os.remove(ASK + '.txt')
-    with open(ASK + '.tmp', 'w', encoding='utf-8') as f: json.dump(dict(q=q, opts=opts, bank=bank, pick=None if k is None else k + 1), f, ensure_ascii=False)
+    if im: im.crop((0, 640, 900, 1500)).resize((540, 516)).save(ASK + '.png')  # for options the OCR could not read
+    with open(ASK + '.tmp', 'w', encoding='utf-8') as f: json.dump(dict(q=q, opts=opts, bank=bank, pick=None if k is None else k + 1, may_pass=may_pass, seconds=round(until - time.perf_counter())), f, ensure_ascii=False)
     os.replace(ASK + '.tmp', ASK + '.json')
-    while time.perf_counter() < until:
-        t = open(ASK + '.txt').read().strip() if os.path.exists(ASK + '.txt') else ''
-        if t in ('1', '2', '3', '4'): return int(t) - 1
-        time.sleep(0.1)
-    return guess(q) if k is None else k
+    try:
+        while time.perf_counter() < until:
+            t = open(ASK + '.txt').read().strip() if os.path.exists(ASK + '.txt') else ''
+            if t in ('1', '2', '3', '4'): return int(t) - 1
+            if t == 'p' and may_pass: return t
+            time.sleep(0.05)
+    finally: os.remove(ASK + '.json')
+
+def reply(what=None, limit=100):
+    """The watching side: hand in the answer, then wait for the next question ('...' = still nothing after `limit` seconds) or the end of the run."""
+    if what:
+        if not os.path.exists(ASK + '.json'): return 'too late: no question is waiting'
+        with open(ASK + '.txt', 'w') as f: f.write(what)
+        end = time.time() + 3
+        while os.path.exists(ASK + '.json') and time.time() < end: time.sleep(0.02)
+    end = time.time() + limit; early = time.time() + (0 if what else 8)  # the battle may still be starting
+    while time.time() < end:
+        try: return open(ASK + '.json', encoding='utf-8').read()
+        except (FileNotFoundError, PermissionError): pass
+        if os.path.exists(ASK + '.on'): early = 0
+        elif time.time() > early: return 'END'
+        time.sleep(0.05)
+    return '...'
 
 def guess(q):
     """Question not in the bank: any option not already seen to be wrong."""
@@ -404,6 +431,7 @@ if __name__ == '__main__':
     elif cmd == 'turn':
         r = turn(int(sys.argv[2]), int(sys.argv[3]), float(arg('--at', 0.3))); print(json.dumps(r, ensure_ascii=False) if r else 'no question')
     elif cmd == 'learn': learn(sys.argv[2])
+    elif cmd == 'reply': print(reply(sys.argv[2] if len(sys.argv) > 2 else None))
     elif cmd == 'book': book()
     elif cmd == 'misses':
         for r in _read(MISSES): print(json.dumps(r, ensure_ascii=False))
