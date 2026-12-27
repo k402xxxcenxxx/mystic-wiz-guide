@@ -1,0 +1,107 @@
+package wiz.hint
+
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.text.Normalizer
+import kotlin.math.sqrt
+
+/** The question bank: the wiki's quiz pages (text under CC BY-SA, nekowiz.fandom.com/zh) + the answers learned while playing. Same rules as tools/autoplay/quiz.py. */
+class Bank(private val dir: File) {
+    class Hit(val score: Double, val answer: String, val question: String)
+
+    private class Data(val q: List<String>, val a: List<String>, val index: Map<Int, IntArray>)
+    @Volatile private var data = Data(emptyList(), emptyList(), emptyMap())
+    val size get() = data.q.size
+
+    fun load() {
+        val q = ArrayList<String>(); val a = ArrayList<String>()
+        fun add(question: String, answer: String) { q += norm(question); a += answer }
+        File(dir, LEARNED).takeIf { it.exists() }?.forEachLine { l ->
+            val o = runCatching { JSONObject(l) }.getOrNull() ?: return@forEachLine
+            (o.opt("a") as? String)?.let { add(o.getString("q"), it) }  // a list = pick several of six: not supported
+        }
+        for ((kind, at) in KINDS) dir.listFiles { f -> f.name.startsWith("$kind-") && !f.name.endsWith(".new") }?.sortedBy { it.name.substringAfter('-').toInt() }?.forEach { f ->
+            f.useLines { ls -> ls.drop(1).forEach { l ->
+                val c = l.split('|')
+                if (c.size > at + 1 && c[0].isNotEmpty() && c[0].all { it in '0'..'9' } && !(kind == "每日" && c.drop(3).any { it.isNotBlank() })) add(c[at], c[at + 1])  // 每日 rows with a picture ask about the picture
+            } }
+        }
+        val index = HashMap<Int, IntArray>(); val n = HashMap<Int, Int>()
+        q.forEachIndexed { j, s -> for (g in grams(s)) {
+            val k = n[g] ?: 0; var p = index[g] ?: IntArray(4); if (k == p.size) p = p.copyOf(k * 2); p[k] = j; index[g] = p; n[g] = k + 1
+        } }
+        for ((g, k) in n) index[g] = index[g]!!.copyOf(k)
+        data = Data(q, a, index)
+    }
+
+    fun lookup(question: String, n: Int = 5): List<Hit> {
+        val d = data; val s = norm(question); val c = DoubleArray(d.q.size)
+        for (g in grams(s)) { val p = d.index[g] ?: continue; val w = 1 / sqrt(1.0 + p.size); for (j in p) c[j] += w }
+        val seen = c.indices.filter { c[it] > 0 }.sortedByDescending { c[it] }.take(40)
+        return seen.map { Hit(ratio(d.q[it], s), d.a[it], d.q[it]) }.sortedByDescending { it.score }.take(n)
+    }
+
+    /** Ask the wiki which pages changed since last time and fetch only those. Returns how many were fetched. */
+    fun update(progress: (String) -> Unit): Int {
+        dir.mkdirs()
+        val count = pages(KINDS.keys.map { "模板:題庫/$it" }, true).associate { (t, _, text) -> t.substringAfterLast('/') to text!!.trim().toInt() }
+        val want = KINDS.keys.flatMap { k -> (1..(count.getValue(k) + 499) / 500).map { "模板:題庫/$k/$it" } }
+        val old = want.chunked(50).flatMap { pages(it, false) }.filter { (t, rev, _) -> file(t).takeIf { it.exists() }?.useLines { it.first() } != rev }.map { it.first }
+        var done = 0
+        for (part in old.chunked(10)) {
+            progress("下載題庫 $done/${old.size} 頁")
+            for ((t, rev, text) in pages(part, true)) write(file(t), "$rev\n$text")
+            done += part.size
+        }
+        write(File(dir, LEARNED), get(LEARNED_URL))
+        return done
+    }
+
+    private fun file(title: String) = title.split('/').let { File(dir, "${it[1]}-${it[2]}") }
+
+    /** Written under another name first, so that a broken download never spoils the page kept from last time. */
+    private fun write(f: File, text: String) { val t = File(f.path + ".new"); t.writeText(text); check(t.renameTo(f)) }
+
+    /** (title, revision, text) of the pages that exist. */
+    private fun pages(titles: List<String>, text: Boolean): List<Triple<String, String, String?>> {
+        val p = JSONObject(get("$API?action=query&prop=revisions&format=json&formatversion=2&rvslots=main&rvprop=ids${if (text) "%7Ccontent" else ""}&titles=" + URLEncoder.encode(titles.joinToString("|"), "UTF-8"))).getJSONObject("query").getJSONArray("pages")
+        return (0 until p.length()).map(p::getJSONObject).filter { it.has("revisions") }.map {
+            val r = it.getJSONArray("revisions").getJSONObject(0)
+            Triple(it.getString("title"), r.getLong("revid").toString(), if (text) r.getJSONObject("slots").getJSONObject("main").getString("content") else null)
+        }
+    }
+
+    private fun get(url: String): String {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 10000; c.readTimeout = 20000; c.setRequestProperty("User-Agent", "wiz-hint/0.1")
+        try { check(c.responseCode == 200) { "伺服器回應 ${c.responseCode}" }; return c.inputStream.bufferedReader().readText() } finally { c.disconnect() }
+    }
+
+    companion object {
+        private const val API = "https://nekowiz.fandom.com/zh/api.php"
+        private const val LEARNED = "learned.jsonl"
+        private const val LEARNED_URL = "https://raw.githubusercontent.com/k402xxxcenxxx/mystic-wiz-guide/main/tools/autoplay/quiz-learned.jsonl"
+        private val KINDS = mapOf("四選一" to 2, "每日" to 1)  // column of the question; the answer is the next one
+
+        fun norm(s: String) = Normalizer.normalize(s, Normalizer.Form.NFKC).filter { it.isLetterOrDigit() || it.isSurrogate() }.lowercase()
+        private fun grams(s: String) = (0 until s.length - 1).mapTo(HashSet()) { (s[it].code shl 16) or s[it + 1].code }
+
+        /** difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() */
+        fun ratio(a: String, b: String): Double {
+            fun match(a0: Int, a1: Int, b0: Int, b1: Int): Int {
+                if (a0 >= a1 || b0 >= b1) return 0
+                var best = 0; var bi = 0; var bj = 0; var prev = IntArray(b1 - b0 + 1)
+                for (i in a0 until a1) {
+                    val now = IntArray(b1 - b0 + 1)
+                    for (j in b0 until b1) if (a[i] == b[j]) { val k = prev[j - b0] + 1; now[j - b0 + 1] = k; if (k > best) { best = k; bi = i - k + 1; bj = j - k + 1 } }
+                    prev = now
+                }
+                return if (best == 0) 0 else best + match(a0, bi, b0, bj) + match(bi + best, a1, bj + best, b1)
+            }
+            return if (a.isEmpty() && b.isEmpty()) 1.0 else 2.0 * match(0, a.length, 0, b.length) / (a.length + b.length)
+        }
+    }
+}
