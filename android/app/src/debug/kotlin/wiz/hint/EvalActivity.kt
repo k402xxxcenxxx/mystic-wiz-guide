@@ -3,12 +3,12 @@ package wiz.hint
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Typeface
 import android.os.Bundle
 import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import android.widget.ImageView
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import kotlin.concurrent.thread
@@ -37,11 +37,11 @@ class EvalActivity : Activity() {
         }
         checkNotes()
         thread {
-            val dir = getExternalFilesDir(null)!!; val out = File(dir, "eval.tmp"); val bank = Bank(File(filesDir, "bank")); bank.load(); val reader = Reader(bank)
+            val dir = getExternalFilesDir(null)!!; val out = File(dir, "eval.tmp"); val bank = Bank(File(filesDir, "bank")); bank.load(); val reader = Reader(bank); intent.getStringExtra("font")?.let { reader.paint.typeface = Typeface.create(it, Typeface.BOLD) }  // --es font serif: a phone whose font is not the game's
             out.printWriter().use { w -> File(dir, "eval").listFiles()!!.sorted().forEach { f ->
-                val im = BitmapFactory.decodeFile(f.path); val t = System.nanoTime(); val ys = reader.options(im); val inks = ys?.let { reader.inks(im, it) }; val a = inks?.let { reader.read(im, ys, it) }
+                val im = BitmapFactory.decodeFile(f.path); val t = System.nanoTime(); val ys = reader.options(im); val inks = ys?.let { reader.inks(im, it) }; var a = inks?.let { reader.read(im, ys, it) }; for (k in 1..2) if (a?.known == false) reader.read(im, ys!!, inks!!, k).let { if (it.known || it.sure >= a!!.sure) a = it }; 
                 val ms = (System.nanoTime() - t) / 1000000
-                w.println(JSONObject().put("opts", inks?.let { JSONArray(reader.texts(im, ys)) }).put("f", f.name).put("y", ys?.get(0)).put("q", a?.question).put("hit", a?.hit).put("a", a?.answer).put("pick", a?.pick?.plus(1)).put("sure", a?.sure).put("known", a?.known).put("ms", ms))
+                w.println(JSONObject().put("f", f.name).put("y", ys?.get(0)).put("q", a?.question).put("hit", a?.hit).put("a", a?.answer).put("pick", a?.pick?.plus(1)).put("sure", a?.sure).put("known", a?.known).put("ms", ms))
             } }
             out.renameTo(File(dir, "eval.jsonl")); runOnUiThread { finish() }
         }

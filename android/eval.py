@@ -29,5 +29,4 @@ rows = [json.loads(l) for l in out.splitlines()]; known = [r for r in rows if r.
 other = [r for r in known if ref[r['f'].removeprefix('tall-')] not in (None, r['pick'])]
 for r in other: print('differs from quiz.py:', r['f'], r['pick'], r['a'], r['q'])
 print(f"{len(rows)} screens, question found on {sum('y' in r for r in rows)}, sure of {len(known)} (quiz.py: {sum(v is not None for v in ref.values())} of {len(ref)}), median {sorted(r['ms'] for r in rows)[len(rows) // 2]} ms")
-texts = [t for r in rows for t in r.get('opts', [])]; print(f"{sum(not t for t in texts)} of {len(texts)} option texts not readable")
 assert rows and all('y' in r for r in rows) and len(known) >= 0.9 * len(rows) and not other
