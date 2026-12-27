@@ -83,13 +83,14 @@ class HintService : Service() {
                 }
                 if (inks == null) { if (tries > 0) { tries = 0; best = null; show(null) }; continue }
                 if (best?.known == true || tries >= 3) continue  // the text may still be fading in, so an unsure answer gets three looks
-                val a = reader.read(view, ys, inks); tries++
+                val a = reader.read(view, ys, inks, tries++)
                 if (note != null && Bank.ratio(Bank.norm(asked), Bank.norm(a.question)) < 0.8) note = null  // the next question; the same one again = its rows on their way out
                 if (best.let { it == null || a.known || a.sure >= it.sure }) best = a  // equal: the later look, the text has settled
                 Log.d("wiz.hint", "${a.question} -> ${a.answer} ${a.pick} ${a.hit} ${a.sure}")
                 if (best!!.known || tries == 3) show(Mark(best!!, ys, m.widthPixels / 900f))
                 if (tries == 3 && !best!!.known && note == null && settings(this).getBoolean(RECORD, true) && Bank.norm(best!!.question).length >= 4) {
-                    val y = ys[0] - 415; val pic = Bitmap.createBitmap(view, 0, y, 900, ys[3] - ys[0] + 485); val q = best!!.question; asked = q; top = ys[0]; mark = null; same = 0
+                    val y = ys[0] - 415; val pic = Bitmap.createBitmap(view, 0, y, 900, ys[3] - ys[0] + 485); val q = reader.question(view, ys[0], 0); asked = q;  // read once more: the text has settled by now, and this way makes the fewest mistakes
+                    top = ys[0]; mark = null; same = 0
                     note = FutureTask { notes.add(q, reader.texts(pic, IntArray(4) { ys[it] - y }), pic) }.also { thread { it.run() } }  // takes a second: the player may have answered by then
                 }
             }

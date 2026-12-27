@@ -45,34 +45,32 @@ class Reader(private val bank: Bank) {
     /** The four option texts, or null while one is still empty. */
     fun inks(im: Bitmap, ys: IntArray): List<Ink>? = ys.map { ink(im, 160, it - 34, 640, 68) ?: return null }
 
-    fun read(im: Bitmap, ys: IntArray, inks: List<Ink>): Answer {
-        val q = question(im, ys[0]); val hits = if (Bank.norm(q).length < 4) emptyList() else bank.lookup(q).filter { it.score >= 0.65 }  // below that it was another question; 0.69-0.78 were right ones with misread characters
+    /** look = 0, 1, 2: every look at the same question reads it in another way, a still picture would give the same mistake again. */
+    fun read(im: Bitmap, ys: IntArray, inks: List<Ink>, look: Int = 0): Answer {
+        val q = question(im, ys[0], look); val hits = if (Bank.norm(q).length < 4) emptyList() else bank.lookup(q).filter { it.score >= 0.65 }  // below that it was another question; 0.69-0.78 were right ones with misread characters
         var (k, sure) = choose(hits, inks)
-        if ((k == null || sure < 0.42) && hits.isNotEmpty()) {  // the drawing did not decide: read the options
+        if ((k == null || sure < 0.5) && hits.isNotEmpty()) {  // the drawing did not decide (the phone's font may not be the game's): read the options
             val want = Bank.norm(hits[0].answer).ifEmpty { hits[0].answer }
-            val v = ys.map { y -> val t = text(big(Bitmap.createBitmap(im, 160, y - 34, 640, 68))); Bank.ratio(want, Bank.norm(t).ifEmpty { t }) }
-            val best = v.indices.maxBy { v[it] }
-            if (v[best] >= 0.5) { k = best; sure = hits[0].score * v[best] }
+            val v = ys.map { y -> readings(im, y).maxOfOrNull { t -> Bank.ratio(want, Bank.norm(t).ifEmpty { t }) } ?: 0.0 }; val o = v.sorted()
+            if (o[3] >= 0.5 && o[3] > o[2] && hits[0].score * o[3] > sure) { k = v.indexOf(o[3]); sure = hits[0].score * o[3] }
         }
         return Answer(q, hits.firstOrNull()?.score ?: 0.0, hits.firstOrNull()?.answer, k, sure)
     }
 
-    /** What the four options say, for a question to be kept: read in several ways, and the text that looks most like the option when drawn wins. */
-    fun texts(im: Bitmap, ys: IntArray) = ys.map { y ->
-        val a = ink(im, 160, y - 34, 640, 68) ?: return@map ""; val one = Bitmap.createBitmap(IntArray(a.p.size) { val v = 255 - a.p[it].toInt(); Color.rgb(v, v, v) }, a.w, a.h, Bitmap.Config.ARGB_8888)
+    /** One option read in several ways, as far as the caller wants to go. */
+    private fun readings(im: Bitmap, y: Int): Sequence<String> {
+        val a = ink(im, 160, y - 34, 640, 68) ?: return emptySequence(); val one = Bitmap.createBitmap(IntArray(a.p.size) { val v = 255 - a.p[it].toInt(); Color.rgb(v, v, v) }, a.w, a.h, Bitmap.Config.ARGB_8888)
         fun row(n: Int) = Bitmap.createBitmap((a.w + 14) * n + 40, a.h + 40, Bitmap.Config.ARGB_8888).also { b -> Canvas(b).run { drawColor(Color.WHITE); repeat(n) { drawBitmap(one, 20f + it * (a.w + 14), 20f, null) } } }
-        var best = ""; var top = -1.0
-        for (way in 0..3) {
-            val t = when (way) {
-                0 -> text(big(Bitmap.createBitmap(im, 160, y - 34, 640, 68)))
-                1 -> text(big(row(1)))
-                2 -> text(row(1))
-                else -> if (a.w > 130) "" else text(big(row(4))).let { if (a.w < 46 && it.isNotEmpty() && it[0] >= '\u2e80') it.take(1) else it.take(it.length / 4) }  // a lone character is often missed, four copies are not
-            }
-            val v = if (t.isBlank()) -1.0 else similarity(t, listOf(a))[0]
-            if (v > top) { top = v; best = t }
-            if (top > 0.93) break
-        }
+        return sequence {
+            yield(text(big(Bitmap.createBitmap(im, 160, y - 34, 640, 68)))); yield(text(big(row(1)))); yield(text(row(1)))
+            if (a.w <= 130) yield(text(big(row(4))).let { if (a.w < 46 && it.isNotEmpty() && it[0] >= '\u2e80') it.take(1) else it.take(it.length / 4) })  // a lone character is often missed, four copies are not
+        }.filter { it.isNotBlank() }
+    }
+
+    /** What the four options say, for a question to be kept: the reading that looks most like the option when drawn. */
+    fun texts(im: Bitmap, ys: IntArray) = ys.map { y ->
+        var best = ""; var top = -1.0; val a = ink(im, 160, y - 34, 640, 68)
+        for (t in readings(im, y)) { val v = similarity(t, listOf(a!!))[0]; if (v > top) { top = v; best = t }; if (top > 0.93) break }
         best
     }
 
@@ -89,11 +87,11 @@ class Reader(private val bank: Bank) {
         return BALLS.indices.minByOrNull { k -> ball.map { c -> (0..2).sumOf { abs(c[it] - BALLS[k][it]) } }.sorted()[ball.size / 2] }
     }
 
-    /** White text above the first option; both question screens fit in this box, and all but the white text is wiped out. */
-    private fun question(im: Bitmap, first: Int): String {
+    /** White text above the first option; both question screens fit in this box, and all but the white text is wiped out (not in the second look). */
+    fun question(im: Bitmap, first: Int, look: Int): String {
         val h = 205; val w = 820; val px = IntArray(w * h); im.getPixels(px, 0, w, 40, first - 385, w, h)
-        for (i in px.indices) { val v = 255 - min(255, max(0, (min(min(Color.red(px[i]), Color.green(px[i])), Color.blue(px[i])) - 90) * 255 / 130)); px[i] = Color.rgb(v, v, v) }
-        return text(big(Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)))
+        if (look != 1) for (i in px.indices) { val v = 255 - min(255, max(0, (min(min(Color.red(px[i]), Color.green(px[i])), Color.blue(px[i])) - 90) * 255 / 130)); px[i] = Color.rgb(v, v, v) }
+        val b = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888); return text(if (look == 2) b else big(b))
     }
 
     private fun text(b: Bitmap) = Tasks.await(ocr.process(InputImage.fromBitmap(b, 0))).textBlocks.flatMap { it.lines }.sortedBy { it.boundingBox?.top ?: 0 }.joinToString("") { it.text }
@@ -123,7 +121,7 @@ class Reader(private val bank: Bank) {
         return linkedSetOf(text, half, wide).mapNotNull(::drawn)
     }
 
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 40f; color = Color.BLACK; textLocale = Locale.TRADITIONAL_CHINESE }  // the game writes with the phone's own font too
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 40f; color = Color.BLACK; textLocale = Locale.TRADITIONAL_CHINESE }  // the game writes with the phone's own font too
 
     private fun drawn(text: String): Ink? {
         val w = paint.measureText(text).roundToInt() + 20; if (w > 4000) return null
