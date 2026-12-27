@@ -13,6 +13,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".NotesActivity" android:exported="false" android:label="沒看過的題目" />
         <service android:name=".HintService" android:exported="false" android:foregroundServiceType="mediaProjection" />
     </application>
 </manifest>

@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -22,14 +23,16 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import java.io.File
+import java.util.concurrent.FutureTask
 import kotlin.concurrent.thread
 
-/** Watches the screen; while a question is up, marks the answer over the game. Pictures stay in memory and are never saved or sent. */
+/** Watches the screen; while a question is up, marks the answer over the game. Pictures stay in memory; only a question the bank lacks is kept on the phone (Notes), nothing is ever sent. */
 class HintService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private var projection: MediaProjection? = null
@@ -58,9 +61,10 @@ class HintService : Service() {
     private fun watch(p: MediaProjection) {
         val m = DisplayMetrics(); @Suppress("DEPRECATION") getSystemService(WindowManager::class.java).defaultDisplay.getRealMetrics(m)
         val h = m.heightPixels * 900 / m.widthPixels  // the system scales the picture for us
-        val reader = Reader(bank(this)); val images = ImageReader.newInstance(900, h, PixelFormat.RGBA_8888, 3)
+        val bank = bank(this); val notes = notes(this); val reader = Reader(bank); val images = ImageReader.newInstance(900, h, PixelFormat.RGBA_8888, 3)
         val display = p.createVirtualDisplay("hint", 900, h, m.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, images.surface, null, main)
         var im: Bitmap? = null; var best: Reader.Answer? = null; var tries = 0
+        var note: FutureTask<Long>? = null; var asked = ""; var top = 0; var last = 0L; var mark: Int? = null; var same = 0  // a kept question whose right answer the game is about to show
         try {
             while (running) {
                 Thread.sleep(50)
@@ -71,12 +75,23 @@ class HintService : Service() {
                 }
                 val b = im ?: continue; val view = if (b.width == 900) b else Bitmap.createBitmap(b, 0, 0, 900, h)
                 val ys = reader.options(view); val inks = ys?.let { reader.inks(view, it) }
+                if (inks != null) last = SystemClock.uptimeMillis()
+                note?.let { kept ->
+                    val k = reader.marked(view, top); same = if (k != null && k == mark) same + 1 else 0; mark = k
+                    if (same == 2) { note = null; Log.d("wiz.hint", "learned $asked -> ${k!! + 1}"); thread { notes.answer(kept.get(), k); bank.load() } }  // three looks: the stamp flies across the options first
+                    else if (SystemClock.uptimeMillis() - last > 5000) note = null
+                }
                 if (inks == null) { if (tries > 0) { tries = 0; best = null; show(null) }; continue }
                 if (best?.known == true || tries >= 3) continue  // the text may still be fading in, so an unsure answer gets three looks
                 val a = reader.read(view, ys, inks); tries++
-                if (best.let { it == null || a.known || a.sure > it.sure }) best = a
+                if (note != null && Bank.ratio(Bank.norm(asked), Bank.norm(a.question)) < 0.8) note = null  // the next question; the same one again = its rows on their way out
+                if (best.let { it == null || a.known || a.sure >= it.sure }) best = a  // equal: the later look, the text has settled
                 Log.d("wiz.hint", "${a.question} -> ${a.answer} ${a.pick} ${a.hit} ${a.sure}")
                 if (best!!.known || tries == 3) show(Mark(best!!, ys, m.widthPixels / 900f))
+                if (tries == 3 && !best!!.known && note == null && settings(this).getBoolean(RECORD, true) && Bank.norm(best!!.question).length >= 4) {
+                    val y = ys[0] - 415; val pic = Bitmap.createBitmap(view, 0, y, 900, ys[3] - ys[0] + 485); val q = best!!.question; asked = q; top = ys[0]; mark = null; same = 0
+                    note = FutureTask { notes.add(q, reader.texts(pic, IntArray(4) { ys[it] - y }), pic) }.also { thread { it.run() } }  // takes a second: the player may have answered by then
+                }
             }
         } finally { display.release(); images.close() }
     }
@@ -114,8 +129,12 @@ class HintService : Service() {
 
     companion object {
         const val CONSENT = "consent"
+        const val RECORD = "record"
         @Volatile var on = false; private set
-        private var shared: Bank? = null
-        @Synchronized fun bank(c: Context) = shared ?: Bank(File(c.applicationContext.filesDir, "bank")).also { it.load(); shared = it }
+        private var shared: Bank? = null; private var kept: Notes? = null
+        private fun dir(c: Context) = File(c.applicationContext.filesDir, "bank")
+        @Synchronized fun bank(c: Context) = shared ?: Bank(dir(c)).also { it.load(); shared = it }
+        @Synchronized fun notes(c: Context) = kept ?: Notes(dir(c)).also { kept = it }
+        fun settings(c: Context): SharedPreferences = c.getSharedPreferences("settings", MODE_PRIVATE)
     }
 }

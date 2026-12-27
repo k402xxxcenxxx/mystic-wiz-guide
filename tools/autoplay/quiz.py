@@ -3,7 +3,7 @@
   python quiz.py look                       read the question on screen, print the answer (no tap)
   python quiz.py run N [--at S] [--shots DIR]   answer N questions in a row in 問答潮 (free practice)
   python quiz.py turn GX GY [--at S]        battle: tap the genre button at GX,GY and answer the question
-  python quiz.py learn FILE                 add answers (JSON lines {"q","a"}) to quiz-learned.jsonl
+  python quiz.py learn FILE                 add answers (JSON lines {"q","a"}, or the file the Android app exports) to quiz-learned.jsonl
   python quiz.py reply [N|p]                a watched battle (play.py --watch): answer the question put to you (1-4, p = PASS), then wait for the next one or the end
   python quiz.py book                       learn the answers listed on the open 問答手冊 page (button on the result screen)
   python quiz.py misses                     questions seen without a known answer
@@ -414,9 +414,9 @@ def turn(gx, gy, at=0.3, skip=False):
     return rec
 
 def learn(path):
-    have = {norm(json.loads(l)['q']) for l in open(LEARNED, encoding='utf-8')} if os.path.exists(LEARNED) else set(); n = 0
+    key = lambda r: (norm(r['q']), str(r['a'])); have = {key(r) for r in _read(LEARNED)}; n = 0  # with the answer: 「下列何者正確?」 is many questions
     for r in _read(path):
-        if norm(r['q']) not in have: append(LEARNED, dict(q=r['q'], a=r['a'])); have.add(norm(r['q'])); n += 1
+        if r.get('a') and key(r) not in have: append(LEARNED, {k: r[k] for k in ('q', 'a', 'opts') if k in r}); have.add(key(r)); n += 1  # the options are for the wiki later
     print(f'{n} answers added, {len(have)} learned in total')
 
 if __name__ == '__main__':

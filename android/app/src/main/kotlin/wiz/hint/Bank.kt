@@ -8,7 +8,7 @@ import java.net.URLEncoder
 import java.text.Normalizer
 import kotlin.math.sqrt
 
-/** The question bank: the wiki's quiz pages (text under CC BY-SA, nekowiz.fandom.com/zh) + the answers learned while playing. Same rules as tools/autoplay/quiz.py. */
+/** The question bank: the wiki's quiz pages (text under CC BY-SA, nekowiz.fandom.com/zh) + the answers learned while playing, here (Notes) and on the PC. Same rules as tools/autoplay/quiz.py. */
 class Bank(private val dir: File) {
     class Hit(val score: Double, val answer: String, val question: String)
 
@@ -16,10 +16,10 @@ class Bank(private val dir: File) {
     @Volatile private var data = Data(emptyList(), emptyList(), emptyMap())
     val size get() = data.q.size
 
-    fun load() {
+    @Synchronized fun load() {
         val q = ArrayList<String>(); val a = ArrayList<String>()
         fun add(question: String, answer: String) { q += norm(question); a += answer }
-        File(dir, LEARNED).takeIf { it.exists() }?.forEachLine { l ->
+        for (name in listOf(MINE, LEARNED)) File(dir, name).takeIf { it.exists() }?.forEachLine { l ->
             val o = runCatching { JSONObject(l) }.getOrNull() ?: return@forEachLine
             (o.opt("a") as? String)?.let { add(o.getString("q"), it) }  // a list = pick several of six: not supported
         }
@@ -62,9 +62,6 @@ class Bank(private val dir: File) {
 
     private fun file(title: String) = title.split('/').let { File(dir, "${it[1]}-${it[2]}") }
 
-    /** Written under another name first, so that a broken download never spoils the page kept from last time. */
-    private fun write(f: File, text: String) { val t = File(f.path + ".new"); t.writeText(text); check(t.renameTo(f)) }
-
     /** (title, revision, text) of the pages that exist. */
     private fun pages(titles: List<String>, text: Boolean): List<Triple<String, String, String?>> {
         val p = JSONObject(get("$API?action=query&prop=revisions&format=json&formatversion=2&rvslots=main&rvprop=ids${if (text) "%7Ccontent" else ""}&titles=" + URLEncoder.encode(titles.joinToString("|"), "UTF-8"))).getJSONObject("query").getJSONArray("pages")
@@ -76,7 +73,7 @@ class Bank(private val dir: File) {
 
     private fun get(url: String): String {
         val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = 10000; c.readTimeout = 20000; c.setRequestProperty("User-Agent", "wiz-hint/0.1")
+        c.connectTimeout = 10000; c.readTimeout = 20000; c.setRequestProperty("User-Agent", "wiz-hint/0.2")
         try { check(c.responseCode == 200) { "伺服器回應 ${c.responseCode}" }; return c.inputStream.bufferedReader().readText() } finally { c.disconnect() }
     }
 
@@ -84,7 +81,11 @@ class Bank(private val dir: File) {
         private const val API = "https://nekowiz.fandom.com/zh/api.php"
         private const val LEARNED = "learned.jsonl"
         private const val LEARNED_URL = "https://raw.githubusercontent.com/k402xxxcenxxx/mystic-wiz-guide/main/tools/autoplay/quiz-learned.jsonl"
+        const val MINE = "mine.jsonl"
         private val KINDS = mapOf("四選一" to 2, "每日" to 1)  // column of the question; the answer is the next one
+
+        /** Written under another name first, so that a broken download never spoils the page kept from last time. */
+        fun write(f: File, text: String) { val t = File(f.path + ".new"); t.writeText(text); check(t.renameTo(f)) }
 
         fun norm(s: String) = Normalizer.normalize(s, Normalizer.Form.NFKC).filter { it.isLetterOrDigit() || it.isSurrogate() }.lowercase()
         private fun grams(s: String) = (0 until s.length - 1).mapTo(HashSet()) { (s[it].code shl 16) or s[it + 1].code }

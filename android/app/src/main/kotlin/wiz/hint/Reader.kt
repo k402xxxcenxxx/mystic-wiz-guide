@@ -57,6 +57,38 @@ class Reader(private val bank: Bank) {
         return Answer(q, hits.firstOrNull()?.score ?: 0.0, hits.firstOrNull()?.answer, k, sure)
     }
 
+    /** What the four options say, for a question to be kept: read in several ways, and the text that looks most like the option when drawn wins. */
+    fun texts(im: Bitmap, ys: IntArray) = ys.map { y ->
+        val a = ink(im, 160, y - 34, 640, 68) ?: return@map ""; val one = Bitmap.createBitmap(IntArray(a.p.size) { val v = 255 - a.p[it].toInt(); Color.rgb(v, v, v) }, a.w, a.h, Bitmap.Config.ARGB_8888)
+        fun row(n: Int) = Bitmap.createBitmap((a.w + 14) * n + 40, a.h + 40, Bitmap.Config.ARGB_8888).also { b -> Canvas(b).run { drawColor(Color.WHITE); repeat(n) { drawBitmap(one, 20f + it * (a.w + 14), 20f, null) } } }
+        var best = ""; var top = -1.0
+        for (way in 0..3) {
+            val t = when (way) {
+                0 -> text(big(Bitmap.createBitmap(im, 160, y - 34, 640, 68)))
+                1 -> text(big(row(1)))
+                2 -> text(row(1))
+                else -> if (a.w > 130) "" else text(big(row(4))).let { if (a.w < 46 && it.isNotEmpty() && it[0] >= '\u2e80') it.take(1) else it.take(it.length / 4) }  // a lone character is often missed, four copies are not
+            }
+            val v = if (t.isBlank()) -1.0 else similarity(t, listOf(a))[0]
+            if (v > top) { top = v; best = t }
+            if (top > 0.93) break
+        }
+        best
+    }
+
+    /** The option the game stamped with the red target after the tap, or null. In battle the rows slide down then, so go by the number ball left of the target. top = first option's centre while the question was up. */
+    fun marked(im: Bitmap, top: Int): Int? {
+        val y0 = top - 73; val h = min(550, im.height - y0); val w = 208; val px = IntArray(w * h); im.getPixels(px, 0, w, 72, y0, w, h)
+        val on = BooleanArray(h) { y -> (98 until w).count { x -> val c = px[y * w + x]; Color.red(c) > 200 && Color.green(c) < 110 && Color.blue(c) < 90 } > 6 }
+        val runs = ArrayList<IntRange>(); var from = 0
+        for (y in 0..h) if (y == h || !on[y]) { if (y - from > 40) runs += from until y; from = y + 1 }
+        val r = runs.singleOrNull()?.takeIf { it.last + 1 - it.first <= 120 } ?: return null
+        val y = (r.first + r.last + 1) / 2; if (y < 30 || y + 30 > h) return null
+        val ball = (0 until 60 * 64).map { px[(y - 30 + it / 64) * w + it % 64] }.map { intArrayOf(Color.red(it), Color.green(it), Color.blue(it)) }.filter { it.max() - it.min() > 90 }
+        if (ball.size < 600) return null
+        return BALLS.indices.minByOrNull { k -> ball.map { c -> (0..2).sumOf { abs(c[it] - BALLS[k][it]) } }.sorted()[ball.size / 2] }
+    }
+
     /** White text above the first option; both question screens fit in this box, and all but the white text is wiped out. */
     private fun question(im: Bitmap, first: Int): String {
         val h = 205; val w = 820; val px = IntArray(w * h); im.getPixels(px, 0, w, 40, first - 385, w, h)
@@ -118,6 +150,7 @@ class Reader(private val bank: Bank) {
 
     companion object {
         private val ROWS = arrayOf(intArrayOf(1033, 1163, 1292, 1422), intArrayOf(1017, 1148, 1279, 1409))  // battle, practice
+        private val BALLS = arrayOf(intArrayOf(190, 40, 200), intArrayOf(60, 160, 50), intArrayOf(20, 110, 200), intArrayOf(225, 110, 30))  // number balls 1-4
         private fun luma(c: Int) = 0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c)
 
         fun ink(im: Bitmap, x0: Int, y0: Int, w: Int, h: Int): Ink? {
