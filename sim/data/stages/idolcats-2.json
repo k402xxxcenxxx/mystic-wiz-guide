@@ -1,0 +1,965 @@
+{
+ "id": "idolcats-2",
+ "name": "偶像ω喵！後篇（普通／困難）",
+ "sources": [
+  "https://nekowiz.fandom.com/zh/wiki/%E6%B4%BB%E5%8B%95%E4%BB%BB%E5%8B%99%2F%E5%81%B6%E5%83%8F%CF%89%E5%96%B5%EF%BC%81%E5%BE%8C%E7%AF%87%2F%E9%97%9C%E5%8D%A1%E8%B3%87%E8%A8%8A",
+  "https://nekowiz.fandom.com/zh/wiki/%E6%B4%BB%E5%8B%95%E4%BB%BB%E5%8B%99%2F%E5%81%B6%E5%83%8F%CF%89%E5%96%B5%EF%BC%81%E5%BE%8C%E7%AF%87%2F%E9%97%9C%E5%8D%A1%E8%B3%87%E8%A8%8A%E2%85%A1",
+  "https://gamerch.com/kuronekono-wiz/42754",
+  "https://gamerch.com/kuronekono-wiz/42755",
+  "https://gamerch.com/kuronekono-wiz/42758",
+  "https://gamerch.com/kuronekono-wiz/42759"
+ ],
+ "ssReady": true,
+ "notes": "維基關卡資訊Ⅰ、Ⅱ自動轉出後，把行動照文字手動補上。每關只有王戰，開場 SS 可發動。標「假設」的數值維基沒寫。簡單（關卡資訊Ⅲ）沒有敵人資料，用普通當上限。",
+ "quests": {
+  "簡單熱情級": [
+   "普通熱情級"
+  ],
+  "簡單覺悟級": [
+   "普通覺悟級"
+  ],
+  "簡單Smile級": [
+   "普通Smile級"
+  ],
+  "簡單正夢級": [
+   "普通正夢級"
+  ],
+  "普通熱情級": [
+   "普通熱情級"
+  ],
+  "普通覺悟級": [
+   "普通覺悟級"
+  ],
+  "普通Smile級": [
+   "普通Smile級"
+  ],
+  "普通正夢級": [
+   "普通正夢級"
+  ],
+  "困難熱情級": [
+   "困難熱情級"
+  ],
+  "困難覺悟級": [
+   "困難覺悟級"
+  ],
+  "困難Smile級": [
+   "困難Smile級"
+  ],
+  "困難正夢級": [
+   "困難正夢級"
+  ]
+ },
+ "battles": {
+  "普通熱情級": {
+   "name": "王",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "火",
+     "hp": 80000,
+     "name": "最可愛的偶像團體",
+     "race": "物質",
+     "wiki": "先制、連擊",
+     "preemptive": [
+      {
+       "type": "damageBlock",
+       "value": 30000,
+       "turns": 3
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 600,
+        "hits": 4,
+        "all": true
+       }
+      ]
+     ],
+     "assumed": "實測每下約 267（減傷後）→ 原始 600"
+    },
+    {
+     "pos": "中",
+     "attr": "火",
+     "hp": 200000,
+     "name": "【壯觀場面】托拉虎",
+     "race": "亞人",
+     "wiki": "連擊 5 次 對 5 張、憤怒 ∞ 回合 HP 低於 50%?、比例攻擊 99% 對 5 張、破火盾 50% 3 回合",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 400,
+        "hits": 5,
+        "all": true
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "hpBelowPct",
+       "value": 50
+      },
+      "cycle": [
+       [
+        {
+         "type": "ratioAttack",
+         "pct": 99
+        }
+       ],
+       [
+        {
+         "type": "allyWeaken",
+         "rate": 50,
+         "attrs": [
+          "火"
+         ],
+         "turns": 3
+        }
+       ]
+      ]
+     },
+     "boss": true
+    },
+    {
+     "pos": "右",
+     "attr": "火",
+     "hp": 60000,
+     "name": "最可愛的偶像團體",
+     "race": "物質",
+     "wiki": "先制、連擊",
+     "preemptive": [
+      {
+       "type": "damageBlock",
+       "value": 30000,
+       "turns": 3
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 600,
+        "hits": 4,
+        "all": true
+       }
+      ]
+     ],
+     "assumed": "實測每下約 267（減傷後）→ 原始 600"
+    }
+   ]
+  },
+  "普通覺悟級": {
+   "name": "王",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "雷",
+     "hp": 200000,
+     "name": "最有活力的偶像團體",
+     "race": "物質",
+     "wiki": "全體攻擊[500]，憤怒後，先制貫穿防禦攻擊[4000]→貫穿防禦攻擊",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 500
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "turnEnd",
+       "value": 2
+      },
+      "preemptive": [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 4000
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "pierceAttackAll",
+         "dmg": 4000
+        }
+       ]
+      ]
+     },
+     "assumed": "怒後每回合的貫穿假設 4,000",
+     "repeatFrom": 1
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 400000,
+     "name": "【壯觀場面】騙子貓維茲",
+     "race": "術士",
+     "wiki": "全體攻擊[500]，憤怒後，先制貫穿防禦攻擊[4000]→貫穿防禦攻擊",
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 500
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "turnEnd",
+       "value": 3
+      },
+      "preemptive": [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 4000
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "pierceAttackAll",
+         "dmg": 4000
+        }
+       ]
+      ]
+     },
+     "boss": true,
+     "assumed": "怒後每回合的貫穿假設 4,000"
+    },
+    {
+     "pos": "右",
+     "attr": "雷",
+     "hp": 200000,
+     "name": "經紀人的黃色謊言",
+     "race": "物質",
+     "wiki": "全體攻擊，憤怒後，先制貫穿防禦攻擊[4000]→貫穿防禦攻擊",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 500
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "turnEnd",
+       "value": 2
+      },
+      "preemptive": [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 4000
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "pierceAttackAll",
+         "dmg": 4000
+        }
+       ]
+      ]
+     },
+     "assumed": "怒的回合假設同左邊；攻擊力假設 500",
+     "repeatFrom": 1
+    }
+   ]
+  },
+  "普通Smile級": {
+   "name": "王",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "水",
+     "hp": 10,
+     "name": "經紀人的藍色鮮血",
+     "race": "物質",
+     "wiki": "連擊 4 次 對 5 張",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 400,
+        "hits": 4,
+        "all": true
+       }
+      ],
+      []
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "水",
+     "hp": 550000,
+     "name": "起舞的眾神 Mr.鮑伯＆麥德羅克",
+     "race": "神族",
+     "wiki": "先制技反→全體攻擊[1200]→，憤怒後，先制貫穿防禦攻擊[6000?]→貫穿防禦攻擊→",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "pierceAttackAll",
+        "dmg": 9000
+       }
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1200
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "oneDied"
+      },
+      "preemptive": [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 6000
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 1200
+        }
+       ],
+       [
+        {
+         "type": "pierceAttackAll",
+         "dmg": 6000
+        }
+       ]
+      ],
+      "repeatFrom": 1,
+      "firstNormal": true
+     },
+     "boss": true,
+     "assumed": "怒的那回合照常打一次全體攻擊（普通級實測 540），之後每回合貫穿（日版攻略）"
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 10,
+     "name": "經紀人的藍色鮮血",
+     "race": "物質",
+     "wiki": "全體回復 30%",
+     "cycle": [
+      [
+       {
+        "type": "healAll",
+        "pct": 30
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "普通正夢級": {
+   "name": "王",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "雷",
+     "hp": 140000,
+     "name": "經紀人的黃色謊言",
+     "race": "物質",
+     "wiki": "先制、憤怒 ∞ 回合、比例攻擊 80% 對 5 張",
+     "preemptive": [
+      {
+       "type": "curse",
+       "statDown": 2000,
+       "only": "hp"
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1000
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "oneDied"
+      },
+      "cycle": [
+       [
+        {
+         "type": "ratioAttack",
+         "pct": 80
+        }
+       ]
+      ]
+     },
+     "assumed": "平常攻擊假設 1,000；怒的條件假設同困難"
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 600000,
+     "name": "純真師父 貝歐路坦",
+     "race": "魔族",
+     "wiki": "先制、憤怒 ∞ 回合 HP 低於 ?%、回復翻轉 100%",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "pierceAttackAll",
+        "dmg": 20000
+       }
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 3000,
+        "hits": 3,
+        "targets": 2
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "hpBelowPct",
+       "value": 50
+      },
+      "preemptive": [
+       {
+        "type": "healReverse"
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "pierceAttackAll",
+         "dmg": 2000
+        }
+       ]
+      ]
+     },
+     "boss": true,
+     "assumed": "實測 3 下分在 2 人、每下約 1,410（減傷後）；怒的門檻假設"
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 120000,
+     "name": "經紀人的藍色鮮血",
+     "race": "物質",
+     "wiki": "比例攻擊 60% 對 5 張",
+     "cycle": [
+      [
+       {
+        "type": "ratioAttack",
+        "pct": 60
+       }
+      ],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 340
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "oneDied"
+      },
+      "preemptive": [
+       {
+        "type": "ratioAttack",
+        "pct": 60
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "ratioAttack",
+         "pct": 60
+        }
+       ],
+       [
+        {
+         "type": "attackAll",
+         "dmg": 340
+        }
+       ]
+      ]
+     },
+     "assumed": "實測：有人倒下當下 60%、同回合再 60%（目前 HP 的比例）"
+    }
+   ]
+  },
+  "困難熱情級": {
+   "name": "王",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "火",
+     "hp": 300000,
+     "name": "最可愛的偶像團體",
+     "race": "物質",
+     "wiki": "先制、連擊 4 次 對 5 張",
+     "preemptive": [
+      {
+       "type": "damageBlock",
+       "value": 50000,
+       "turns": 3
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 600,
+        "hits": 4,
+        "all": true
+       }
+      ]
+     ],
+     "assumed": "實測每下約 267（減傷後）→ 原始 600"
+    },
+    {
+     "pos": "中",
+     "attr": "火",
+     "hp": 600000,
+     "name": "【壯觀場面】托拉虎",
+     "race": "亞人",
+     "wiki": "連擊 5 次 對 5 張、憤怒 ∞ 回合 HP 低於 ?%、比例攻擊 99% 對 5 張",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 600,
+        "hits": 5,
+        "all": true
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "hpBelowPct",
+       "value": 50
+      },
+      "cycle": [
+       [
+        {
+         "type": "ratioAttack",
+         "pct": 99
+        }
+       ]
+      ]
+     },
+     "boss": true,
+     "assumed": "怒的門檻假設 50%"
+    },
+    {
+     "pos": "右",
+     "attr": "火",
+     "hp": 200000,
+     "name": "最可愛的偶像團體",
+     "race": "物質",
+     "wiki": "先制、連擊 4 次 對 5 張",
+     "preemptive": [
+      {
+       "type": "damageBlock",
+       "value": 50000,
+       "turns": 3
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 600,
+        "hits": 4,
+        "all": true
+       }
+      ]
+     ],
+     "assumed": "實測每下約 267（減傷後）→ 原始 600"
+    }
+   ]
+  },
+  "困難覺悟級": {
+   "name": "王",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "雷",
+     "hp": 800000,
+     "name": "最有活力的偶像團體",
+     "race": "物質",
+     "wiki": "憤怒後，先制貫穿防禦攻擊[20000]→",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1000
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "turnEnd",
+       "value": 1
+      },
+      "preemptive": [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 20000
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "pierceAttackAll",
+         "dmg": 20000
+        }
+       ]
+      ]
+     },
+     "assumed": "怒後每回合假設 20,000",
+     "repeatFrom": 1
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 1200000,
+     "name": "【壯觀場面】騙子貓維茲",
+     "race": "術士",
+     "wiki": "全體攻擊[1000]，憤怒後，?",
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1000
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "turnEnd",
+       "value": 2
+      },
+      "preemptive": [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 20000
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "pierceAttackAll",
+         "dmg": 20000
+        }
+       ]
+      ]
+     },
+     "boss": true,
+     "assumed": "怒後的行動維基寫「?」，假設同左右"
+    },
+    {
+     "pos": "右",
+     "attr": "雷",
+     "hp": 700000,
+     "name": "經紀人的黃色謊言",
+     "race": "物質",
+     "wiki": "憤怒後，先制貫穿防禦攻擊[20000]→",
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1000
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "turnEnd",
+       "value": 1
+      },
+      "preemptive": [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 20000
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "pierceAttackAll",
+         "dmg": 20000
+        }
+       ]
+      ]
+     },
+     "assumed": "怒後每回合假設 20,000",
+     "repeatFrom": 1
+    }
+   ]
+  },
+  "困難Smile級": {
+   "name": "王",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "水",
+     "hp": 10,
+     "name": "經紀人的藍色鮮血",
+     "race": "物質",
+     "wiki": "連擊 4 次 對 5 張",
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 600,
+        "hits": 4,
+        "all": true
+       }
+      ],
+      []
+     ],
+     "assumed": "攻擊力假設 600"
+    },
+    {
+     "pos": "中",
+     "attr": "水",
+     "hp": 1350000,
+     "name": "起舞的眾神 Mr.鮑伯＆麥德羅克",
+     "race": "神族",
+     "wiki": "先制技反→全體攻擊[1600?]，憤怒後，先制貫穿防禦攻擊[20000?]→",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "pierceAttackAll",
+        "dmg": 20000
+       }
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1600
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "oneDied"
+      },
+      "preemptive": [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 20000
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 1600
+        }
+       ],
+       [
+        {
+         "type": "pierceAttackAll",
+         "dmg": 20000
+        }
+       ]
+      ],
+      "repeatFrom": 1,
+      "firstNormal": true
+     },
+     "boss": true,
+     "assumed": "怒的那回合照常打一次全體攻擊（普通級實測 540），之後每回合貫穿（日版攻略）"
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 10,
+     "name": "經紀人的藍色鮮血",
+     "race": "物質",
+     "wiki": "全體回復 50%",
+     "cycle": [
+      [
+       {
+        "type": "healAll",
+        "pct": 50
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "困難正夢級": {
+   "name": "王",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "雷",
+     "hp": 400000,
+     "name": "經紀人的黃色謊言",
+     "race": "物質",
+     "wiki": "先制、憤怒 ∞ 回合 1 名被擊倒、比例攻擊 80% 對 5 張",
+     "preemptive": [
+      {
+       "type": "curse",
+       "statDown": 2000,
+       "only": "hp"
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 500
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "oneDied"
+      },
+      "preemptive": [
+       {
+        "type": "ratioAttack",
+        "pct": 80
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 1000
+        }
+       ]
+      ]
+     },
+     "assumed": "攻擊力照日版 500"
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 1400000,
+     "name": "純真師父 貝歐路坦",
+     "race": "魔族",
+     "wiki": "先制技反→單體攻擊3次[16000?]→，憤怒後，先制回復翻轉→貫穿防禦攻擊[2000?]",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "pierceAttackAll",
+        "dmg": 20000
+       }
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 20000,
+        "hits": 3,
+        "targets": 1
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "hpBelowPct",
+       "value": 50
+      },
+      "preemptive": [
+       {
+        "type": "healReverse"
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "pierceAttackAll",
+         "dmg": 2000
+        }
+       ],
+       [
+        {
+         "type": "pierceAttackAll",
+         "dmg": 4000
+        }
+       ],
+       [
+        {
+         "type": "pierceAttackAll",
+         "dmg": 6000
+        }
+       ]
+      ],
+      "repeatFrom": 2
+     },
+     "boss": true,
+     "assumed": "怒後貫穿實測 1,000→2,000→3,000（減半後）；怒的門檻 50% 照日版攻略"
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 300000,
+     "name": "經紀人的藍色鮮血",
+     "race": "物質",
+     "wiki": "憤怒 ∞ 回合 1 名被擊倒、比例攻擊 60% 對 5 張",
+     "cycle": [
+      [
+       {
+        "type": "ratioAttack",
+        "pct": 60
+       }
+      ],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 340
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "oneDied"
+      },
+      "preemptive": [
+       {
+        "type": "ratioAttack",
+        "pct": 60
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 340
+        }
+       ]
+      ]
+     },
+     "assumed": "實測：有人倒下當下 60%，之後每回合全體約 510"
+    }
+   ]
+  }
+ }
+}

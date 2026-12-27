@@ -291,10 +291,11 @@ test("復甦：被擊倒時回復 HP，每回合次數用完才倒下", () => {
   const r = e2run({ hp: 1, ...e2pre({ type: "resurrect", pct: 50 }) }); assert.equal(r.e.dead, false); assert.equal(r.e.hp, 0.5);
   const r2 = e2run({ hp: 1, ...e2pre({ type: "resurrect", pct: 50 }) }, { ss: true }); assert.equal(r2.e.dead, true); // 同回合第二次擊倒
 });
-test("屬性結界：只擋指定屬性", () => {
+test("屬性結界（實測 ReReChord3 5-1 王）：還沒打破前別的屬性也是 0；打破的那擊不進本體", () => {
   const base = e2run({}).dmg;
   assert.equal(e2run(e2pre({ type: "barrier", mode: "amount", value: 1e12, attrs: ["火"] })).dmg, 0);
-  assert.equal(e2run(e2pre({ type: "barrier", mode: "amount", value: 1e12, attrs: ["水"] })).dmg, base);
+  assert.equal(e2run(e2pre({ type: "barrier", mode: "amount", value: 1e12, attrs: ["水"] })).dmg, 0);
+  assert.ok(base > 1); assert.equal(e2run(e2pre({ type: "barrier", mode: "amount", value: 1, attrs: ["火"] })).dmg, 0);
 });
 test("敵方防禦類行動：文字格式互逆、維基招式對應", () => {
   for (const line of ["阻隔 5000 全體 回合2", "物理反擊 800 回合3", "多重式物理反擊 800", "技能反擊", "技能反擊 反彈:攻擊 700", "能力重置", "SS耐性 輕減25% 弱體50% 回合3 全體", "AS耐性 輕減20% 弱體50%", "AS弱化領域 火 100 回合3", "SS弱化領域 火 500 回合3 全體", "防禦 火水 減輕99% 回合98", "防禦 減輕50% 物理", "復甦 50% 每回合2次 等待1", "結界 數值1000 屬性火雷", "結界 層數1 屬性水闇 自身"]) assert.equal(fmtTurn(parseTurn(line)), line);

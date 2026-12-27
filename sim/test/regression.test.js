@@ -223,3 +223,53 @@ test("偶像ω喵 神曲級（實測 2026-12-26，照實際走法）：開場數
   C.hp = 2200000 * 0.612; C.angry = false; C.barrier = {}; // 實測第 7 回合開始時剩 61.2%
   runTurn(st, parseHands("R1\n1. 4PSS2")[0].turns[0]); assert.ok(C.dead, "④SS2 一發收掉 135 萬");
 });
+
+// 偶像ω喵 後篇（實測 2026-12-26）：每一關只有一戰，SS 充滿開場。play(隊伍, 任務, 手順) → simulate 的結果
+const paradise = (team, quest, text, rand = 1) => {
+  const zr = JSON.parse(fs.readFileSync(new URL(`../runs/wiztester-${team}.json`, import.meta.url)));
+  return simulate(zr, { cards: { ...db.cards, ...zr.cards }, crystals: db.crystals }, questOf(loadStage("idolcats-2"), quest), parseHands("R1\n" + text).map((b) => b.turns), { rules: { rand } });
+};
+test("後篇 開場：SS 充滿＝已在傳奇型態、HP 全滿；詛咒 2000 只扣 HP（遊戲畫面的 10 個數字）", () => {
+  const r = paradise("purefire", "困難正夢級", "1. 答闇題");
+  assert.deepEqual(r.battles[0].start.allies.map((u) => [u.hp, u.atk]), [[6495, 12401], [9515, 8315], [10615, 7971], [5345, 17924], [9465, 8201]]);
+});
+test("後篇 困難Smile級：沒集火就先打死小怪，王怒、20,000 貫穿全滅（實測輸過一次）；集火中就 1 回合過關（實測）", () => {
+  const lost = paradise("purewater", "困難Smile級", "1. 4PSS2→答水題");
+  assert.ok(!lost.battles[0].cleared && lost.st.party.every((u) => u.dead), "沒集火：全滅");
+  const won = paradise("purewater", "困難Smile級", "1. 4PSS2→答水題集火中");
+  assert.ok(won.battles[0].cleared && won.allAlive && won.battles[0].turns.length === 1, "集火中：1 回合、全員存活");
+});
+test("後篇 困難正夢級：回復反轉中答火題，HP 代價和「回復」先扣全隊，沒有人攻擊就全滅（實測輸過三次）", () => {
+  const dead = (r) => !r.battles[0].cleared && r.st.party.every((u) => u.dead);
+  for (const rand of [0.9, 1.1]) {
+    assert.ok(dead(paradise("purefire", "困難正夢級", "1. 2PSS2→1PSS2→答火題集火右", rand)), `第 1 回合答火題（亂數 ${rand}）`);
+    const r = paradise("purefire", "困難正夢級", "1. 2PSS2→1PSS2→答錯集火右\n2. 4PSS2→答火題", rand); // 敵人都只剩 1 滴血，還是輸
+    assert.ok(r.battles[0].turns[0].allies.every((u) => u.hp > 0) && dead(r), `第 2 回合答火題（亂數 ${rand}）`);
+  }
+});
+test("後篇 困難正夢級：第 1 回合接著放 4PSS2 壓到 1 滴血再答火題＝1 回合過關、全員存活（實測）", () => {
+  for (const rand of [0.9, 1.1]) {
+    const r = paradise("purefire", "困難正夢級", "1. 2PSS2→1PSS2→4PSS2→答火題集火右", rand), b = r.battles[0];
+    assert.ok(b.cleared && b.turns.length === 1 && r.st.party.every((u) => u.hp > 0), `亂數 ${rand}`);
+    // 傷害履歷：1 號 上限 10495，割合 6297、代價 1049、「回復」1049＋1574；戰後 3 人各回復 1049
+    assert.equal(Math.round(r.st.party[0].hp), 10495 - 6297 - 1049 - 1049 - 1574 + 3 * 1049);
+  }
+});
+test("後篇 困難Smile級（雷隊）：延遲照樣生效，但引發技能反彈，全隊挨一次貫穿 20,000（實測每人約 9,400）", () => {
+  const r = paradise("thunder-cat", "困難Smile級", "1. 2PSS2→4PSS2→答錯"), b = r.battles[0].turns[0];
+  assert.deepEqual(b.allies.map((u) => Math.round(u.hp)), [11695, 14215, 15815, 12287, 14665].map((max) => max - 10000)); // 挨反彈時的 HP 上限 − 10,000；敵人這回合都沒行動
+  assert.ok(r.st.enemies.every((e) => e.delay === 2) && r.st.warnings.some((w) => w.includes("技能反彈")));
+});
+test("後篇 困難Smile級（雷隊）：整場實戰重跑——第 24 回合的 HP 差 5% 以內、全員存活過關；怒王延遲醒來第一下就是貫穿", () => {
+  const text = fs.readFileSync(new URL("../runs/idolcats-2/困難Smile級-雷-實戰.txt", import.meta.url), "utf8").replace(/^R1\r?\n/, "");
+  for (const rand of [0.9, 1.1]) {
+    const r = paradise("thunder-cat", "困難Smile級", text, rand), T = r.battles[0].turns;
+    [10405, 14715, 14815, 11457, 14665].forEach((hp, i) => assert.ok(Math.abs(T[23].allies[i].hp - hp) < hp * 0.05, `第 ${i + 1} 位 ${T[23].allies[i].hp}`));
+    assert.ok(r.battles[0].cleared && r.allAlive);
+    if (rand === 0.9) assert.ok(T[26].allies[0].hp - T[27].allies[0].hp > 5000); // 第 28 回合醒來：貫穿 10,000，不是普通攻擊 700（在輸掉的那場量到）
+  }
+});
+test("SS2 充滿後只能放 SS2（實測：面板只剩一個「發動技能」）", () => {
+  const r = paradise("purefire", "困難正夢級", "1. 1PSS1→答闇題");
+  assert.ok(r.warnings.some((w) => /SS2 已充滿/.test(w)));
+});
