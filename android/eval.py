@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for i, f in enumerate(names):
         im = Image.open(os.path.join(sys.argv[1], f)).convert('RGB'); im.save(os.path.join(d, f), compress_level=1)
         if i % 7 == 0: tall = Image.new('RGB', (900, 1950)); tall.paste(im, (0, 235)); tall.save(os.path.join(d, 'tall-' + f), compress_level=1)
-    adb('shell', f'rm -rf {FILES}/eval {FILES}/eval.jsonl; mkdir -p {FILES}'); adb('push', d, FILES + '/'); adb('shell', 'am start -n wiz.hint.debug/wiz.hint.EvalActivity')
+    adb('shell', f'rm -rf {FILES}/eval {FILES}/eval.jsonl; mkdir -p {FILES}'); adb('push', d, FILES + '/'); adb('shell', 'am start -S -n wiz.hint.debug/wiz.hint.EvalActivity')
 for f in names:  # the PC reads them while the app does
     im = Image.open(os.path.join(sys.argv[1], f)).convert('RGB'); lay = quiz.layout(im); crops = quiz.option_crops(im, lay)
     hits = quiz.lookup(quiz.read_question(im, lay)); k, sure = quiz.choose(hits, [quiz.ink(c) for c in crops], crops)

@@ -10,8 +10,8 @@ android {
         applicationId = "wiz.hint"
         minSdk = 28
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 6
+        versionName = "0.4.1"
     }
     buildTypes {
         debug {
