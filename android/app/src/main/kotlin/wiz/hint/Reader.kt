@@ -23,7 +23,7 @@ class Reader(private val bank: Bank) {
     /** Dark-on-light picture as ink strength 0..255. */
     class Ink(val w: Int, val h: Int, val p: FloatArray)
 
-    /** pick = option 0-3 or null; known = sure enough to trust. */
+    /** answer = the bank's answer that led to pick; pick = option 0-3 or null; known = sure enough to trust. */
     class Answer(val question: String, val hit: Double, val answer: String?, val pick: Int?, val sure: Double) { val known get() = pick != null && hit >= 0.8 && sure >= 0.5 }
 
     private val ocr = TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
@@ -48,13 +48,13 @@ class Reader(private val bank: Bank) {
     /** look = 0, 1, 2: every look at the same question reads it in another way, a still picture would give the same mistake again. */
     fun read(im: Bitmap, ys: IntArray, inks: List<Ink>, look: Int = 0): Answer {
         val q = question(im, ys[0], look); val hits = if (Bank.norm(q).length < 4) emptyList() else bank.lookup(q).filter { it.score >= 0.65 }  // below that it was another question; 0.69-0.78 were right ones with misread characters
-        var (k, sure) = choose(hits, inks)
+        var (k, sure, answer) = choose(hits, inks)
         if ((k == null || sure < 0.5) && hits.isNotEmpty()) {  // the drawing did not decide (the phone's font may not be the game's): read the options
-            val want = Bank.norm(hits[0].answer).ifEmpty { hits[0].answer }
-            val v = ys.map { y -> readings(im, y).maxOfOrNull { t -> Bank.ratio(want, Bank.norm(t).ifEmpty { t }) } ?: 0.0 }; val o = v.sorted()
-            if (o[3] >= 0.5 && o[3] > o[2] && hits[0].score * o[3] > sure) { k = v.indexOf(o[3]); sure = hits[0].score * o[3] }
+            val want = Bank.key(hits[0].answer)
+            val v = ys.map { y -> readings(im, y).maxOfOrNull { t -> Bank.ratio(want, Bank.key(t)) } ?: 0.0 }; val o = v.sorted()
+            if (o[3] >= 0.5 && o[3] > o[2] && hits[0].score * o[3] > sure) { k = v.indexOf(o[3]); sure = hits[0].score * o[3]; answer = null }
         }
-        return Answer(q, hits.firstOrNull()?.score ?: 0.0, hits.firstOrNull()?.answer, k, sure)
+        return Answer(q, hits.firstOrNull()?.score ?: 0.0, answer ?: hits.firstOrNull()?.answer, k, sure)
     }
 
     /** One option read in several ways, as far as the caller wants to go. */
@@ -87,25 +87,34 @@ class Reader(private val bank: Bank) {
         return BALLS.indices.minByOrNull { k -> ball.map { c -> (0..2).sumOf { abs(c[it] - BALLS[k][it]) } }.sorted()[ball.size / 2] }
     }
 
-    /** White text above the first option; both question screens fit in this box, and all but the white text is wiped out (not in the second look). */
+    /** White text above the first option; both question screens fit in this box, and all but the white text is wiped out (not in the second look). The box may cut into the small line under the question (genre, score): text that touches its lower edge is left out. */
     fun question(im: Bitmap, first: Int, look: Int): String {
         val h = 205; val w = 820; val px = IntArray(w * h); im.getPixels(px, 0, w, 40, first - 385, w, h)
-        if (look != 1) for (i in px.indices) { val v = 255 - min(255, max(0, (min(min(Color.red(px[i]), Color.green(px[i])), Color.blue(px[i])) - 90) * 255 / 130)); px[i] = Color.rgb(v, v, v) }
-        val b = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888); return text(if (look == 2) b else big(b))
+        val v = IntArray(px.size) { i -> 255 - min(255, max(0, (min(min(Color.red(px[i]), Color.green(px[i])), Color.blue(px[i])) - 90) * 255 / 130)) }
+        var end = h; while (end > 0 && (0 until w).any { v[(end - 1) * w + it] < 200 }) end--
+        if (h - end > 24) end = h  // higher than that small line: the question itself
+        if (look != 1) for (i in px.indices) px[i] = Color.rgb(v[i], v[i], v[i])
+        val b = Bitmap.createBitmap(px, w, end, Bitmap.Config.ARGB_8888); return text(if (look == 2) b else big(b))
     }
 
     private fun text(b: Bitmap) = Tasks.await(ocr.process(InputImage.fromBitmap(b, 0))).textBlocks.flatMap { it.lines }.sortedBy { it.boundingBox?.top ?: 0 }.joinToString("") { it.text }
     private fun big(b: Bitmap) = Bitmap.createScaledBitmap(b, b.width * 2, b.height * 2, true)
 
-    private fun choose(hits: List<Bank.Hit>, inks: List<Ink>): Pair<Int?, Double> {
-        var best = 0.0; var k: Int? = null
+    private fun choose(hits: List<Bank.Hit>, inks: List<Ink>): Triple<Int?, Double, String?> {
+        var best = 0.0; var from = 1.0; var k: Int? = null; var answer: String? = null; val wrong = HashSet<String>()
         for (h in hits) {
             if (h.score < hits[0].score - 0.15) break
+            if (Bank.key(h.answer) in wrong) continue
             val v = similarity(h.answer, inks); val o = v.sorted(); val sure = h.score * o[3] * if (o[3] - o[2] > 0.12) 1.0 else 0.5
-            if (sure > best) { best = sure; k = v.indexOf(o[3]) }
+            if (sure > best) { best = sure; from = h.score; k = v.indexOf(o[3]); answer = h.answer }
+            if (sure >= 0.3) h.wrong?.let { wrong += Bank.key(it) }  // only when the corrected answer is on the screen: 「下列何者正確?」 is many questions
         }
-        return (if (best >= 0.3) k else null) to best
+        if (from < 0.8) best = min(best, 0.49)  // the pick came from a less similar question than hits[0]: never sure
+        return if (best >= 0.3) Triple(k, best, answer) else Triple(null, best, null)
     }
+
+    /** Which of these options would be marked, how sure, from which answer (for the self-check). */
+    fun pick(q: String, opts: List<String>) = choose(bank.lookup(q), opts.map { drawn(it)!! })
 
     private fun similarity(text: String, targets: List<Ink>) = pictures(text).map { similar(it, targets) }.maxByOrNull { it.max() } ?: List(targets.size) { 0.0 }
 

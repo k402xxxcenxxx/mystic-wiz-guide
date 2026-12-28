@@ -22,13 +22,23 @@ class EvalActivity : Activity() {
         n.answer(id, 1); check(n.all()[0].let { it.right == 1 && it.a == null })  // option not readable: kept, but no answer yet
         n.put(Note(id, n.all()[0].q, o, 2)); n.answer(id, 0); check(Notes(dir).all()[0].a == "維生素D")  // what was set by hand stays
         val b = Bank(dir); b.load(); check(b.size == 1 && b.lookup("容易導致何種營養素不足")[0].answer == "維生素D")
-        n.remove(id); check(Notes(dir).all().size == 1 && !n.picture(id).exists()); Log.d("wiz.hint", "notes ok")
+        n.remove(setOf(id)); check(Notes(dir).all().size == 1 && !n.picture(id).exists())
+        val e = n.add("世界最小的鳥是什麼？", o, im); n.answer(e, 0); Thread.sleep(2); val w = n.add("世界最大的鳥是什麼？", o, im, 1.0); check(w != e); n.answer(w, 3, "鈉")  // a wrong hint: the similar question keeps its answer
+        b.load(); check(Notes(dir).all().last().not == "鈉" && b.lookup("世界最大的鳥是什麼")[0].let { it.answer == "鐵" && it.wrong == "鈉" } && b.lookup("世界最小的鳥是什麼")[0].answer == "鈉")
+        n.answer(w, 0, "鈉"); check(n.all().last().not == null)  // the answer was right, only the wrong option was marked
+        File(dir, Bank.MINE).writeText("""{"q":"世界最大的鳥","a":"鈉"}""" + "\n" + """{"q":"世界最大的鳥","a":"鐵","not":"鈉"}"""); b.load(); val r = Reader(b)
+        fun pick(vararg s: String) = r.pick("世界最大的鳥", s.toList()).first
+        File(dir, "learned.jsonl").writeText("""{"q":"世界最大的鳥是什麼","a":"鐵"}"""); b.load(); check(b.has("世界最大的鳥是什麼?", "鐵") && !b.has("世界最大的鳥是什麼?", "鈉") && !b.has("標準的足球比賽", "鐵")); File(dir, "learned.jsonl").delete(); b.load(); check(!b.has("世界最大的鳥", "鐵"))  // only what is not from this phone counts
+        check(pick("鈉", "鋅", "銅", "鐵") == 3 && pick("鈉", "鋅", "銅", "維生素D") == 0)
+        File(dir, Bank.MINE).writeText("""{"q":"下列何者為三國時期的智將","a":"諸葛亮"}""" + "\n" + """{"q":"下列何者為中國三國時期的魏王","a":"曹操"}"""); b.load(); r.pick("下列何者為三國時期的醫師", listOf("孫權", "關羽", "曹操", "華佗")).let { check(it.first == 2 && it.second < 0.5) }  // the closest question is similar enough, but the pick is from the other one
+        Log.d("wiz.hint", "notes ok")
     }
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
-        if (intent.getBooleanExtra("forget", false)) {  // --ez forget true: empty wiki pages that count as up to date, so that every question is a new one
-            File(filesDir, "bank").listFiles { f -> '-' in f.name }?.forEach { f -> f.writeText(f.useLines { it.first() } + "\n") }; HintService.bank(this).load(); return finish()
+        if (intent.getBooleanExtra("fetch", false)) { File(filesDir, "bank").listFiles { f -> '-' in f.name }?.forEach { it.delete() }; return finish() }  // --ez fetch true: the app downloads the whole bank again when it is opened
+        if (intent.getBooleanExtra("forget", false)) {  // --ez forget true: empty wiki pages that count as up to date, so that every question is a new one; files/learned.jsonl = the only answers left, to try wrong ones
+            File(filesDir, "bank").listFiles { f -> '-' in f.name }?.forEach { f -> f.writeText(f.useLines { it.first() } + "\n") }; File(getExternalFilesDir(null), "learned.jsonl").takeIf { it.exists() }?.copyTo(File(filesDir, "bank/learned.jsonl"), true); HintService.bank(this).load(); return finish()
         }
         "show.png".takeIf { !File(getExternalFilesDir(null), "eval").exists() }?.let { f ->  // no pictures to read: fill the screen with files/show.png like the game does, to try the hint of the real app on it
             actionBar?.hide(); window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION

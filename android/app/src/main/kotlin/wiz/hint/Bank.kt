@@ -10,18 +10,19 @@ import kotlin.math.sqrt
 
 /** The question bank: the wiki's quiz pages (text under CC BY-SA, nekowiz.fandom.com/zh) + the answers learned while playing, here (Notes) and on the PC. Same rules as tools/autoplay/quiz.py. */
 class Bank(private val dir: File) {
-    class Hit(val score: Double, val answer: String, val question: String)
+    /** wrong = the answer the game proved wrong for this question; mine = from the list on this phone. */
+    class Hit(val score: Double, val answer: String, val question: String, val wrong: String?, val mine: Boolean)
 
-    private class Data(val q: List<String>, val a: List<String>, val index: Map<Int, IntArray>)
-    @Volatile private var data = Data(emptyList(), emptyList(), emptyMap())
+    private class Data(val q: List<String>, val a: List<String>, val index: Map<Int, IntArray>, val wrong: Map<Int, String>, val mine: Int)
+    @Volatile private var data = Data(emptyList(), emptyList(), emptyMap(), emptyMap(), 0)
     val size get() = data.q.size
 
     @Synchronized fun load() {
-        val q = ArrayList<String>(); val a = ArrayList<String>()
+        val q = ArrayList<String>(); val a = ArrayList<String>(); val wrong = HashMap<Int, String>(); var mine = 0  // the first rows are the ones kept on this phone
         fun add(question: String, answer: String) { q += norm(question); a += answer }
         for (name in listOf(MINE, LEARNED)) File(dir, name).takeIf { it.exists() }?.forEachLine { l ->
             val o = runCatching { JSONObject(l) }.getOrNull() ?: return@forEachLine
-            (o.opt("a") as? String)?.let { add(o.getString("q"), it) }  // a list = pick several of six: not supported
+            (o.opt("a") as? String)?.let { (o.opt("not") as? String)?.let { w -> wrong[q.size] = w }; add(o.getString("q"), it); if (name == MINE) mine++ }  // a list = pick several of six: not supported
         }
         for ((kind, at) in KINDS) dir.listFiles { f -> f.name.startsWith("$kind-") && !f.name.endsWith(".new") }?.sortedBy { it.name.substringAfter('-').toInt() }?.forEach { f ->
             f.useLines { ls -> ls.drop(1).forEach { l ->
@@ -34,15 +35,18 @@ class Bank(private val dir: File) {
             val k = n[g] ?: 0; var p = index[g] ?: IntArray(4); if (k == p.size) p = p.copyOf(k * 2); p[k] = j; index[g] = p; n[g] = k + 1
         } }
         for ((g, k) in n) index[g] = index[g]!!.copyOf(k)
-        data = Data(q, a, index)
+        data = Data(q, a, index, wrong, mine)
     }
 
     fun lookup(question: String, n: Int = 5): List<Hit> {
         val d = data; val s = norm(question); val c = DoubleArray(d.q.size)
         for (g in grams(s)) { val p = d.index[g] ?: continue; val w = 1 / sqrt(1.0 + p.size); for (j in p) c[j] += w }
         val seen = c.indices.filter { c[it] > 0 }.sortedByDescending { c[it] }.take(40)
-        return seen.map { Hit(ratio(d.q[it], s), d.a[it], d.q[it]) }.sortedByDescending { it.score }.take(n)
+        return seen.map { Hit(ratio(d.q[it], s), d.a[it], d.q[it], d.wrong[it], it < d.mine) }.sortedWith(compareBy({ -it.score }, { it.wrong == null })).take(n)
     }
+
+    /** Would this question still get this answer without the list on this phone? */
+    fun has(q: String, a: String) = lookup(q, 40).firstOrNull { !it.mine }.let { it != null && it.score >= 0.8 && key(it.answer) == key(a) }
 
     /** Ask the wiki which pages changed since last time and fetch only those. Returns how many were fetched. */
     fun update(progress: (String) -> Unit): Int {
@@ -73,7 +77,7 @@ class Bank(private val dir: File) {
 
     private fun get(url: String): String {
         val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = 10000; c.readTimeout = 20000; c.setRequestProperty("User-Agent", "wiz-hint/0.2.1")
+        c.connectTimeout = 10000; c.readTimeout = 20000; c.setRequestProperty("User-Agent", "wiz-hint/0.4.1")
         try { check(c.responseCode == 200) { "伺服器回應 ${c.responseCode}" }; return c.inputStream.bufferedReader().readText() } finally { c.disconnect() }
     }
 
@@ -88,6 +92,8 @@ class Bank(private val dir: File) {
         fun write(f: File, text: String) { val t = File(f.path + ".new"); t.writeText(text); check(t.renameTo(f)) }
 
         fun norm(s: String) = Normalizer.normalize(s, Normalizer.Form.NFKC).filter { it.isLetterOrDigit() || it.isSurrogate() }.lowercase()
+        /** For comparing answers: some are nothing but a sign (○). */
+        fun key(s: String) = norm(s).ifEmpty { s }
         private fun grams(s: String) = (0 until s.length - 1).mapTo(HashSet()) { (s[it].code shl 16) or s[it + 1].code }
 
         /** difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() */

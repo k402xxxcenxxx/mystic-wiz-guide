@@ -32,7 +32,7 @@ import java.io.File
 import java.util.concurrent.FutureTask
 import kotlin.concurrent.thread
 
-/** Watches the screen; while a question is up, marks the answer over the game. Pictures stay in memory; only a question the bank lacks is kept on the phone (Notes), nothing is ever sent. */
+/** Watches the screen; while a question is up, marks the answer over the game. Pictures stay in memory; only a question the bank lacks or has wrong is kept on the phone (Notes), nothing is ever sent. */
 class HintService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private var projection: MediaProjection? = null
@@ -64,7 +64,7 @@ class HintService : Service() {
         val bank = bank(this); val notes = notes(this); val reader = Reader(bank); val images = ImageReader.newInstance(900, h, PixelFormat.RGBA_8888, 3)
         val display = p.createVirtualDisplay("hint", 900, h, m.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, images.surface, null, main)
         var im: Bitmap? = null; var best: Reader.Answer? = null; var tries = 0
-        var note: FutureTask<Long>? = null; var asked = ""; var top = 0; var last = 0L; var mark: Int? = null; var same = 0  // a kept question whose right answer the game is about to show
+        var note: FutureTask<Long>? = null; var hint: Reader.Answer? = null; var asked = ""; var top = 0; var last = 0L; var mark: Int? = null; var same = 0  // the question whose right answer the game is about to show; hint = what was marked as sure
         try {
             while (running) {
                 Thread.sleep(50)
@@ -78,7 +78,10 @@ class HintService : Service() {
                 if (inks != null) last = SystemClock.uptimeMillis()
                 note?.let { kept ->
                     val k = reader.marked(view, top); same = if (k != null && k == mark) same + 1 else 0; mark = k
-                    if (same == 2) { note = null; Log.d("wiz.hint", "learned $asked -> ${k!! + 1}"); thread { notes.answer(kept.get(), k); bank.load() } }  // three looks: the stamp flies across the options first
+                    if (same == 2) {
+                        val h = hint; note = null; Log.d("wiz.hint", "${if (h == null) "learned" else if (h.pick == k) "confirmed" else "WRONG"} $asked -> ${k!! + 1}")
+                        if (h?.pick != k) thread { kept.run(); notes.answer(kept.get(), k, h?.answer); bank.load() }
+                    }  // three looks: the stamp flies across the options first
                     else if (SystemClock.uptimeMillis() - last > 5000) note = null
                 }
                 if (inks == null) { if (tries > 0) { tries = 0; best = null; show(null) }; continue }
@@ -88,10 +91,11 @@ class HintService : Service() {
                 if (best.let { it == null || a.known || a.sure >= it.sure }) best = a  // equal: the later look, the text has settled
                 Log.d("wiz.hint", "${a.question} -> ${a.answer} ${a.pick} ${a.hit} ${a.sure}")
                 if (best!!.known || tries == 3) show(Mark(best!!, ys, m.widthPixels / 900f))
-                if (tries == 3 && !best!!.known && note == null && settings(this).getBoolean(RECORD, true) && Bank.norm(best!!.question).length >= 4) {
-                    val y = ys[0] - 415; val pic = Bitmap.createBitmap(view, 0, y, 900, ys[3] - ys[0] + 485); val q = reader.question(view, ys[0], 0); asked = q;  // read once more: the text has settled by now, and this way makes the fewest mistakes
+                if ((tries == 3 || best!!.known) && note == null && settings(this).getBoolean(RECORD, true) && Bank.norm(best!!.question).length >= 4) {
+                    val y = ys[0] - 415; val pic = Bitmap.createBitmap(view, 0, y, 900, ys[3] - ys[0] + 485); val h = best!!.takeIf { it.known }; hint = h; asked = h?.question ?: reader.question(pic, 415, 0)
                     top = ys[0]; mark = null; same = 0
-                    note = FutureTask { notes.add(q, reader.texts(pic, IntArray(4) { ys[it] - y }), pic) }.also { thread { it.run() } }  // takes a second: the player may have answered by then
+                    note = FutureTask { notes.add(reader.question(pic, 415, 0), reader.texts(pic, IntArray(4) { ys[it] - y }), pic, if (h == null) 0.9 else 1.0) }  // read once more: the text has settled by now, and this way makes the fewest mistakes. After a wrong hint only the very same question may be changed, a similar one has its own answer
+                    if (h == null) note!!.let { thread { it.run() } }  // takes a second: the player may have answered by then. After a sure hint only once it proves wrong
                 }
             }
         } finally { display.release(); images.close() }

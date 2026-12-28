@@ -33,7 +33,7 @@ def shot(path): device.shot().save(path)  # exact screenshot to a file (battle_s
 def norm(s): return re.sub(r'[\s\W_]+', '', unicodedata.normalize('NFKC', s)).lower()
 
 # ---- question bank -----------------------------------------------------------------------------------------
-_bank = None
+_bank = None; _wrong = {}  # (question, answer) -> the answer the game proved wrong for it
 
 def bank():
     global _bank
@@ -42,6 +42,7 @@ def bank():
     for kind, q, a in (('四選一', 2, 3), ('每日', 1, 2)):  # rows with a picture (每日, column 3) ask about the picture: no use here
         f = os.path.join(HERE, 'data', f'quiz-{kind}.json')
         if os.path.exists(f): rows += [(r[q], r[a]) for r in json.load(open(f, encoding='utf-8')) if len(r) > a and (kind != '每日' or not ''.join(r[3:]).strip())]
+    _wrong.update({(norm(r['q']), r['a']): r['not'] for r in _read(LEARNED) if 'not' in r})
     items = [(norm(q), a) for q, a in rows]; idx = collections.defaultdict(list)
     for j, (q, _) in enumerate(items):
         for g in {q[i:i + 2] for i in range(len(q) - 1)}: idx[g].append(j)
@@ -59,7 +60,7 @@ def lookup(q, n=5):
         for j in post: cnt[j] += (1 + len(post)) ** -0.5
     sm = difflib.SequenceMatcher(None, '', qn, autojunk=False); best = []
     for j, _ in cnt.most_common(40): sm.set_seq1(items[j][0]); best.append((sm.ratio(), j))
-    best.sort(key=lambda b: (-b[0], b[1]))
+    best.sort(key=lambda b: (-b[0], (items[b[1]][0], items[b[1]][1]) not in _wrong, b[1]))
     return [(s, items[j][1], items[j][0]) for s, j in best[:n]]
 
 # ---- reading the screen ------------------------------------------------------------------------------------
@@ -139,12 +140,15 @@ def _similar(a, targets):
 def choose(hits, inks, crops=None):
     """hits from lookup(), option pictures -> (index or None, how sure 0..1). OCR only when the drawing is not decisive."""
     hits = [h for h in hits if h[0] >= 0.55]
-    best = (0, None)
-    for s, ans, _ in hits:
+    best = (0, None, 1); key = lambda a: norm(a) or a; wrong = set()
+    for s, ans, q in hits:
         if s < hits[0][0] - 0.15: break
+        if key(ans) in wrong: continue
         v = similarity(ans, inks); o = sorted(v)
         sure = s * o[-1] * (1 if o[-1] - o[-2] > 0.12 else 0.5)
-        if sure > best[0]: best = (sure, v.index(o[-1]))
+        if sure > best[0]: best = (sure, v.index(o[-1]), s)
+        if sure >= 0.3 and (q, ans) in _wrong: wrong.add(key(_wrong[q, ans]))  # only when the corrected answer is on the screen: 「下列何者正確?」 is many questions
+    if best[2] < 0.8: best = (min(best[0], 0.49), best[1])  # the pick came from a less similar question than hits[0]: never sure
     if best[0] >= 0.42 or not hits or crops is None: return (best[1] if best[0] >= 0.3 else None), best[0]
     texts = [''.join(l['text'] for l in r) for r in ocr([c.resize((c.width * 2, c.height * 2)) for c in crops])]
     v = [difflib.SequenceMatcher(None, norm(hits[0][1]) or hits[0][1], norm(t) or t).ratio() for t in texts]
@@ -414,9 +418,9 @@ def turn(gx, gy, at=0.3, skip=False):
     return rec
 
 def learn(path):
-    key = lambda r: (norm(r['q']), str(r['a'])); have = {key(r) for r in _read(LEARNED)}; n = 0  # with the answer: 「下列何者正確?」 is many questions
+    key = lambda r: (norm(r['q']), str(r['a']), r.get('not')); have = {key(r) for r in _read(LEARNED)}; n = 0  # with the answer: 「下列何者正確?」 is many questions
     for r in _read(path):
-        if r.get('a') and key(r) not in have: append(LEARNED, {k: r[k] for k in ('q', 'a', 'opts') if k in r}); have.add(key(r)); n += 1  # the options are for the wiki later
+        if r.get('a') and key(r) not in have: append(LEARNED, {k: r[k] for k in ('q', 'a', 'opts', 'not') if k in r}); have.add(key(r)); n += 1  # the options are for the wiki later
     print(f'{n} answers added, {len(have)} learned in total')
 
 if __name__ == '__main__':

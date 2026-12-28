@@ -13,6 +13,9 @@ assert pick('○', '×', '○', '△', '□') == 1
 assert pick('黑', '白', '黑', '紅', '藍') == 1
 assert pick('長頸鹿', '獅子', '老虎', '大象', '斑馬') is None                    # answer not on screen
 assert pick('黑', '白', '黑', '紅', '藍', score=0.4) is None                    # not the same question
+# 三國時期的「醫師」: the answer of the closest question (智將) is not on the screen, that of the next one (魏王) is only a guess
+k, sure = quiz.choose([(0.83, '諸葛亮', 'x'), (0.77, '曹操', 'y')], opt('孫權', '關羽', '曹操', '華佗')); assert k == 2 and sure < 0.5
+assert quiz.choose([(0.83, '諸葛亮', 'x'), (0.81, '曹操', 'y')], opt('孫權', '關羽', '曹操', '華佗'))[1] >= 0.5
 # an answer OCR could not read is kept as a picture
 saved = quiz.pack(quiz.drawn('鱻'))
 assert pick(saved, '魚', '羊', '鱻', '牛') == 2
@@ -28,4 +31,8 @@ with tempfile.TemporaryDirectory() as d:
     rows = [dict(q='下列何者正確?', a='甲', opts=list('甲乙丙丁')), dict(q='下列何者正確?', a='戊', opts=list('戊己庚辛')), dict(q='還沒有答案的題目', opts=list('甲乙丙丁'))]
     open(f, 'w', encoding='utf-8').write(''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows))
     quiz.learn(f); quiz.learn(f); assert quiz._read(quiz.LEARNED) == rows[:2]
+    # an answer the game proved wrong no longer wins, unless the corrected one is not on the screen
+    open(f, 'w', encoding='utf-8').write(''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in [dict(q='世界最大的鳥', a='鈉'), {'q': '世界最大的鳥', 'a': '鐵', 'not': '鈉'}]))
+    quiz.learn(f); quiz._bank = None; h = quiz.lookup('世界最大的鳥')
+    assert quiz.choose(h, opt('鈉', '鋅', '銅', '鐵'))[0] == 3 and quiz.choose(h, opt('鈉', '鋅', '銅', '維生素D'))[0] == 0
 print('ok')
