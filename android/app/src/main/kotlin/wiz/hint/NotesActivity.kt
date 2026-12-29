@@ -31,10 +31,10 @@ class NotesActivity : Activity() {
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
         head = TextView(this).apply { textSize = 16f }
-        export = Button(this).apply { setOnClickListener {
-            val name = "wiz-quiz-${SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())}.jsonl"
-            @Suppress("DEPRECATION") startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, name), 1)
-        } }
+        export = Button(this).apply { setOnClickListener { AlertDialog.Builder(context).setTitle("匯出").setItems(arrayOf("題目＋圖片（.zip，錯字不用先改）", "只有文字（.jsonl）")) { _, i ->
+            val name = "wiz-quiz-${SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())}.${if (i == 0) "zip" else "jsonl"}"
+            @Suppress("DEPRECATION") startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(if (i == 0) "application/zip" else "application/octet-stream").putExtra(Intent.EXTRA_TITLE, name), if (i == 0) ZIP else TEXT)
+        }.setNegativeButton("取消", null).show() } }
         clear = Button(this).apply { text = "清除…"; setOnClickListener { clear() } }
         view = ListView(this)
         setPadded(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(head); addView(export); addView(clear); addView(view, LinearLayout.LayoutParams(-1, 0, 1f)) })
@@ -92,9 +92,11 @@ class NotesActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
-        val uri = data?.data; if (code != 1 || result != RESULT_OK || uri == null) return
+        val uri = data?.data; if (code != ZIP && code != TEXT || result != RESULT_OK || uri == null) return
         val done = notes.all().filter { it.a != null }
-        val ok = runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { o -> o.write(done.joinToString("") { "${it.json()}\n" }.toByteArray()) } }.isSuccess
+        val ok = runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { notes.export(done, it, code == ZIP) } }.isSuccess
         Toast.makeText(this, if (ok) "已匯出 ${done.size} 題" else "匯出失敗，請換個位置再試", Toast.LENGTH_LONG).show()
     }
+
+    private companion object { const val ZIP = 1; const val TEXT = 2 }
 }

@@ -10,7 +10,9 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.ImageView
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.zip.ZipInputStream
 import kotlin.concurrent.thread
 
 /** Reads every picture in files/eval on the device and writes files/eval.jsonl; android/eval.py compares it with the PC's quiz.py. */
@@ -22,6 +24,7 @@ class EvalActivity : Activity() {
         n.answer(id, 1); check(n.all()[0].let { it.right == 1 && it.a == null })  // option not readable: kept, but no answer yet
         n.put(Note(id, n.all()[0].q, o, 2)); n.answer(id, 0); check(Notes(dir).all()[0].a == "維生素D")  // what was set by hand stays
         val b = Bank(dir); b.load(); check(b.size == 1 && b.lookup("容易導致何種營養素不足")[0].answer == "維生素D")
+        val z = ByteArrayOutputStream(); n.export(n.all(), z, true); val names = ZipInputStream(z.toByteArray().inputStream()).use { s -> generateSequence { s.nextEntry }.map { it.name }.toList() }; check(names == listOf("quiz.jsonl", "1.jpg", "2.jpg"))
         n.remove(setOf(id)); check(Notes(dir).all().size == 1 && !n.picture(id).exists())
         val e = n.add("世界最小的鳥是什麼？", o, im); n.answer(e, 0); Thread.sleep(2); val w = n.add("世界最大的鳥是什麼？", o, im, 1.0); check(w != e); n.answer(w, 3, "鈉")  // a wrong hint: the similar question keeps its answer
         b.load(); check(Notes(dir).all().last().not == "鈉" && b.lookup("世界最大的鳥是什麼")[0].let { it.answer == "鐵" && it.wrong == "鈉" } && b.lookup("世界最小的鳥是什麼")[0].answer == "鈉")
