@@ -47,9 +47,9 @@ class Reader(private val bank: Bank) {
 
     /** look = 0, 1, 2: every look at the same question reads it in another way, a still picture would give the same mistake again. */
     fun read(im: Bitmap, ys: IntArray, inks: List<Ink>, look: Int = 0): Answer {
-        val q = question(im, ys[0], look); val hits = if (Bank.norm(q).length < 4) emptyList() else bank.lookup(q).filter { it.score >= 0.65 }  // below that it was another question; 0.69-0.78 were right ones with misread characters
+        val q = question(im, ys[0], look); val hits = bank.lookup(q).filter { it.score >= 0.65 && (it.question == Bank.CALC || Bank.norm(q).length >= 4) }  // below that it was another question; 0.69-0.78 were right ones with misread characters
         var (k, sure, answer) = choose(hits, inks)
-        if ((k == null || sure < 0.5) && hits.isNotEmpty()) {  // the drawing did not decide (the phone's font may not be the game's): read the options
+        if ((k == null || sure < 0.5) && hits.isNotEmpty() && hits[0].question != Bank.CALC) {  // the drawing did not decide (the phone's font may not be the game's): read the options
             val want = Bank.key(hits[0].answer)
             val v = ys.map { y -> readings(im, y).maxOfOrNull { t -> Bank.ratio(want, Bank.key(t)) } ?: 0.0 }; val o = v.sorted()
             if (o[3] >= 0.5 && o[3] > o[2] && hits[0].score * o[3] > sure) { k = v.indexOf(o[3]); sure = hits[0].score * o[3]; answer = null }
@@ -102,8 +102,12 @@ class Reader(private val bank: Bank) {
 
     private fun choose(hits: List<Bank.Hit>, inks: List<Ink>): Triple<Int?, Double, String?> {
         var best = 0.0; var from = 1.0; var k: Int? = null; var answer: String? = null; val wrong = HashSet<String>()
+        if (hits.firstOrNull()?.question == Bank.CALC) {  // the right reading is the one whose answer is an option; two such: not sure
+            val fit = hits.mapNotNull { h -> val v = similarity(h.answer, inks); val o = v.sorted(); if (o[3] >= 0.6 && o[3] - o[2] > 0.1) Triple(v.indexOf(o[3]), o[3], h.answer) else null }
+            return if (fit.isNotEmpty() && fit.all { it.first == fit[0].first }) fit[0] else Triple(null, 0.0, null)
+        }
         for (h in hits) {
-            if (h.score < hits[0].score - 0.15) break
+            if (h.score < hits[0].score - 0.15 || best >= 0.5 && h.score < from) break  // a less similar question does not overrule one that fits
             if (Bank.key(h.answer) in wrong) continue
             val v = similarity(h.answer, inks); val o = v.sorted(); val sure = h.score * o[3] * if (o[3] - o[2] > 0.12) 1.0 else 0.5
             if (sure > best) { best = sure; from = h.score; k = v.indexOf(o[3]); answer = h.answer }
