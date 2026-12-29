@@ -4,6 +4,7 @@
   frame()        whole screen from the BlueStacks window on this PC (~20 ms, window resolution, scaled to 900x1600);
                  when the PC's display is off or locked Windows draws only ~4 times a second and this takes ~250 ms
   shot([y0,y1])  exact full-res rows from Android (~110-140 ms, does not depend on the PC's display)
+                 BlueStacks loses ~7 MB of the PC's memory with every one (42 GB after two days): for long runs make its window 900x1600 and use frame()
   tap(x, y)      touch event written to the emulator's touch device (~1 ms; `input tap` took 110-400 ms)
   ocr(images)    Windows OCR in one resident PowerShell (~15 ms per crop; a fresh process took ~1 s)
 

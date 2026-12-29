@@ -49,7 +49,7 @@ class Bank(private val dir: File) {
 
     /** Many questions are the same but for the quoted word (「埃」這個字怎麼唸?) or a 不: then they ask something else. */
     private fun differs(q: String, a: List<String>, bank: String, b: List<String>) = q.count { it in "不非無沒" } != bank.count { it in "不非無沒" } ||
-        a.size == b.size && a.indices.any { ratio(b[it], a[it]) < if ((a[it] + b[it]).all { c -> c in 'a'..'z' || c in '0'..'9' }) 0.9 else 0.5 }
+        a.size == b.size && a.indices.any { ratio(b[it], a[it]) < if ((a[it] + b[it]).all { c -> c in 'a'..'z' || c in '0'..'9' }) 0.9 else 0.51 }
 
     /** Would this question still get this answer without the list on this phone? */
     fun has(q: String, a: String) = lookup(q, 40).firstOrNull { !it.mine }.let { it != null && it.score >= 0.8 && key(it.answer) == key(a) }

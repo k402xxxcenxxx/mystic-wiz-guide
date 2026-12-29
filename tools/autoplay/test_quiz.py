@@ -10,6 +10,7 @@ assert pick('一氧化碳', '一氧化硫', '一氧化碳', '一氧化氮', '一
 assert pick('IP位置', '電話號碼', '電腦名稱', '使用者名稱', 'ＩＰ位置') == 3   # bank is half-width, the game full-width
 assert pick('6個', '１８個', '６個', '１２個', '４個') == 1
 assert pick('○', '×', '○', '△', '□') == 1
+assert quiz.similarity('米卡莎・阿卡曼', opt('米卡莎·阿卡曼'))[0] > 0.9 and quiz.similarity('DEATH NOTE', opt('ＤＥＡＴＨ　ＮＯＴＥ'))[0] > 0.9  # narrow dot, full-width space
 assert pick('黑', '白', '黑', '紅', '藍') == 1
 assert pick('長頸鹿', '獅子', '老虎', '大象', '斑馬') is None                    # answer not on screen
 assert pick('黑', '白', '黑', '紅', '藍', score=0.4) is None                    # not the same question
@@ -30,9 +31,9 @@ assert quiz.lookup('達技胎兒與胎盤的带狀状横造稱為什麼?')[0][0]
 assert quiz.ALIKE in open(__file__.replace('test_quiz.py', '../../android/app/src/main/kotlin/wiz/hint/Bank.kt'), encoding='utf-8').read()
 
 # the same question but for the quoted word or a 不 is another one
-for q, a in (('「鏤」這個字怎麼唸?', 'ㄌㄡˋ'), ('選項中,哪個字是食物?', '魚'), ('選項中,哪個字是食物?', '米')): quiz._learn(q, a)
+for q, a in (('「鏤」這個字怎麼唸?', 'ㄌㄡˋ'), ('選項中,哪個字是食物?', '魚'), ('選項中,哪個字是食物?', '米'), ('「除算」的英文是什麼?', 'division')): quiz._learn(q, a)
 top = lambda q: quiz.lookup(q)[0][0]
-assert top('「鏤」這個字怎麼唸?') == 1 and top('「埃」這個字怎麼唸?') < 0.8 and top('選項中,哪個字不是食物?') < 0.8
+assert top('「鏤」這個字怎麼唸?') == 1 and top('「埃」這個字怎麼唸?') < 0.8 and top('選項中,哪個字不是食物?') < 0.8 and top('「乘算」的英文是什麼?') < 0.8
 assert quiz.choose(quiz.lookup('選項中,哪個字是食物?'), opt('矢', '米', '弓', '皿'))[0] == 1
 assert quiz.choose([(1.0, '遠距離攻擊', 'x'), (0.95, '防禦力高', 'y')], opt('防禦力高', '遠距離攻擊', 'HP最高', '無限放技能'))[0] == 1  # the more similar question decides
 
