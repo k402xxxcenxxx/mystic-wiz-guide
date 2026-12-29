@@ -130,8 +130,10 @@ class Reader(private val bank: Bank) {
             Inflater().run { setInput(Base64.decode(d, Base64.DEFAULT)); inflate(bits); end() }
             return listOf(Ink(w.toInt(), 32, FloatArray(n) { if (bits[it / 8].toInt() shr (7 - it % 8) and 1 == 1) 255f else 0f }))
         }
-        val half = Normalizer.normalize(text, Normalizer.Form.NFKC); val wide = half.map { if (it in '!'..'~') it + 0xfee0 else it }.joinToString("")
-        return linkedSetOf(text, half, wide).mapNotNull(::drawn)
+        val t = if (text.any { it in 'ㄅ'..'ㄩ' }) text.replace('一', 'ㄧ') else text  // the banks write the phonetic ㄧ as the wider 一
+        val half = Normalizer.normalize(t, Normalizer.Form.NFKC); val wide = half.map { if (it == ' ') '\u3000' else if (it in '!'..'~') it + 0xfee0 else it }.joinToString("")
+        val v = listOf(t, half, wide)  // and the ・ in a name mostly as a narrow ·
+        return (v + v.map { it.replace('・', '·') }).distinct().mapNotNull(::drawn)
     }
 
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 40f; color = Color.BLACK; textLocale = Locale.TRADITIONAL_CHINESE }  // the game writes with the phone's own font too
@@ -145,7 +147,7 @@ class Reader(private val bank: Bank) {
     private fun similar(a: Ink, targets: List<Ink>): List<Double> {
         val ra = a.w.toDouble() / a.h
         val out = targets.map { t -> val rt = t.w.toDouble() / t.h; val w = max(24, (32 * rt).toInt()); corr(fit(a, w), fit(t, w), null) * min(ra, rt) / max(ra, rt) }.toMutableList()
-        // options that differ in one character: decide on the pixels where they differ
+        // options that differ in one character: decide on the pixels where they differ; too close to call (tone marks ˊ／ˋ) = not sure
         val top = out.max(); val near = out.indices.filter { out[it] > top - 0.25 && out[it] > 0.4 }
         if (near.size > 1) {
             val w = max(24, (32 * ra).toInt()); val pics = near.map { fit(targets[it], w) }
@@ -153,7 +155,7 @@ class Reader(private val bank: Bank) {
             val limit = max(20f, sd.max() * 0.4f); val on = BooleanArray(sd.size) { sd[it] > limit }
             if (on.count { it } > 20) {
                 val x = fit(a, w); val c = pics.map { corr(x, it, on) }; val m = c.max()
-                near.forEachIndexed { i, k -> if (c[i] != m) out[k] *= 0.75 * min(1.0, (0.3 + c[i]) / (0.3 + m)) }
+                near.forEachIndexed { i, k -> if (c[i] != m) out[k] *= if (c[i] > m - 0.2) 0.95 else 0.75 * min(1.0, (0.3 + c[i]) / (0.3 + m)) }
             }
         }
         return out

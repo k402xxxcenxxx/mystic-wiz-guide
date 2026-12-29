@@ -28,8 +28,8 @@ class EvalActivity : Activity() {
         n.remove(setOf(id)); check(Notes(dir).all().size == 1 && !n.picture(id).exists())
         val e = n.add("世界最小的鳥是什麼？", o, im); n.answer(e, 0); Thread.sleep(2); val w = n.add("世界最大的鳥是什麼？", o, im, 1.0); check(w != e); n.answer(w, 3, "鈉")  // a wrong hint: the similar question keeps its answer
         b.load(); check(Notes(dir).all().last().not == "鈉" && b.lookup("世界最大的鳥是什麼")[0].let { it.answer == "鐵" && it.wrong == "鈉" } && b.lookup("世界最小的鳥是什麼")[0].answer == "鈉")
-        File(dir, "learned.jsonl").writeText(listOf("「鏤」這個字怎麼唸?" to "ㄌㄡˋ", "選項中,哪個字是食物?" to "魚", "選項中,哪個字是食物?" to "米").joinToString("\n") { (q, a) -> "{\"q\":\"$q\",\"a\":\"$a\"}" }); b.load(); val top = { q: String -> b.lookup(q)[0].score }
-        check(top("「鏤」這個字怎麼唸?") == 1.0 && top("「埃」這個字怎麼唸?") < 0.8 && top("選項中,哪個字不是食物?") < 0.8); check(Reader(b).pick("選項中,哪個字是食物?", listOf("矢", "米", "弓", "皿")).first == 1)
+        File(dir, "learned.jsonl").writeText(listOf("「鏤」這個字怎麼唸?" to "ㄌㄡˋ", "選項中,哪個字是食物?" to "魚", "選項中,哪個字是食物?" to "米", "「除算」的英文是什麼?" to "division", "被收養的少女是誰?" to "米卡莎・阿卡曼").joinToString("\n") { (q, a) -> "{\"q\":\"$q\",\"a\":\"$a\"}" }); b.load(); val top = { q: String -> b.lookup(q)[0].score }
+        check(top("「鏤」這個字怎麼唸?") == 1.0 && top("「埃」這個字怎麼唸?") < 0.8 && top("選項中,哪個字不是食物?") < 0.8 && top("「乘算」的英文是什麼?") < 0.8); check(Reader(b).pick("被收養的少女是誰?", listOf("韓吉·佐耶", "米卡莎·阿卡曼", "莎夏·布勞斯", "克里斯塔·連茲")).let { it.first == 1 && it.second > 0.9 }); check(Reader(b).pick("選項中,哪個字是食物?", listOf("矢", "米", "弓", "皿")).first == 1)
         fun sum(q: String, vararg o: String) = Reader(b).pick(q, o.toList()).first  // 計算, as ML Kit reads it
         check(sum("10+5+8=0", "9", "11", "10", "8") == 2 && sum("5 10=50", "+", "×", "÷", "-") == 1 && sum("33+4=8餘 口", "3", "2", "1", "0") == 2 && sum("「3X+2=17」。X是多少?", "6", "5", "8", "7") == 1)
         check(sum("18-(-3) =口", "-6", "-7", "-9", "-8") == 0 && sum("4-5+1=0", "-1", "1", "0", "2") == null && Calc.answers("2017年,哪個國家透過公投,決定脫離歐盟?").isEmpty()); File(dir, "learned.jsonl").delete()

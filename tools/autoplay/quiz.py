@@ -46,7 +46,7 @@ def differs(q, seg, j):
     """Many questions are the same but for the quoted word (「埃」這個字怎麼唸?) or a 不: row j asks something else."""
     neg = lambda s: len(re.findall('[不非無沒]', s)); s = _segs[j]
     if neg(q) != neg(_bank[0][j][0]): return True
-    return len(s) == len(seg) and any(difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() < (0.9 if re.fullmatch('[a-z0-9]+', a + b) else 0.5) for a, b in zip(s, seg))
+    return len(s) == len(seg) and any(difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() < (0.9 if re.fullmatch('[a-z0-9]+', a + b) else 0.51) for a, b in zip(s, seg))
 
 def bank():
     global _bank
@@ -111,7 +111,7 @@ def drawn(text):
     if _font is None: _font = ImageFont.truetype(r'C:\Windows\Fonts\NotoSansTC-VF.ttf', 40); _font.set_variation_by_axes([400])
     if _latin is None: f = os.path.join(HERE, 'data', 'Roboto-Regular.ttf'); _latin = ImageFont.truetype(f, 40) if os.path.exists(f) else _font
     im = Image.new('L', (44 * len(text) + 40, 80), 255); d = ImageDraw.Draw(im); x = 10
-    for c, g in itertools.groupby(text, lambda c: ord(c) < 0x2e80): t = ''.join(g); f = _latin if c else _font; d.text((x, 55), t, font=f, fill=0, anchor='ls'); x += f.getlength(t)
+    for c, g in itertools.groupby(text, lambda c: ord(c) < 0x2190): t = ''.join(g); f = _latin if c else _font; d.text((x, 55), t, font=f, fill=0, anchor='ls'); x += f.getlength(t)
     return ink(im)
 
 def _fit(a, size): return np.asarray(Image.fromarray(a.astype('uint8')).resize(size)).astype(float)
@@ -120,7 +120,7 @@ def _corr(x, y):
     x, y = x - x.mean(), y - y.mean()
     return max(0.0, float((x * y).sum() / np.sqrt((x * x).sum() * (y * y).sum() + 1e-9)))
 
-WIDE = {c: c + 0xfee0 for c in range(0x21, 0x7f)}  # the game shows Latin letters and digits full-width
+WIDE = {0x20: 0x3000} | {c: c + 0xfee0 for c in range(0x21, 0x7f)}  # the game shows Latin letters, digits and spaces full-width
 
 def pack(a):
     """Option picture -> text, for answers OCR cannot read ('img:WIDTH:base64' of the 32 px high picture)."""
@@ -131,8 +131,9 @@ def pictures(text):
     if text.startswith('img:'):
         _, w, d = text.split(':'); n = int(w) * 32
         return [np.unpackbits(np.frombuffer(zlib.decompress(base64.b64decode(d)), 'uint8'))[:n].reshape(32, int(w)) * 255.0]
-    half = unicodedata.normalize('NFKC', text)
-    return [a for a in map(drawn, dict.fromkeys((text, half, half.translate(WIDE)))) if a is not None]
+    if re.search('[ㄅ-ㄩ]', text): text = text.replace('一', 'ㄧ')  # the banks write the phonetic ㄧ as the wider 一
+    half = unicodedata.normalize('NFKC', text); v = (text, half, half.translate(WIDE))  # and the ・ in a name mostly as a narrow ·
+    return [a for a in map(drawn, dict.fromkeys(v + tuple(t.replace('・', '·') for t in v))) if a is not None]
 
 def similarity(text, targets):
     """How much each option picture looks like `text` drawn in the game's font, 0..1."""
@@ -143,13 +144,13 @@ def _similar(a, targets):
     for t in targets:
         rt = t.shape[1] / t.shape[0] if t is not None else 0
         out.append(_corr(_fit(a, (z := (max(24, int(32 * rt)), 32))), _fit(t, z)) * min(ra, rt) / max(ra, rt) if rt else 0.0)
-    # options that differ in one character (一氧化碳／一氧化硫): decide on the pixels where they differ
+    # options that differ in one character (一氧化碳／一氧化硫): decide on the pixels where they differ; too close to call (tone marks ˊ／ˋ) = not sure
     near = [i for i, v in enumerate(out) if v > max(out) - 0.25 and v > 0.4]
     if len(near) > 1:
         size = (max(24, int(32 * ra)), 32); pics = np.stack([_fit(targets[i], size) for i in near]); w = pics.std(axis=0); w = w > max(20, w.max() * 0.4)
         if w.sum() > 20:
             x = _fit(a, size)[w]; c = [_corr(x, p[w]) for p in pics]; top = max(c)
-            for i, v in zip(near, c): out[i] *= 1 if v == top else 0.75 * min(1, (0.3 + v) / (0.3 + top))
+            for i, v in zip(near, c): out[i] *= 1 if v == top else 0.95 if v > top - 0.2 else 0.75 * min(1, (0.3 + v) / (0.3 + top))
     return out
 
 def choose(hits, inks, crops=None):
