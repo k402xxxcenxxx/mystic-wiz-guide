@@ -32,6 +32,11 @@ def shot(path): device.shot().save(path)  # exact screenshot to a file (battle_s
 
 def norm(s): return re.sub(r'[\s\W_]+', '', unicodedata.normalize('NFKC', s)).lower()
 
+# characters OCR takes for one another (counted on 250 screens + the app's exports), every group counts as its first one when questions are compared; the same list is in the app's Bank.kt
+ALIKE = '間問閉|麼度麽什|產産|棒榛椿捧|氣氟氰氛|者老考|請講諺譴議諮清请|嬤嬷|傳傅博|力カ|載载|項頂須領|義養|較较教蛟|守宁|關開閱|灣湾|妻麦|黑果黒|茲兹|成戍戌|一ー|騾驟|記紀|將将|真頁|東束|孔乳|酒洒|內内|何伺|戰戦戳|接技|理埋|速連達|涎延|數敦|值偵|減滅|壞壊懷|場揚|盜盗|鶴鹤|漫浸|千干|猴候侯|護讓|烏鳥島|樣様|那邦|現现|境竟|藉籍|天夭|葷第革|春奉|宣宜|板扳|組组|徵黴傲|農震|土士|永承|政攻|住佳|城械|週遇|輪輸|宮宫|構横造|素索|損捐|顆颗|星呈|推准|情倩|約豹|賜腸|撰撲|帶带|虛虚|蛾娥|蟲轟|患惠|狀状|質貿|殼穀|雞雛雖雅|肌肥|躁噪|罪罰|美关|己已|銷鎖|未末|構构'
+_alike = {ord(c): g[0] for g in ALIKE.split('|') for c in g[1:]}
+def fold(s): return norm(s).translate(_alike)
+
 # ---- question bank -----------------------------------------------------------------------------------------
 _bank = None; _wrong = {}  # (question, answer) -> the answer the game proved wrong for it
 
@@ -42,19 +47,19 @@ def bank():
     for kind, q, a in (('四選一', 2, 3), ('每日', 1, 2)):  # rows with a picture (每日, column 3) ask about the picture: no use here
         f = os.path.join(HERE, 'data', f'quiz-{kind}.json')
         if os.path.exists(f): rows += [(r[q], r[a]) for r in json.load(open(f, encoding='utf-8')) if len(r) > a and (kind != '每日' or not ''.join(r[3:]).strip())]
-    _wrong.update({(norm(r['q']), r['a']): r['not'] for r in _read(LEARNED) if 'not' in r})
-    items = [(norm(q), a) for q, a in rows]; idx = collections.defaultdict(list)
+    _wrong.update({(fold(r['q']), r['a']): r['not'] for r in _read(LEARNED) if 'not' in r})
+    items = [(fold(q), a) for q, a in rows]; idx = collections.defaultdict(list)
     for j, (q, _) in enumerate(items):
         for g in {q[i:i + 2] for i in range(len(q) - 1)}: idx[g].append(j)
     _bank = (items, idx); return _bank
 
 def _learn(q, a):
-    items, idx = bank(); q = norm(q); items.append((q, a))
+    items, idx = bank(); q = fold(q); items.append((q, a))
     for g in {q[i:i + 2] for i in range(len(q) - 1)}: idx[g].append(len(items) - 1)
 
 def lookup(q, n=5):
     """[(score, answer, bank question)], best first."""
-    items, idx = bank(); qn = norm(q); cnt = collections.Counter()
+    items, idx = bank(); qn = fold(q); cnt = collections.Counter()
     for g in {qn[i:i + 2] for i in range(len(qn) - 1)}:
         post = idx.get(g, ())
         for j in post: cnt[j] += (1 + len(post)) ** -0.5

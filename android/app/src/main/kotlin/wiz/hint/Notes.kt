@@ -4,6 +4,9 @@ import android.graphics.Bitmap
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.OutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /** A question the bank could not answer, or answered wrong. right = option 0-3; a = its text, null until there is one; not = the wrong answer the bank gave. */
 class Note(val id: Long, val q: String, val opts: List<String>, val right: Int?, private val given: String? = null) {
@@ -36,6 +39,15 @@ class Notes(private val dir: File) {
 
     /** What the game showed; an answer set by hand stays, unless it is the one that was wrong just now. */
     @Synchronized fun answer(id: Long, right: Int, not: String? = null) { list.find { it.id == id && (it.right == null || not != null) }?.let { put(Note(id, it.q, it.opts, right, not)) } }
+
+    /** The lines for quiz-learned.jsonl; with pictures: a zip of quiz.jsonl and N.jpg = the screen of line N, to correct misread characters by. */
+    fun export(which: List<Note>, out: OutputStream, pictures: Boolean) {
+        val text = which.joinToString("") { "${it.json()}\n" }.toByteArray(); if (!pictures) return out.write(text)
+        ZipOutputStream(out).use { z ->
+            z.putNextEntry(ZipEntry("quiz.jsonl")); z.write(text)
+            which.forEachIndexed { i, n -> picture(n.id).takeIf { it.exists() }?.let { z.putNextEntry(ZipEntry("${i + 1}.jpg")); z.write(it.readBytes()) } }
+        }
+    }
 
     private fun save(new: List<Note>) {
         Bank.write(file, new.joinToString("") { "${it.json().put("id", it.id).put("right", it.right)}\n" }); list = new

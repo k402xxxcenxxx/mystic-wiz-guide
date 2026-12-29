@@ -19,7 +19,7 @@ class Bank(private val dir: File) {
 
     @Synchronized fun load() {
         val q = ArrayList<String>(); val a = ArrayList<String>(); val wrong = HashMap<Int, String>(); var mine = 0  // the first rows are the ones kept on this phone
-        fun add(question: String, answer: String) { q += norm(question); a += answer }
+        fun add(question: String, answer: String) { q += fold(question); a += answer }
         for (name in listOf(MINE, LEARNED)) File(dir, name).takeIf { it.exists() }?.forEachLine { l ->
             val o = runCatching { JSONObject(l) }.getOrNull() ?: return@forEachLine
             (o.opt("a") as? String)?.let { (o.opt("not") as? String)?.let { w -> wrong[q.size] = w }; add(o.getString("q"), it); if (name == MINE) mine++ }  // a list = pick several of six: not supported
@@ -39,7 +39,7 @@ class Bank(private val dir: File) {
     }
 
     fun lookup(question: String, n: Int = 5): List<Hit> {
-        val d = data; val s = norm(question); val c = DoubleArray(d.q.size)
+        val d = data; val s = fold(question); val c = DoubleArray(d.q.size)
         for (g in grams(s)) { val p = d.index[g] ?: continue; val w = 1 / sqrt(1.0 + p.size); for (j in p) c[j] += w }
         val seen = c.indices.filter { c[it] > 0 }.sortedByDescending { c[it] }.take(40)
         return seen.map { Hit(ratio(d.q[it], s), d.a[it], d.q[it], d.wrong[it], it < d.mine) }.sortedWith(compareBy({ -it.score }, { it.wrong == null })).take(n)
@@ -77,7 +77,7 @@ class Bank(private val dir: File) {
 
     private fun get(url: String): String {
         val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = 10000; c.readTimeout = 20000; c.setRequestProperty("User-Agent", "wiz-hint/0.4.1")
+        c.connectTimeout = 10000; c.readTimeout = 20000; c.setRequestProperty("User-Agent", "wiz-hint/0.4.2")
         try { check(c.responseCode == 200) { "伺服器回應 ${c.responseCode}" }; return c.inputStream.bufferedReader().readText() } finally { c.disconnect() }
     }
 
@@ -92,6 +92,10 @@ class Bank(private val dir: File) {
         fun write(f: File, text: String) { val t = File(f.path + ".new"); t.writeText(text); check(t.renameTo(f)) }
 
         fun norm(s: String) = Normalizer.normalize(s, Normalizer.Form.NFKC).filter { it.isLetterOrDigit() || it.isSurrogate() }.lowercase()
+        /** Characters OCR takes for one another: every group counts as its first one when questions are compared. Same list as in quiz.py. */
+        private const val ALIKE = "間問閉|麼度麽什|產産|棒榛椿捧|氣氟氰氛|者老考|請講諺譴議諮清请|嬤嬷|傳傅博|力カ|載载|項頂須領|義養|較较教蛟|守宁|關開閱|灣湾|妻麦|黑果黒|茲兹|成戍戌|一ー|騾驟|記紀|將将|真頁|東束|孔乳|酒洒|內内|何伺|戰戦戳|接技|理埋|速連達|涎延|數敦|值偵|減滅|壞壊懷|場揚|盜盗|鶴鹤|漫浸|千干|猴候侯|護讓|烏鳥島|樣様|那邦|現现|境竟|藉籍|天夭|葷第革|春奉|宣宜|板扳|組组|徵黴傲|農震|土士|永承|政攻|住佳|城械|週遇|輪輸|宮宫|構横造|素索|損捐|顆颗|星呈|推准|情倩|約豹|賜腸|撰撲|帶带|虛虚|蛾娥|蟲轟|患惠|狀状|質貿|殼穀|雞雛雖雅|肌肥|躁噪|罪罰|美关|己已|銷鎖|未末|構构"
+        private val alike = ALIKE.split('|').flatMap { g -> g.drop(1).map { it to g[0] } }.toMap()
+        private fun fold(s: String) = norm(s).map { alike[it] ?: it }.joinToString("")
         /** For comparing answers: some are nothing but a sign (○). */
         fun key(s: String) = norm(s).ifEmpty { s }
         private fun grams(s: String) = (0 until s.length - 1).mapTo(HashSet()) { (s[it].code shl 16) or s[it + 1].code }

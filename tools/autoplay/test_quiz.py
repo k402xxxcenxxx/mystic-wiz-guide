@@ -24,6 +24,11 @@ quiz._bank = None; quiz.LEARNED = 'does-not-exist'; quiz.HERE = 'does-not-exist'
 quiz._learn('下列何者是夏天當中最常見的水果?', '芒果')
 assert quiz.lookup('下列何者是夏天當中最常見的水果')[0][:2] == (1.0, '芒果')
 
+# characters OCR takes for one another count as the same, with the same list in the app
+quiz._learn('連接胎兒與胎盤的帶狀構造稱為什麼?', '臍帶')
+assert quiz.lookup('達技胎兒與胎盤的带狀状横造稱為什麼?')[0][0] > 0.95
+assert quiz.ALIKE in open(__file__.replace('test_quiz.py', '../../android/app/src/main/kotlin/wiz/hint/Bank.kt'), encoding='utf-8').read()
+
 # the file the Android app exports
 import json, os, tempfile
 with tempfile.TemporaryDirectory() as d:
