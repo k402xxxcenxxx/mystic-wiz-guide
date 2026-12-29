@@ -12,10 +12,10 @@
 How it stays steady: the question text shows ~0.5 s before the options, so it is OCR'd and looked up in that gap;
 the known answer is then drawn in the game's font and compared with the four options (3 ms each, no OCR).
 Banks: the wiki's 48 000 questions (data/, node fetch-quiz.mjs) + quiz-learned.jsonl (answers the wiki lacks)."""
-import base64, collections, difflib, json, os, re, sys, time, unicodedata, zlib
+import base64, collections, difflib, itertools, json, os, re, sys, time, unicodedata, zlib
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageOps
-import device
+import calc, device
 from device import ADB, ocr
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,7 +38,15 @@ _alike = {ord(c): g[0] for g in ALIKE.split('|') for c in g[1:]}
 def fold(s): return norm(s).translate(_alike)
 
 # ---- question bank -----------------------------------------------------------------------------------------
-_bank = None; _wrong = {}  # (question, answer) -> the answer the game proved wrong for it
+_bank = None; _segs = []; _wrong = {}  # (question, answer) -> the answer the game proved wrong for it
+
+def segments(q): return [f for x in re.findall('[「『《【]([^「『《【」』》】]*)[」』》】]', q) if (f := fold(x))]
+
+def differs(q, seg, j):
+    """Many questions are the same but for the quoted word (「埃」這個字怎麼唸?) or a 不: row j asks something else."""
+    neg = lambda s: len(re.findall('[不非無沒]', s)); s = _segs[j]
+    if neg(q) != neg(_bank[0][j][0]): return True
+    return len(s) == len(seg) and any(difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() < (0.9 if re.fullmatch('[a-z0-9]+', a + b) else 0.5) for a, b in zip(s, seg))
 
 def bank():
     global _bank
@@ -51,22 +59,23 @@ def bank():
     items = [(fold(q), a) for q, a in rows]; idx = collections.defaultdict(list)
     for j, (q, _) in enumerate(items):
         for g in {q[i:i + 2] for i in range(len(q) - 1)}: idx[g].append(j)
-    _bank = (items, idx); return _bank
+    _segs.extend(segments(q) for q, _ in rows); _bank = (items, idx); return _bank
 
 def _learn(q, a):
-    items, idx = bank(); q = fold(q); items.append((q, a))
+    items, idx = bank(); _segs.append(segments(q)); q = fold(q); items.append((q, a))
     for g in {q[i:i + 2] for i in range(len(q) - 1)}: idx[g].append(len(items) - 1)
 
 def lookup(q, n=5):
-    """[(score, answer, bank question)], best first."""
-    items, idx = bank(); qn = fold(q); cnt = collections.Counter()
+    """[(score, answer, bank question)], best first: n of them, and all that may be the same question (「選項中,哪個字是食物?」 is many)."""
+    if c := calc.answers(q): return [(1.0, a, 'calc') for a in c]
+    items, idx = bank(); seg = segments(q); qn = fold(q); cnt = collections.Counter()
     for g in {qn[i:i + 2] for i in range(len(qn) - 1)}:
         post = idx.get(g, ())
         for j in post: cnt[j] += (1 + len(post)) ** -0.5
     sm = difflib.SequenceMatcher(None, '', qn, autojunk=False); best = []
-    for j, _ in cnt.most_common(40): sm.set_seq1(items[j][0]); best.append((sm.ratio(), j))
+    for j, _ in cnt.most_common(60): sm.set_seq1(items[j][0]); s = sm.ratio(); best.append((min(s, 0.79) if 0.79 < s < 1 and differs(qn, seg, j) else s, j))
     best.sort(key=lambda b: (-b[0], (items[b[1]][0], items[b[1]][1]) not in _wrong, b[1]))
-    return [(s, items[j][1], items[j][0]) for s, j in best[:n]]
+    return [(s, items[j][1], items[j][0]) for k, (s, j) in enumerate(best) if k < n or s >= 0.8]
 
 # ---- reading the screen ------------------------------------------------------------------------------------
 def grab(): return device.view(640, 1510)  # question and options
@@ -95,13 +104,14 @@ def read_question(im, lay):
     for y, l in zip(rows, lines): l.paste(box.crop((0, y, box.width, y + h - 2)), (20, 20))
     return ''.join(l['text'] for r in ocr(lines) for l in r)
 
-_font = None
+_font = _latin = None  # the game writes Latin letters, digits and tone marks in Roboto (adb pull /system/fonts/Roboto-Regular.ttf data/)
 
 def drawn(text):
-    global _font
+    global _font, _latin
     if _font is None: _font = ImageFont.truetype(r'C:\Windows\Fonts\NotoSansTC-VF.ttf', 40); _font.set_variation_by_axes([400])
-    _, _, r, b = _font.getbbox(text); im = Image.new('L', (int(r) + 20, int(b) + 20), 255)
-    ImageDraw.Draw(im).text((10, 5), text, font=_font, fill=0)
+    if _latin is None: f = os.path.join(HERE, 'data', 'Roboto-Regular.ttf'); _latin = ImageFont.truetype(f, 40) if os.path.exists(f) else _font
+    im = Image.new('L', (44 * len(text) + 40, 80), 255); d = ImageDraw.Draw(im); x = 10
+    for c, g in itertools.groupby(text, lambda c: ord(c) < 0x2e80): t = ''.join(g); f = _latin if c else _font; d.text((x, 55), t, font=f, fill=0, anchor='ls'); x += f.getlength(t)
     return ink(im)
 
 def _fit(a, size): return np.asarray(Image.fromarray(a.astype('uint8')).resize(size)).astype(float)
@@ -144,10 +154,13 @@ def _similar(a, targets):
 
 def choose(hits, inks, crops=None):
     """hits from lookup(), option pictures -> (index or None, how sure 0..1). OCR only when the drawing is not decisive."""
+    if hits and hits[0][2] == 'calc':  # the right reading is the one whose answer is an option; two such: not sure
+        fit = {v.index(max(v)): max(v) for h in hits if max(v := similarity(h[1], inks)) >= 0.6 and max(v) - sorted(v)[-2] > 0.1}
+        return next(iter(fit.items())) if len(fit) == 1 else (None, 0)
     hits = [h for h in hits if h[0] >= 0.55]
     best = (0, None, 1); key = lambda a: norm(a) or a; wrong = set()
     for s, ans, q in hits:
-        if s < hits[0][0] - 0.15: break
+        if s < hits[0][0] - 0.15 or best[0] >= 0.5 and s < best[2]: break  # a less similar question does not overrule one that fits
         if key(ans) in wrong: continue
         v = similarity(ans, inks); o = sorted(v)
         sure = s * o[-1] * (1 if o[-1] - o[-2] > 0.12 else 0.5)

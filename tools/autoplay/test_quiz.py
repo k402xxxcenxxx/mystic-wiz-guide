@@ -1,6 +1,6 @@
 """python tools/autoplay/test_quiz.py - picking the option by drawing the answer (no emulator needed; needs Windows' Noto Sans TC)."""
 import numpy as np
-import quiz
+import calc, quiz
 
 quiz.device.ocr = quiz.ocr = lambda images: [[] for _ in images]  # the drawing alone must decide
 opt = lambda *texts: [quiz.drawn(t) for t in texts]
@@ -28,6 +28,19 @@ assert quiz.lookup('下列何者是夏天當中最常見的水果')[0][:2] == (1
 quiz._learn('連接胎兒與胎盤的帶狀構造稱為什麼?', '臍帶')
 assert quiz.lookup('達技胎兒與胎盤的带狀状横造稱為什麼?')[0][0] > 0.95
 assert quiz.ALIKE in open(__file__.replace('test_quiz.py', '../../android/app/src/main/kotlin/wiz/hint/Bank.kt'), encoding='utf-8').read()
+
+# the same question but for the quoted word or a 不 is another one
+for q, a in (('「鏤」這個字怎麼唸?', 'ㄌㄡˋ'), ('選項中,哪個字是食物?', '魚'), ('選項中,哪個字是食物?', '米')): quiz._learn(q, a)
+top = lambda q: quiz.lookup(q)[0][0]
+assert top('「鏤」這個字怎麼唸?') == 1 and top('「埃」這個字怎麼唸?') < 0.8 and top('選項中,哪個字不是食物?') < 0.8
+assert quiz.choose(quiz.lookup('選項中,哪個字是食物?'), opt('矢', '米', '弓', '皿'))[0] == 1
+assert quiz.choose([(1.0, '遠距離攻擊', 'x'), (0.95, '防禦力高', 'y')], opt('防禦力高', '遠距離攻擊', 'HP最高', '無限放技能'))[0] == 1  # the more similar question decides
+
+# 計算: 10÷5＋8 as the phone reads it, and what cannot be told apart
+sums = lambda q, *o: quiz.choose(quiz.lookup(q), opt(*o))[0]
+assert sums('10+5+8=0', '9', '11', '10', '8') == 2 and sums('5 10=50', '+', '×', '÷', '-') == 1 and sums('33+4=8餘 口', '3', '2', '1', '0') == 2 and sums('「3X+2=17」。X是多少?', '6', '5', '8', '7') == 1
+assert sums('18-(-3) =口', '-6', '-7', '-9', '-8') == 0 and sums('4-5+1=0', '-1', '1', '0', '2') is None
+assert not calc.answers('□=6+6x0') and not calc.answers('2017年,哪個國家透過公投,決定脫離歐盟?')
 
 # the file the Android app exports
 import json, os, tempfile

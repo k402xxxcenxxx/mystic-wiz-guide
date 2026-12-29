@@ -28,6 +28,11 @@ class EvalActivity : Activity() {
         n.remove(setOf(id)); check(Notes(dir).all().size == 1 && !n.picture(id).exists())
         val e = n.add("世界最小的鳥是什麼？", o, im); n.answer(e, 0); Thread.sleep(2); val w = n.add("世界最大的鳥是什麼？", o, im, 1.0); check(w != e); n.answer(w, 3, "鈉")  // a wrong hint: the similar question keeps its answer
         b.load(); check(Notes(dir).all().last().not == "鈉" && b.lookup("世界最大的鳥是什麼")[0].let { it.answer == "鐵" && it.wrong == "鈉" } && b.lookup("世界最小的鳥是什麼")[0].answer == "鈉")
+        File(dir, "learned.jsonl").writeText(listOf("「鏤」這個字怎麼唸?" to "ㄌㄡˋ", "選項中,哪個字是食物?" to "魚", "選項中,哪個字是食物?" to "米").joinToString("\n") { (q, a) -> "{\"q\":\"$q\",\"a\":\"$a\"}" }); b.load(); val top = { q: String -> b.lookup(q)[0].score }
+        check(top("「鏤」這個字怎麼唸?") == 1.0 && top("「埃」這個字怎麼唸?") < 0.8 && top("選項中,哪個字不是食物?") < 0.8); check(Reader(b).pick("選項中,哪個字是食物?", listOf("矢", "米", "弓", "皿")).first == 1)
+        fun sum(q: String, vararg o: String) = Reader(b).pick(q, o.toList()).first  // 計算, as ML Kit reads it
+        check(sum("10+5+8=0", "9", "11", "10", "8") == 2 && sum("5 10=50", "+", "×", "÷", "-") == 1 && sum("33+4=8餘 口", "3", "2", "1", "0") == 2 && sum("「3X+2=17」。X是多少?", "6", "5", "8", "7") == 1)
+        check(sum("18-(-3) =口", "-6", "-7", "-9", "-8") == 0 && sum("4-5+1=0", "-1", "1", "0", "2") == null && Calc.answers("2017年,哪個國家透過公投,決定脫離歐盟?").isEmpty()); File(dir, "learned.jsonl").delete()
         n.answer(w, 0, "鈉"); check(n.all().last().not == null)  // the answer was right, only the wrong option was marked
         File(dir, Bank.MINE).writeText("""{"q":"世界最大的鳥","a":"鈉"}""" + "\n" + """{"q":"世界最大的鳥","a":"鐵","not":"鈉"}"""); b.load(); val r = Reader(b)
         fun pick(vararg s: String) = r.pick("世界最大的鳥", s.toList()).first
@@ -50,7 +55,7 @@ class EvalActivity : Activity() {
         }
         checkNotes()
         thread {
-            val dir = getExternalFilesDir(null)!!; val out = File(dir, "eval.tmp"); val bank = Bank(File(filesDir, "bank")); bank.load(); val reader = Reader(bank); intent.getStringExtra("font")?.let { reader.paint.typeface = Typeface.create(it, Typeface.BOLD) }  // --es font serif: a phone whose font is not the game's
+            val dir = getExternalFilesDir(null)!!; File(dir, "learned.jsonl").takeIf { it.exists() }?.copyTo(File(filesDir, "bank/learned.jsonl"), true); val out = File(dir, "eval.tmp"); val bank = Bank(File(filesDir, "bank")); bank.load(); val reader = Reader(bank); intent.getStringExtra("font")?.let { reader.paint.typeface = Typeface.create(it, Typeface.BOLD) }  // --es font serif: a phone whose font is not the game's
             out.printWriter().use { w -> File(dir, "eval").listFiles()!!.sorted().forEach { f ->
                 val im = BitmapFactory.decodeFile(f.path); val t = System.nanoTime(); val ys = reader.options(im); val inks = ys?.let { reader.inks(im, it) }; var a = inks?.let { reader.read(im, ys, it) }; for (k in 1..2) if (a?.known == false) reader.read(im, ys!!, inks!!, k).let { if (it.known || it.sure >= a!!.sure) a = it }; 
                 val ms = (System.nanoTime() - t) / 1000000
