@@ -1,0 +1,37 @@
+{
+ "name": "主帳號 浪愛延續 超高難度 1-1（鐵鞭反轉，全員一般模式）",
+ "team": [
+  {
+   "card": 803060,
+   "pots": 10,
+   "exas": false,
+   "crystals": []
+  },
+  {
+   "card": 803184,
+   "pots": 10,
+   "exas": false,
+   "crystals": [
+    "HP上升X"
+   ]
+  },
+  {
+   "card": 14327,
+   "pots": 10,
+   "exas": false,
+   "crystals": []
+  },
+  {
+   "card": 802998,
+   "pots": 10,
+   "exas": false,
+   "crystals": []
+  },
+  {
+   "card": 802911,
+   "pots": 10,
+   "exas": false,
+   "crystals": []
+  }
+ ]
+}

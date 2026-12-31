@@ -1,0 +1,42 @@
+{
+ "name": "主帳號 浪愛延續 超高難度 3-1（全員 EX-AS，全自動）",
+ "team": [
+  {
+   "card": 802812,
+   "pots": 10,
+   "exas": true,
+   "crystals": [
+    "鷹羽人偶"
+   ]
+  },
+  {
+   "card": 802435,
+   "pots": 10,
+   "exas": true,
+   "crystals": [
+    "HP上升X"
+   ]
+  },
+  {
+   "card": 802881,
+   "pots": 10,
+   "exas": true,
+   "crystals": [
+    "亞德維利塔斯",
+    "攻擊力上升X"
+   ]
+  },
+  {
+   "card": 803110,
+   "pots": 10,
+   "exas": true,
+   "crystals": []
+  },
+  {
+   "card": 802774,
+   "pots": 10,
+   "exas": true,
+   "crystals": []
+  }
+ ]
+}

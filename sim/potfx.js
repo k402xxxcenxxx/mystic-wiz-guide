@@ -14,7 +14,7 @@ const splitList = (t) => t.split(/[、‧・．與]/).filter(Boolean);
 const NO_SS_BOOST = ["L次數大魔術", "防禦連鎖", "強化擊破"];
 const IMMUNE = [
   [/消除技能充填/, "skillDischarge"], [/毒/, "poison"], [/屬性弱化/, "attrWeaken"],
-  [/特殊技能封印/, "ssSeal"], [/答題技能封印/, "asSeal"], [/死亡秒針/, "deathTimer"],
+  [/特殊技能(?:、答題技能)?封印/, "ssSeal"], [/答題技能封印/, "asSeal"], [/死亡秒針/, "deathTimer"], [/詛咒/, "curse"], [/恐怖/, "fear"],
 ];
 
 export function parsePotential(raw, opts = {}) {
@@ -490,7 +490,7 @@ export function parseExEffect(text) {
   take(/(?:連續)?(\d+)回合發動(\d+)次AS/, (a) => { turn(a[1]); out.mods.times = Number(a[2]); });
   take(/發動(\d+)次AS/, (a) => { out.mods.times = Number(a[1]); });
   take(/將?(?:AS)?(?:範圍)?轉為全體化(?:(\d+)回合)?/, (a) => { turn(a[1]); out.mods.all = true; });
-  take(/貫穿((?:防禦|阻隔傷害|屬性吸收|鐵壁防禦|多層防護|防護牆|屬性免疫)(?:[、及](?:防禦|阻隔傷害|屬性吸收|鐵壁防禦|多層防護|防護牆|屬性免疫))*)(?:(\d+)回合)?/, (a) => { turn(a[2]); out.mods.pierce = { def: /(?<!鐵壁)防禦/.test(a[1]), block: /阻隔/.test(a[1]), absorb: /吸收/.test(a[1]), ...(/鐵壁/.test(a[1]) ? { iron: true } : {}), ...(/多層防護/.test(a[1]) ? { barrier: true } : {}) }; }); // 防護牆、屬性免疫模擬器沒有，貫穿它們＝沒有可算的效果 // 只無視寫到的那一類（玩家確認）：防禦＝敵方防禦（defs）、阻隔傷害＝阻隔（block）、屬性吸收＝目前沒模擬
+  take(/貫穿((?:防禦|阻隔傷害|屬性吸收|鐵壁防禦|多層防護|防護牆|屬性免疫)(?:[、・及](?:防禦|阻隔傷害|屬性吸收|鐵壁防禦|多層防護|防護牆|屬性免疫))*)(?:(\d+)回合)?/, (a) => { turn(a[2]); out.mods.pierce = { def: /(?<!鐵壁)防禦/.test(a[1]), block: /阻隔/.test(a[1]), absorb: /吸收/.test(a[1]), ...(/鐵壁/.test(a[1]) ? { iron: true } : {}), ...(/多層防護/.test(a[1]) ? { barrier: true } : {}) }; }); // 防護牆、屬性免疫模擬器沒有，貫穿它們＝沒有可算的效果 // 只無視寫到的那一類（玩家確認）：防禦＝敵方防禦（defs）、阻隔傷害＝阻隔（block）、屬性吸收＝目前沒模擬
   // 條件式加成要排在一般「加重傷害（效果值）」前面，免得被當成基礎值（「再」＝加在基礎值上）
   take(/，?(?<!消耗)(\d+)連鎖時再(?:加重|提升)傷害（效果值：(\d+)）/, (a) => { out.mods.effChainAt = { n: Number(a[1]), eff: Number(a[2]) }; });
   take(/，?剩餘HP在(\d+)%(以上|以下)時再?(?:加重|提升)傷害（效果值：(\d+)）/, (a) => { out.mods.effHp = { pct: Number(a[1]), eff: Number(a[3]), below: a[2] === "以下" }; });
@@ -504,8 +504,9 @@ export function parseExEffect(text) {
   take(/(?:提升|加重)(?:給予敵方(?:單體)?的)?傷害(?:(\d+)回合)?（效果值：(\d+)）/, (a) => { turn(a[1]); out.mods.eff = Number(a[2]); });
   take(/(?<!消耗)(\d+)連鎖時(?:則)?又再(?:加重|提升)（效果值：(\d+)）/, (a) => { out.mods.effChainAt = { n: Number(a[1]), eff: Number(a[2]) }; });
   // 特效傷害：對屬性或「中毒／阻隔傷害／防禦／屬性弱化」狀態的敵人加成（盜取、挑釁、屬性免疫等沒建模的狀態不收，留在 rest）
-  take(/(?:提升|加重)給予((?:[火水雷光闇無][、・]?)+屬性|(?:(?:中毒|阻隔傷害|防禦|屬性弱化)[、・]?)+狀態)之?敵[人方]的特效傷害(?:(\d+)回合)?（效果值：(\d+)）/, (a) => { turn(a[2]); const at = a[1].endsWith("屬性"); out.mods.specials = [...(out.mods.specials || []), at ? { attrs: attrsOf(a[1]), eff: Number(a[3]) } : { states: a[1].replace(/狀態$/, "").split(/[、・]/), eff: Number(a[3]) }]; });
+  take(/(?:提升|加重)給予((?:[火水雷光闇無][、・]?)+屬性|(?:(?:中毒|阻隔傷害|防禦|屬性弱化|提升能力數值)[、・]?)+狀態)之?敵[人方]的特效傷害(?:(\d+)回合)?（效果值：(\d+)）/, (a) => { turn(a[2]); const at = a[1].endsWith("屬性"); out.mods.specials = [...(out.mods.specials || []), at ? { attrs: attrsOf(a[1]), eff: Number(a[3]) } : { states: a[1].replace(/狀態$/, "").split(/[、・]/), eff: Number(a[3]) }]; });
   take(/(?:，?並)?(?:敵方若為|若為)([火水雷光闇無、]+)屬性的?(?:敵方單體)?時再提升特效傷害（效果值：(\d+)）/, (a) => { (out.mods.specials ||= []).push({ attrs: attrsOf(a[1]), eff: Number(a[2]) }); });
+  take(new RegExp(`(?:加重|提升)傷害（效果值：(\\d+)，(\\d+)ch以上：額外貫穿(${PNAME})，(\\d+)ch以上：效果值上升至(\\d+)）`), (a) => { out.mods.eff = Number(a[1]); (out.mods.when ||= []).push({ cond: { chainAtLeast: Number(a[2]) }, pierce: pierceOf(a[3]) }, { cond: { chainAtLeast: Number(a[4]) }, eff: Number(a[5]) - Number(a[1]) }); });
   take(/（持續回合數：(\d+)）/, (a) => { turn(a[1]); });
   take(/提升全體隊友的能力數值（攻擊力：(\d+)、HP：(\d+)）（上限值：(\d+)）/, (a) => { out.fx.push({ type: "statUp", atk: Number(a[1]), hp: Number(a[2]), cap: Number(a[3]) }); });
   take(/消耗(\d+)連鎖時則?又再加重（效果值：(\d+)）/, (a) => { out.mods.effChain = { n: Number(a[1]), eff: Number(a[2]) }; });
