@@ -484,7 +484,7 @@ const k4Ex = (cards, flags = [], enemies = [{ pos: "中", attr: "雷", hp: 1e9 }
   startBattle(st, { name: "t", enemies }, 1);
   return st;
 };
-const k4Card = (exText, extra = {}) => ({ as1: { fx: parseAS("提升給予敵方單體的傷害（效果值：100）").fx }, as2: { fx: parseAS("提升給予敵方單體的傷害（效果值：100）").fx, exText }, ss1: { name: "x", cd: 1, fx: [] }, lCondition: { type: "answers", n: 1 }, ...extra });
+const k4Card = (exText, extra = {}) => ({ as1: { fx: parseAS("提升給予敵方單體的傷害（效果值：100）").fx }, as2: { fx: parseAS("提升給予敵方單體的傷害（效果值：100）").fx, exText }, ss1: { name: "x", cd: 1, fx: [] }, lCondition: { type: "chain", n: 1 }, ...extra }); // 連鎖條件：答對當題就進 L（答題數條件要到下一回合）
 const k4Ans = { ss: [], answer: { color: "火" } };
 test("k4 EX-AS 復活句型：N回合內／僅使自己／效果值＝HP%／讓", () => {
   let r = parseExEffect("1回合內，使遭受致命傷害的隊友精靈以20%HP狀態復活（僅限一次）");

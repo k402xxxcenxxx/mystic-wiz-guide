@@ -1203,15 +1203,27 @@ function exCast(st, u) {
     else if (it.k === "guts") { st.team.guts = { pct: it.pct, ...(it.low != null ? { low: it.low } : {}), turns: T, exas: true, exOwner: u, ...(it.self ? { self: true } : {}) }; st.party.forEach((x) => { x.gutsUsed = false; }); log(st, `　　EX-AS 起死回生 ${it.pct}%`); }
     else if (it.k === "block") { if (it.perPure) it = { ...it, v: it.v * pureN(st) }; if (!it.v) continue; if (it.mode !== "flat" && p.items.some((x) => x.k === "block" && x.mode === "flat" && x.v >= it.v)) continue; st.team.allyBlock = it.v; st.team.allyBlockTurns = T; st.team.allyBlockMode = it.mode || "threshold"; st.team.allyBlockSS = false; st.team.allyBlockOnly = null; st.team.allyBlockOwner = u; st.team.allyBlockLow = it.low || null; log(st, `　　EX-AS 阻隔 ${it.v} 以下`); }
   }
-  for (const f of [...p.fx, ...tiers.flatMap((t) => t.fx || [])]) mark(() => ssEffect(st, u, f.turns != null && !f.keepTurns ? { ...f, turns: T } : f, ctxOf(st, u), META0(st)));
+  u.ex.chase = [];
+  for (const f0 of [...p.fx, ...tiers.flatMap((t) => t.fx || [])]) {
+    const f = f0.turns != null && !f0.keepTurns ? { ...f0, turns: T } : f0;
+    if (["attrWeaken", "enemyPoison"].includes(f.type)) u.ex.chase.push(f); else mark(() => ssEffect(st, u, f, ctxOf(st, u), META0(st)));
+  }
+}
+// 追擊（EX-AS 給敵人的弱化、中毒）：L 中出手的那一題，全隊打完才附加；毒當回合結束就扣（玩家確認＋ARES 困難 4-2 實測）
+// shortcut: 每次進 L 只附加一次；是否每題重新附加還沒確認，要看持續回合之後的履歷
+function exChase(st, units) {
+  for (const u of units) if (!u.dead && u.inL && u.ex.chase?.length) { const q = u.ex.chase; u.ex.chase = []; for (const f of q) ssEffect(st, u, f, ctxOf(st, u), META0(st)); }
 }
 const inField = (st, u) => st.team.field?.attrs.includes(u.attrs[0]) || st.team.accum?.units.includes(u); // 反轉力場的對象：不受技能充填／放電影響
 function addCharge(st, u, n) { if (!u.dead && !(st.team.accum?.units.includes(u) && !st.baseCharge)) { const c0 = u.charge; u.charge = Math.min(maxCd(u), u.charge + n); if (u.charge !== c0) ev(st, "charge", { tgt: uRef(st, u), amount: u.charge - c0, raw: n }); } }
+// EX-AS 的答題數類條件：這題達成，下一回合開始才進 L（玩家確認＋ARES 困難 4-2 實測，MECHANICS 2g）。連鎖、受傷等條件沒確認，照舊當題判定
+const exByAnswer = (u) => { const c = u.card.lCondition; return !!c && (c.any || c.all || [c]).some((x) => ["answers", "fast", "colorsAnswered"].includes(x.type)); };
 // defer：只切換成 L（這一題就用 AS2），進 L 時的效果（神雷）先排隊，AS 結算完再 flushL
 function checkL(st, when, defer = false) {
   exLeaveCheck(st);
   for (const u of st.party) {
     if (u.dead || u.inL || (!u.exas && (!u.card.ss2 || !u.card.lPotentials))) continue;
+    if (u.exas && exByAnswer(u) && !/開始|開場/.test(when)) continue;
     if (u.exas ? exMet(st, u) : u.charge >= ssCd(u, u.card.ss2) && (st.rules.lMode !== "ss2AndEx" || exMet(st, u))) { // EX-AS 模式：不看 SS2 充能，只看 EX-AS 條件
       u.inL = true;
       if (u.exas) exEnter(st, u);
@@ -1898,6 +1910,7 @@ function answer10(st, ans) {
   for (const u of st.party) if (!u.dead && !actors.includes(u)) ev(st, "block", { src: uRef(st, u), cause: "AS", causeType: "AS", note: asSealed(u) ? "未發動：答題技能被封印" : `未發動：盤面顏色不符（本題 ${color}，${u.attrs.join("")}${u.subSeal || st.team.asSubSealNow ? "，複屬性封印只認主屬性" : ""}）` });
   const asOf = (u) => (st.rules.asSlots != null && st.party.indexOf(u) >= st.rules.asSlots ? null : u.inL && u.card.as2 ? u.card.as2 : u.card.as1); // asSlots：只有左邊 N 張發動 AS
   for (const u of actors) for (const f of asOf(u)?.fx || []) if (f.type === "asChain") st.team.chainTemp = (st.team.chainTemp || 0) + pick(f.value, ctxOf(st, u)); // 整題都吃到（5-2 T3：排在拉吉特前面的也算）
+  const chasers = actors.filter((u) => u.exas && u.inL);
   // 強化攻擊（含隊友）的 AS 先算，這一題全員的 AS 都吃得到
   st.team.asTeamBuff = [];
   for (const u of actors) for (const f of asOf(u)?.fx || []) if (f.type === "asTeamBuff" && condOK(st, u, f.cond, colors)) {
@@ -1973,6 +1986,7 @@ function answer10(st, ans) {
   }
   if (st.panelCharge) { st.party.filter((u) => !u.dead).forEach((u) => addCharge(st, u, st.panelCharge)); st.panelCharge = 0; } // 轉換格 SP+N：AS 之後、答題後的 L 判定之前（5-2 T2：美幌這題用 AS1，進 L 的煌眼回復在敵人攻擊前）
   if (st.rules.lAfterAS) { checkL(st, "答題後", true); flushL(st, "答題後"); }
+  exChase(st, chasers);
   afterDamage(st, "answer");
   syncIcons(st);
 }
