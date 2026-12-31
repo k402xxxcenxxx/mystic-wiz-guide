@@ -52,7 +52,7 @@ python tools/autoplay/crystals.py run 帳號名 --goal 500   # 解鎖過去活�
 python tools/autoplay/crystals.py status 帳號名           # 這個帳號看了幾個活動、拿到幾顆、花多久
 python tools/autoplay/crystals.py collect                 # 只領禮物盒的水晶並報總數
 ```
-- 需要：BlueStacks 開著、遊戲已登入且過了教學、機能設定的「略過故事」ON。視窗會自動放大、結束還原；縮到最小也會自己打開。BlueStacks 當掉會自己重開。
+- 需要：BlueStacks 開著、遊戲已登入且過了教學、機能設定的「略過故事」ON（OFF 也能跑，較慢）、身上有金幣（新帳號先從禮物盒領）。視窗會自動放大、結束還原；縮到最小也會自己打開。BlueStacks 當掉會自己重開。
 - 只看故事：不用隊伍、不耗魔力。每解鎖一個活動花 1 金幣；遇到要花水晶的視窗一律不按。
 - 隨時可以 Ctrl+C，再跑一次會接著做。卡住會自己重試、重新登入；連續 6 次失敗才停，最後畫面在 `tools/autoplay/data/crystals-stop.png`。
 - `crystal-events.json`：每個活動有幾顆（同系列一起看的會平均分）。先跑 2 顆以上的，不夠才跑其他的，沒水晶的活動和故事（`empty`）會跳過。`--survey` 只跑名單上還沒有的活動。`before` 大於 0 表示記錄時已經看過，顆數不明。

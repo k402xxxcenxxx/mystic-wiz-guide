@@ -19,6 +19,8 @@ im = I('group').convert('RGB'); y = B[1][0] + 40; im.paste((150, 40, 20), (120, 
 assert [c.complete(I('finished'), y) for y, h in c.rows(I('finished'))] == [True] * 5 and not any(c.complete(I('series'), y) for y, h in R)
 # crystal among the rewards
 assert c.gem(I('rewards')) > .85 > c.gem(I('list')) and c.gem(I('group')) < .85
+# the tabs are tapped only on this page: on a list the same places are stories (9 crystals missed, 2026-12-30)
+assert c.rewards_page(I('rewards')) and not any(c.rewards_page(I(n)) for n in ('list', 'group', 'series', 'finished'))
 # windows about spending crystals: nothing may be pressed
 for s in ('接續遊戲要消耗1個水晶接關嗎?', '水晶不足要儲值嗎', '使用5個水晶轉蛋', '要購買水晶嗎'):
     try: c.guard(s); raise SystemExit('not guarded: ' + s)
@@ -40,6 +42,9 @@ assert c.again(f) == 7 and log == ['f', 'f', 'login', 'f']
 def g(): raise c.Guard('x')
 try: c.again(g); raise SystemExit('swallowed')
 except c.Guard: pass
+# the window 已略過故事 on black is not loading (the first new account hung there, 2026-12-30); a black page is
+from PIL import Image
+skipped = Image.open(os.path.join(c.HERE, 'crystals', 'test', 'skipped.jpg')); assert not c.loading(skipped) and 960 < c.ok_button(skipped) < 1010 and c.loading(Image.new('RGB', skipped.size))
 # a list still loading is waited for, one that stays empty is a failure: it was once taken for "every event has been seen"
 shown = iter([[], [], [1]]); c.look = lambda: None; c.still = lambda *a: None; c.filled(lambda im: next(shown))
 try: c.filled(lambda im: [], .05); raise SystemExit('empty list accepted')

@@ -13,6 +13,8 @@ from PIL import Image
 import device as d, play
 
 PLAYER = r'C:\Program Files\BlueStacks_nxt\HD-Player.exe'
+PORT = int(d.SERIAL.split('-')[1]) + 1  # adb port of the emulator, 5555 for the first one
+INSTANCE = 'Pie64' if PORT == 5555 else f'Pie64_{(PORT - 5555) // 10}'  # shortcut: BlueStacks' usual numbering, read bluestacks.conf when an instance has another name
 HERE = os.path.dirname(os.path.abspath(__file__))
 KNOWN = os.path.join(HERE, 'crystal-events.json')
 pic = lambda n: Image.open(os.path.join(HERE, 'crystals', n + '.png'))
@@ -34,24 +36,24 @@ def big_window():
     if u.IsIconic(top): u.ShowWindow(top, 4); u.SetWindowPos(top, 1, 0, 0, 0, 0, 0x13); time.sleep(1)  # minimised: open again behind the other windows
     u.GetClientRect(h, ctypes.byref(c)); u.GetWindowRect(top, ctypes.byref(o)); w, t = o.right - o.left, o.bottom - o.top
     if (c.right, c.bottom) == d.SIZE: return
-    size = lambda a, b: u.SetWindowPos(top, 0, o.left, o.top, a, b, 0x14)
+    size = lambda a, b: u.SetWindowPos(top, 0, o.left, o.top, a, b, 0x414)  # 0x400: BlueStacks is not asked, else it can refuse to be larger than the PC's screen
     size(w - c.right + d.SIZE[0], t - c.bottom + d.SIZE[1]); atexit.register(size, w, t); time.sleep(3)
 
 def screen():
     good = lambda im: im is not None and im.size == d.SIZE
     im = d.frame(False)
-    if not good(im) and time.time() - screen.last > 20: screen.last = time.time(); big_window(); im = d.frame(False)  # someone minimised it or changed its size
+    if not good(im) and time.time() - screen.last > 60: screen.last = time.time(); big_window(); im = d.frame(False)  # someone minimised it or changed its size
     return im if good(im) else d.shot()
 screen.last = 0
 
 def emulator(seconds=240):
     """start BlueStacks when it is not there: the graphics driver can close it in the middle of a run (2026-12-30)"""
     if d._window(): return
-    say('BlueStacks is gone: starting it'); subprocess.Popen([PLAYER, '--instance', 'Pie64'], creationflags=8, close_fds=True); end = time.time() + seconds
+    say('BlueStacks is gone: starting it'); subprocess.Popen([PLAYER, '--instance', INSTANCE], creationflags=8, close_fds=True); end = time.time() + seconds
     while time.time() < end:
         time.sleep(5)
         try:  # adb does not always find it by itself
-            with socket.create_connection(('127.0.0.1', 5037), 3) as c: c.sendall(b'0012host:emulator:5555')
+            with socket.create_connection(('127.0.0.1', 5037), 3) as c: c.sendall(b'0012host:emulator:%d' % PORT)
         except OSError: d.adb('start-server')
         if d._window() and d.adb('shell', 'getprop sys.boot_completed').strip() == b'1': time.sleep(15); big_window(); return
     raise Stop('BlueStacks does not start')
@@ -96,6 +98,8 @@ def ok_button(im):
     for g in np.split(r, np.flatnonzero(np.diff(r) > 6) + 1):
         if 35 < len(g) < 100: return 600 + int(g[0] + g[-1]) // 2
 
+def loading(im): return gray(im, (45, 80)).mean() < 25 and not ok_button(im)  # black. The window 已略過故事 is almost as dark but has its button
+
 def network(im):
     """the window 通訊錯誤: red 是 and blue 否 at one height"""
     a = rgb(im); l, r = a[950:985, 230:260].reshape(-1, 3).mean(0), a[950:985, 527:557].reshape(-1, 3).mean(0)
@@ -139,10 +143,11 @@ def wait(f, seconds, what):
 # ---- getting around --------------------------------------------------------------------------------------
 def settle(seconds=90):
     """from a story, window or diary to a page with the bottom menu"""
-    end = time.time() + seconds; calm = 0; s = ''
+    end = time.time() + seconds; calm = 0; s = ''; quiet = time.time()  # quiet: since when a page we do not know stands there
     while time.time() < end:
         im = look()
-        if play.story(im): play.skip_story(); calm = 0; continue
+        if loading(im): calm = 0; quiet = time.time(); time.sleep(.1); continue  # black: loading
+        if play.story(im): play.skip_story(); calm = 0; quiet = time.time(); continue
         if menu(im):
             calm += 1
             if calm > 1: return
@@ -156,7 +161,9 @@ def settle(seconds=90):
         y = ok_button(im) if len(s) > 3 and '選單' not in s else None
         if close: tap(*close[0][1:], 2)
         elif y: tap(450, y, 1.5)
-        else: tap(8, 330, .3)
+        elif '連線中' in s: quiet = time.time(); time.sleep(.1)
+        elif time.time() - quiet > 1.5: tap(8, 330, .3); quiet = time.time()
+        else: time.sleep(.1)
     raise Stop('cannot get back to a menu: ' + s[:120])
 
 def login(seconds=170):
@@ -291,7 +298,7 @@ def unlock(stay=False):
             tap(600, y, .8)
             for _ in range(8):
                 if until(lambda i: '系列' in title(i), 2.5 if _ else .1): filled(rows); return name
-                if '前往' not in words(ocr(look())): tap(145, 190, .5)  # not while the window is closing: ignored then
+                if '要前往' not in words(ocr(look())): tap(145, 190, .5)  # not while the window is closing: ignored then. Only 前往 is not enough: it can be in the story's text
             raise Stop('no way back to 系列一覽')
         tap(300, y, 3)
     if stay: name = None
@@ -330,12 +337,15 @@ def gem(im):
     """is a crystal among the rewards on 任務獎勵資訊? (.85 = yes)"""
     c = im.convert('RGB').crop((0, 760, 900, 1460)); return float(slide(np.asarray(c.resize((c.width // 4, c.height // 4), Image.BOX)).astype(float), GEM).max())
 
+def rewards_page(im): return '獎勵' in text(im, (230, 190, 860, 300))  # its title 任務獎勵資訊
+
 def pays():
     """詳情 on the list of an event shows what the first reading gives. No 詳情 or no crystal there: nothing to gain (many old stories)"""
     if not until(lambda im: menu(im) and not home(im), 2.5): return False  # back on 活動+: it was a battle stage, not a list
     still(1); c = rgb(look())[440:470, 75:130].reshape(-1, 3).mean(0)
     if not (c[0] > 200 and c[2] > 140): return False
     tap(130, 455, .8); found = False
+    if not until(rewards_page, 4): return False  # a banner with the colour of 詳情: a tap on the tabs would open the story below it, and the group closes with the rest unread
     for x in (0, 445, 680):  # its tabs
         if x: tap(x, 600, .4)
         found = until(lambda im: gem(im) > .85, 1.6 if x else 2.5)
@@ -358,16 +368,17 @@ def new_story(im):
 
 def read_all(seconds=400):
     """from the list of a story event: read what is new -> number of stories that ended with the reward window"""
-    n = 0; end = time.time() + seconds; none = bad = 0; opened = False
+    n = 0; end = time.time() + seconds; none = bad = 0; opened = False; calm = time.time()  # calm: since when a page we do not know stands there
     while time.time() < end:
         im = look()
-        if play.story(im): play.skip_story(); continue
+        if loading(im): calm = time.time(); time.sleep(.1); continue  # black: loading
+        if play.story(im): play.skip_story(); calm = time.time(); continue
         if home(im): return n
         if menu(im):
             if opened: opened = False; bad += 1  # came back without a window: had been read before
             if bad > 1: return n
             y = new_story(im)
-            if y: none = 0; opened = True; tap(450, y, .6); until(lambda im: not menu(im), 2); continue
+            if y: none = 0; opened = True; tap(450, y, .6); until(lambda im: not menu(im), 2); calm = time.time(); continue
             none += 1
             if none > 1: return n
             scroll(500); continue
@@ -376,9 +387,11 @@ def read_all(seconds=400):
         if '日記' in title(im): tap(145, 190, 2.5); continue  # after the last story of a big event
         y = ok_button(im) if re.search('獎勵|送達|略過', s) else None
         if y:
-            if '略過' in s: n += 1; opened = False; bad = 0
-            tap(450, y, .7); continue
-        tap(8, 330, .25)
+            if opened: n += 1; opened = False; bad = 0  # one or two windows a story, by the game setting 略過故事
+            tap(450, y, .7); calm = time.time(); continue
+        if '連線中' in s: calm = time.time()
+        elif time.time() - calm > 1.5: tap(8, 330, .25); calm = time.time()  # a page that waits for a tap
+        time.sleep(.1)
     raise Stop('stories take too long')
 
 def group(all=None, empty=()):
@@ -467,7 +480,7 @@ def wanted(done, known, survey, best=False):  # before: story events this accoun
     return f
 
 def run(account, goal, hours, survey):
-    mine = account_file(account); done, known = load(mine), load(KNOWN); end = time.time() + hours * 3600; fails = 0; fresh = 0; left = []  # left: unlocked before a failure, their stories come with the next group of the series
+    mine = account_file(account); done, known = load(mine), load(KNOWN); end = time.time() + hours * 3600; fails = 0; fresh = 0; again0 = []; left = []  # left: unlocked before a failure, their stories come with the next group of the series
     best = not survey  # first the events with 2 crystals and more, then what is left
     def lists(): return mine[:-5] + ('-lists-survey' if survey else '-lists-best' if best else '-lists') + '.json'
     walk.seen = [np.array(h) for h in load(lists())]; walk.save = lambda: save(lists(), [[round(float(v), 3) for v in h] for h in walk.seen])
@@ -490,6 +503,7 @@ def run(account, goal, hours, survey):
             H, names = found; new = [h for h in left if like(h, [x[0] for x in H], .93) is None]; H = H + new; names = names + [""] * len(new); left = series.opened = []
             K = [like(h, known, .93) for h in H]; sure = all(K) and not any(k.get('before') for k in K)
             n, old, no = group(sum(k['crystals'] for k in K) if sure else None, [t for k in known for t in k.get('empty', ())]); fresh += n; fails = 0; m = len(H)
+            if not n and sum(k['crystals'] for k in K if k) >= 2 and like(H[0], again0, .93) is None: again0.append(H[0][0]); say('nothing, but others got crystals here: once more'); left = H; continue
             say(' + '.join(x or '?' for x in names), '->', n, 'crystals,', round(time.time() - t0), 's')
             for h, name in zip(H, names):  # events of one series share the numbers
                 e = dict(name=name or '', crystals=round(n / m, 1), seconds=round((time.time() - t0) / m), before=round(old / m, 1), empty=[[round(float(v), 3) for v in t] for t in no], h=[round(float(v), 3) for v in h[0]])
