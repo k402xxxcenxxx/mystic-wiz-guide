@@ -97,6 +97,7 @@ export function parseTurn(body) {
     if (/^[1-6]$/.test(seg) && ssSeg === si - 1 && turn.ss.length) { turn.ss.at(-1).to = Number(seg); continue; }
     if ((m = seg.match(/^(\d)\s*P\s*(換幫手|吃蛋糕|換人|換回)$/i))) { turn.ss.push({ pos: Number(m[1]), swap: true }); continue; } // 蛋糕結晶：和候補互換（換上幫手／換回原本那位）
     if ((m = seg.match(/^(\d)\s*P\s*(?:資產魔法|資產)$/i))) { turn.ss.push({ pos: Number(m[1]), asset: true }); continue; } // 資產魔法：燈亮後由玩家選時機施放
+    if ((m = seg.match(/^(\d)\s*P\s*單挑$/))) { turn.ss.push({ pos: Number(m[1]), asset: "單挑" }); continue; } // 潛能「單挑」：燈亮後由玩家選時機；指定對象用「集火X」
     if ((m = seg.match(/^(\d)\s*P\s*解除恐怖$/i))) { turn.ss.push({ pos: Number(m[1]), cleanse: true }); continue; } // 結晶「解除恐怖」：傳奇型態燈亮後由玩家選時機發動
     if ((m = seg.match(/^(\d)\s*P\s*(?:解除變身|變身|化龍)$/i))) { turn.ss.push({ pos: Number(m[1]), transform: true }); continue; } // 變身（已變身時＝解除）
     // 隨機效果的 SS：1PSS(連鎖)、1PSS2(中獎連鎖)、1PSS(連鎖5)；括號內＝[中獎|沒中獎]效果簡稱[數值]（減傷／充填／連鎖／攻擊／回復）
@@ -145,7 +146,7 @@ export function selectSections(sections, questKey, nBattles) {
 }
 
 export function formatTurn(t) {
-  const ss = t.ss.map((s) => (s.swap ? `${s.pos}P換人` : s.asset ? `${s.pos}P資產魔法` : s.cleanse ? `${s.pos}P解除恐怖` :s.transform ? `${s.pos}P變身` : `${s.pos}PSS${s.which ? s.which : ""}${s.rnd ? `(${s.rnd.big ? "大中獎" : s.rnd.jack ? "中獎" : s.rnd.miss ? "沒中獎" : ""}${s.rnd.name}${s.rnd.value ?? ""})` : ""}${s.to ? "→" + s.to : ""}`)).join("、");
+  const ss = t.ss.map((s) => (s.swap ? `${s.pos}P換人` : s.asset ? `${s.pos}P${s.asset === true ? "資產魔法" : s.asset}` : s.cleanse ? `${s.pos}P解除恐怖` :s.transform ? `${s.pos}P變身` : `${s.pos}PSS${s.which ? s.which : ""}${s.rnd ? `(${s.rnd.big ? "大中獎" : s.rnd.jack ? "中獎" : s.rnd.miss ? "沒中獎" : ""}${s.rnd.name}${s.rnd.value ?? ""})` : ""}${s.to ? "→" + s.to : ""}`)).join("、");
   const a = t.answer;
   let ans = "";
   if (a && !a.implicit) {

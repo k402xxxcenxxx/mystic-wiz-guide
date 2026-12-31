@@ -339,6 +339,8 @@ function parseAchieve(desc, cardId) {
     .replace(/賦予我方全體提升能力數值效果（攻擊力＆HP：(\d+)、上限值：(\d+)）/, "賦予全體隊友提升能力數值的效果（攻擊力＆HP：$1，上限值：$2）");
   if ((m = eff.match(/與敵方單體進入決鬥狀態，並賦予自己減輕全屬性傷害與持續回復的效果（效果值：(\d+)、(\d+)）/))) { // 決鬥鎖定由引擎 duel 處理
     fx = [{ type: "duel", reduce: Number(m[1]), regen: Number(m[2]) }]; full = true; label = `決鬥：自己減傷 ${m[1]}%、回復 ${m[2]}%`;
+    // 潛能「單挑」由玩家主動發動（玩家確認 2026-12-31）。這裡的 desc 已去掉名稱，用句型分：潛能「…」達成N次；結晶「寂寞糰子」達成「…」N次，還沒確認，照舊自動
+    if (/」達成\d+次$/.test(cond)) { manual = true; name = "單挑"; label += "（燈亮後手順「NP單挑」才發動）"; }
   } else {
     const r = parseSS(eff, { type: name });
     fx = r.fx; full = r.status === "full" && !drop; label = `${name || "效果"}（${eff.slice(0, 40)}）`;

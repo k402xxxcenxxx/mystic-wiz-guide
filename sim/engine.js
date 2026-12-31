@@ -440,12 +440,14 @@ function afterDamage(st, phase) {
 // 「達成N次…」型潛能／結晶／資產魔法（onAchieve）：計數夠了自動施放一次，之後從頭再數（shortcut: 可重複發動，維基沒寫限次）
 // 資產魔法（manual）：計數夠了只「燈亮」（u.assetReady），玩家在手順寫「NP資產魔法」才施放（castAsset），施放後從頭再數
 const achVal = (st, c) => (c.key === "answers" ? st.answers || 0 : c.key === "ssTotal" ? st.ssUsedTotal || 0 : c.key === "ss" ? c.names.reduce((a, k) => a + (st.counters?.["ss:" + k] || 0), 0) : st.counters?.[c.key] || 0);
+// 潛能「單挑」也走這條（手順「NP單挑」，對象＝集火的敵人）
+const manualName = (f) => (f?.name === "單挑" ? "單挑" : "資產魔法");
 // 手順「NP資產魔法」：燈亮才能放；放完條件從頭再數
-export function castAsset(st, pos) {
-  const u = st.party[pos - 1], f = u?.assetReady;
-  if (!f || u.dead) { st.warnings.push(`第${st.battle}戰 T${st.turn}：${u ? u.name : "第 " + pos + " 位"} 資產魔法還沒達成條件（不能施放）`); return; }
+export function castAsset(st, pos, what = "資產魔法") {
+  const u = st.party[pos - 1], f = u?.assetReady && manualName(u.assetReady) === what ? u.assetReady : null;
+  if (!f || u.dead) { st.warnings.push(`第${st.battle}戰 T${st.turn}：${u ? u.name : "第 " + pos + " 位"} ${what}還沒達成條件（不能施放）`); return; }
   u.assetReady = null; u.achBase.set(f, achVal(st, f.cond));
-  log(st, `　${u.name} 施放資產魔法：${f.name || "效果"}`);
+  log(st, `　${u.name} 施放${what === "單挑" ? what : `資產魔法：${f.name || "效果"}`}`);
   st.inAchieve = true;
   try { for (const g of f.fx) ssEffect(st, u, g, ctxOf(st, u), META0(st)); afterDamage(st, "ss"); } finally { st.inAchieve = false; }
 }
@@ -472,7 +474,7 @@ function achieveCheck(st) {
     for (const u of st.party) if (u.achieve && !u.dead) for (const f of unitFx(u)) if (f.type === "onAchieve") {
       const b = ((u.achBase ||= new Map()).get(f) ?? 0), v = val(f.cond);
       if (v - b < f.cond.n) continue;
-      if (f.manual) { if (!u.assetReady) { u.assetReady = f; log(st, `　${u.name} 資產魔法燈亮（${f.name || "效果"}）`); } continue; }
+      if (f.manual) { if (!u.assetReady) { u.assetReady = f; log(st, `　${u.name} ${manualName(f)}燈亮（${f.name || "效果"}）`); } continue; }
       u.achBase.set(f, v); fired = true;
       log(st, `　${u.name} 達成條件 → ${f.name || "效果"}`);
       for (const g of f.fx) ssEffect(st, u, g, ctxOf(st, u), META0(st));
@@ -2202,7 +2204,7 @@ export function runTurn(st, t) {
   for (const s of t.ss || []) {
     const mc = (name, fn) => evCast(st, { src: uRef(st, st.party[s.pos - 1]), cause: name, causeType: "手順" }, fn); // 事件：換人／資產魔法／變身／解除恐怖
     if (s.swap) { mc("吃蛋糕換人", () => swapToHelper(st, s.pos)); continue; }
-    if (s.asset) { mc("資產魔法", () => castAsset(st, s.pos)); continue; }
+    if (s.asset) { const what = s.asset === true ? "資產魔法" : s.asset; mc(what, () => castAsset(st, s.pos, what)); continue; }
     if (s.cleanse) { mc("解除恐怖", () => castManual(st, s.pos)); continue; }
     if (s.transform) { mc("變身", () => toggleTransform(st, s.pos)); continue; }
     const u = st.party[s.pos - 1];
