@@ -1123,10 +1123,10 @@ function exTrack(st) {
   for (const u of st.party) if (!u.dead) { const full = u.hp >= maxHp(st, u) - 1e-6; if (u.prevFull === false && full) count(st, "hpFull", 1); u.prevFull = full; }
   exLeaveCheck(st);
 }
-function exLeaveCheck(st, start = false) { // start：回合開始。連鎖等狀態型條件中途不成立，要到下一回合開始才離開 L（玩家確認）
+function exLeaveCheck(st, stateToo = false) { // stateToo：回合開始和答題前。連鎖等狀態型條件：答題前（例：SS 消耗連鎖）不成立，這題就不是 L；答題後才不成立，下一回合開始才離開（玩家確認）
   for (const u of st.party) if (u.exas && u.ex.in) {
     if (!u.inL || u.dead) exLeave(st, u, "不在 L"); // 倒下、被放電等
-    else if (start && u.ex.left == null && !exMet(st, u)) { u.inL = false; exLeave(st, u, "條件不成立"); }
+    else if (stateToo && u.ex.left == null && !exMet(st, u)) { u.inL = false; exLeave(st, u, "條件不成立"); }
   }
 }
 function exLeave(st, u, why) {
@@ -1219,7 +1219,7 @@ function addCharge(st, u, n) { if (!u.dead && !(st.team.accum?.units.includes(u)
 const exBeforeAnswer = (u) => { const c = u.card.lCondition; return !!c && (c.any || c.all || [c]).some((x) => ["answers", "fast", "colorsAnswered", "chain"].includes(x.type)); };
 // defer：只切換成 L（這一題就用 AS2），進 L 時的效果（神雷）先排隊，AS 結算完再 flushL
 function checkL(st, when, defer = false) {
-  exLeaveCheck(st, /開始|開場/.test(when));
+  exLeaveCheck(st, /開始|開場|答題前/.test(when));
   for (const u of st.party) {
     if (u.dead || u.inL || (!u.exas && (!u.card.ss2 || !u.card.lPotentials))) continue;
     if (when === "答題前" ? !u.exas : u.exas && exBeforeAnswer(u) && !/開始|開場/.test(when)) continue;
@@ -1830,7 +1830,7 @@ function answer1(st, ans) {
   try { return answer10(st, ans); } finally { st.cur = prev; }
 }
 function answer10(st, ans) {
-  checkL(st, "答題前"); // SS 把連鎖加到門檻的 EX-AS，這一題就用傳奇的 AS
+  checkL(st, "答題前"); // SS 把連鎖加到門檻的 EX-AS，這一題就用傳奇的 AS；SS 讓連鎖掉到門檻下的，這一題就不是
   const alive = () => st.party.filter((u) => !u.dead);
   // 答題顏色：手順指定 > 轉換格（整盤，或部分轉換且手順寫答轉換格） > 預設自然單色
   const pn = st.panel;

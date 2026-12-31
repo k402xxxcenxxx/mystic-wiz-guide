@@ -1999,6 +1999,14 @@ test("EX-AS 連鎖條件：答題前達標這題就用傳奇 AS、這題的 +1 �
   e.cycle = [[{ type: "chainReset" }]]; runTurn(st, ans);
   assert.equal(as(), 3); assert.ok(st.log.findIndex((l) => /離開 EX-AS/.test(l.msg)) > st.log.findIndex((l) => /T3 開始/.test(l.msg)), "敵人清連鎖：T3 開始才解除"); assert.equal(u.inL, false);
 });
+test("EX-AS 連鎖條件：答題前（SS 消耗連鎖）就掉到門檻下，這題就解除傳奇（玩家確認）", () => {
+  const st = exTeam([exCard({ type: "chain", n: 5 }, "達成條件時，發動3次AS"), exCard(null, "", { attr: ["水"], ss1: { name: "耗", cd: 1, fx: parseSS("給予敵方單體水屬性傷害（效果值：100），消耗3連鎖時加重傷害（效果值：200）").fx } })], [true, false]);
+  st.chain = 5; runTurn(st, ans); assert.equal(st.party[0].inL, true); // 答完 6 連鎖
+  st.party[1].charge = 9; runTurn(st, { ss: [{ pos: 2 }], answer: { color: "火" } });
+  assert.equal(st.chain, 4, "6 − 3 ＋ 1");
+  assert.equal(st.events.filter((x) => x.turn === 2 && x.dmgKind === "as").length, 1, "這題用普通 AS");
+  assert.equal(st.party[0].inL, false);
+});
 test("追擊：L 中每題重新附加，中途被消除也會補回（玩家確認）", () => {
   const st = exTeam([exCard({ type: "answers", n: 1 }, "【持續回合數：5回合】賦予敵方單體火屬性弱化4回合（效果值：500）")]), e = st.enemies[0];
   runTurn(st, ans); runTurn(st, ans); assert.equal(e.weaken.火, 500);
