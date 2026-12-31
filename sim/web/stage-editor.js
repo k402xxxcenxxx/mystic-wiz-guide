@@ -9,7 +9,7 @@ function saveCustom(all) { localStorage.setItem(KEY, JSON.stringify(all)); }
 const CAT11 = [["動", "動漫和遊戲"], ["生", "生活常識"], ["文", "文科"], ["理", "理科"], ["算", "計算"], ["演", "演藝"], ["國", "國語"], ["運", "運動"], ["時", "時事"], ["英", "英語"], ["特", "特殊問題類型（活動）"]];
 const POS = ["左", "中", "右", "左上", "右上", "左下", "右下"];
 const ATTR = ["?", "火", "水", "雷", "光", "闇"];
-const COND = { "": "不會怒", hpBelowPct: "HP 低於 N%", oneDied: "有同伴倒下", deadCount: "倒下 N 隻", chainAtLeast: "連鎖 ≥ N", turnEnd: "第 N 回合結束", turnAtLeast: "回合數 ≥ N", ssUsed: "本戰放 SS N 次" };
+const COND = { "": "不會怒", hpBelowPct: "HP 低於 N%", oneDied: "有同伴倒下", deadCount: "倒下 N 隻", chainAtLeast: "連鎖 ≥ N", turnEnd: "第 N 回合結束", turnAtLeast: "回合數 ≥ N", ssUsed: "本戰放 SS N 次", mainAttrAtMost: "主屬性精靈 ≤ N 名（預設火）" };
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const lines = (turns) => (turns || []).map(fmtTurn).join("\n");
 const one = (acts) => (acts || []).length ? fmtTurn(acts) : "";
@@ -95,7 +95,7 @@ export function createStageEditor({ root, onSaved }) {
           const t = q('[data-f="angerType"]').value, n = Number(q('[data-f="angerValue"]')?.value);
           if (!t) { delete e.anger; render(); break; }
           const was = e.anger?.cond?.type;
-          e.anger = { ...(e.anger || { cycle: e.cycle }), cond: t === "oneDied" ? { type: t } : { type: t, value: n || 0 } };
+          e.anger = { ...(e.anger || { cycle: e.cycle }), cond: t === "oneDied" ? { type: t } : { type: t, value: n || 0, ...(t === "mainAttrAtMost" ? { attr: e.anger?.cond?.attr || "火" } : {}) } }; // shortcut: 換屬性要改 JSON
           if (was !== t) render();
           break;
         }

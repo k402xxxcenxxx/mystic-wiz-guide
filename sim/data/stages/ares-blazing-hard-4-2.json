@@ -1,0 +1,423 @@
+{
+ "id": "ares-blazing-hard-4-2",
+ "name": "ARES THE VANGUARD Blazing relic ignition 困難 4-2 PARENT",
+ "sources": [
+  "https://nekowiz.fandom.com/zh/wiki/活動任務/ARES_THE_VANGUARD_Blazing_relic_ignition/關卡資訊Ⅱ",
+  "https://gamewith.jp/kuronekowiz/article/show/520962"
+ ],
+ "notes": "勝利條件「累計傷害 3000 萬」用 HP 3000 萬代替（實際 100 億，敵人不會回血所以等價；比例傷害會算錯）。攻擊每 2 回合 ×1.2 疊加（實測），直接展開成 30 回合。怒後只寫詛咒和 1 萬 ×5。",
+ "quests": {
+  "4-2": [
+   "B1"
+  ]
+ },
+ "battles": {
+  "B1": {
+   "name": "第4章 ELPIS PARENT Boss",
+   "enemies": [
+    {
+     "pos": "中",
+     "attr": "火",
+     "hp": 30000000,
+     "name": "艾瑞斯神",
+     "race": "神族",
+     "boss": true,
+     "preemptive": [
+      {
+       "type": "asResist",
+       "rate": 80,
+       "weak": 10,
+       "turns": 99
+      },
+      {
+       "type": "reflect"
+      },
+      {
+       "type": "barrier",
+       "mode": "amount",
+       "value": 10000000,
+       "attrs": [
+        "任"
+       ],
+       "target": "self"
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 5000
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 6000
+       },
+       {
+        "type": "barrier",
+        "mode": "amount",
+        "value": 20000000,
+        "attrs": [
+         "任"
+        ],
+        "target": "self"
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 6000
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 7200
+       },
+       {
+        "type": "barrier",
+        "mode": "amount",
+        "value": 20000000,
+        "attrs": [
+         "任"
+        ],
+        "target": "self"
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 7200
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 8640
+       },
+       {
+        "type": "barrier",
+        "mode": "amount",
+        "value": 20000000,
+        "attrs": [
+         "任"
+        ],
+        "target": "self"
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 8640
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 10368
+       },
+       {
+        "type": "barrier",
+        "mode": "amount",
+        "value": 20000000,
+        "attrs": [
+         "任"
+        ],
+        "target": "self"
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 10368
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 12442
+       },
+       {
+        "type": "barrier",
+        "mode": "amount",
+        "value": 20000000,
+        "attrs": [
+         "任"
+        ],
+        "target": "self"
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 12442
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 14930
+       },
+       {
+        "type": "barrier",
+        "mode": "amount",
+        "value": 20000000,
+        "attrs": [
+         "任"
+        ],
+        "target": "self"
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 14930
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 17916
+       },
+       {
+        "type": "barrier",
+        "mode": "amount",
+        "value": 20000000,
+        "attrs": [
+         "任"
+        ],
+        "target": "self"
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 17916
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 21499
+       },
+       {
+        "type": "barrier",
+        "mode": "amount",
+        "value": 20000000,
+        "attrs": [
+         "任"
+        ],
+        "target": "self"
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 21499
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 25799
+       },
+       {
+        "type": "barrier",
+        "mode": "amount",
+        "value": 20000000,
+        "attrs": [
+         "任"
+        ],
+        "target": "self"
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 25799
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 30959
+       },
+       {
+        "type": "barrier",
+        "mode": "amount",
+        "value": 20000000,
+        "attrs": [
+         "任"
+        ],
+        "target": "self"
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 30959
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 37150
+       },
+       {
+        "type": "barrier",
+        "mode": "amount",
+        "value": 20000000,
+        "attrs": [
+         "任"
+        ],
+        "target": "self"
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 37150
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 44581
+       },
+       {
+        "type": "barrier",
+        "mode": "amount",
+        "value": 20000000,
+        "attrs": [
+         "任"
+        ],
+        "target": "self"
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 44581
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 53497
+       },
+       {
+        "type": "barrier",
+        "mode": "amount",
+        "value": 20000000,
+        "attrs": [
+         "任"
+        ],
+        "target": "self"
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 53497
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 64196
+       },
+       {
+        "type": "barrier",
+        "mode": "amount",
+        "value": 20000000,
+        "attrs": [
+         "任"
+        ],
+        "target": "self"
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 64196
+       }
+      ],
+      [
+       {
+        "type": "pierceAttackAll",
+        "dmg": 77035
+       },
+       {
+        "type": "barrier",
+        "mode": "amount",
+        "value": 20000000,
+        "attrs": [
+         "任"
+        ],
+        "target": "self"
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "mainAttrAtMost",
+       "attr": "火",
+       "value": 4
+      },
+      "preemptive": [
+       {
+        "type": "curse",
+        "statDown": 50000
+       },
+       {
+        "type": "pierceAttackAll",
+        "dmg": 10000
+       },
+       {
+        "type": "pierceAttackAll",
+        "dmg": 10000
+       },
+       {
+        "type": "pierceAttackAll",
+        "dmg": 10000
+       },
+       {
+        "type": "pierceAttackAll",
+        "dmg": 10000
+       },
+       {
+        "type": "pierceAttackAll",
+        "dmg": 10000
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "pierceAttackAll",
+         "dmg": 10000
+        },
+        {
+         "type": "pierceAttackAll",
+         "dmg": 10000
+        },
+        {
+         "type": "pierceAttackAll",
+         "dmg": 10000
+        },
+        {
+         "type": "pierceAttackAll",
+         "dmg": 10000
+        },
+        {
+         "type": "pierceAttackAll",
+         "dmg": 10000
+        }
+       ]
+      ]
+     }
+    }
+   ]
+  }
+ }
+}
