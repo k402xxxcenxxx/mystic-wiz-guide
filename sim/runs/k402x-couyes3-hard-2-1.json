@@ -1,0 +1,35 @@
+{
+ "name": "主帳號 浪愛延續 超高難度 2-1（全員 EX-AS）",
+ "team": [
+  {
+   "card": 803053,
+   "pots": 10,
+   "exas": true,
+   "crystals": []
+  },
+  {
+   "card": 13576,
+   "pots": 10,
+   "exas": true,
+   "crystals": []
+  },
+  {
+   "card": 803062,
+   "pots": 9,
+   "exas": true,
+   "crystals": []
+  },
+  {
+   "card": 803160,
+   "pots": 10,
+   "exas": true,
+   "crystals": []
+  },
+  {
+   "card": 803185,
+   "pots": 10,
+   "exas": true,
+   "crystals": []
+  }
+ ]
+}

@@ -252,7 +252,7 @@ export function maxHp(st, u) { return u.cardHp * (u.swap?.mult ?? 1) + teamStat(
 let ATK_SS = null;
 export const setAtkSsTypes = (l) => { ATK_SS = l?.length ? new Set(l) : null; };
 export const isAtkSS = (ss) => ATK_SS && ss?.type ? ATK_SS.has(ss.type) : !!ss?.fx?.some((g) => (g.type === "damage" && !g.atTurnEnd) || g.type === "multiAttrDamage"); // shortcut: 沒有 type 的卡（手建）只能看有沒有傷害 fx，要精準就補 type
-export function atkOf(st, u) { return u.cardAtk * (u.swap?.mult ?? 1) + teamStat(st, u, "atk") + u.statUp.atk - (u.curseHpOnly ? 0 : u.curse); }
+export function atkOf(st, u) { return Math.max(1, u.cardAtk * (u.swap?.mult ?? 1) + teamStat(st, u, "atk") + u.statUp.atk - (u.curseHpOnly ? 0 : u.curse ? u.curseAtk ?? u.curse : 0)); }
 function maxCd(u) { return Math.max(ssCd(u, u.card.ss1), ssCd(u, u.card.ss2)); }
 function ssCd(u, ss) {
   if (!ss) return 0;
@@ -291,7 +291,7 @@ function ev(st, kind, f = {}) {
   st.events.push(e); return e;
 }
 // 效果摘要（事件用）：只留數字／字串／短陣列／短物件欄位
-const fxSum = (f, ctx) => { const o = {}; for (const k in f) { const v = f[k]; if (k === "type" || v == null) continue; if (typeof v !== "object") o[k] = v; else if (ctx && !Array.isArray(v)) { try { o[k] = pick(v, ctx); (o.原始 ||= {})[k] = JSON.stringify(v); } catch { if (JSON.stringify(v).length < 90) o[k] = JSON.stringify(v); } } else if (Array.isArray(v) ? v.length <= 6 && v.every((x) => typeof x !== "object") : JSON.stringify(v).length < 90) o[k] = Array.isArray(v) ? v.join("、") : JSON.stringify(v); } return o; };
+const fxSum = (f, ctx) => { const o = {}; for (const k in f) { const v = f[k]; if (k === "type" || k === "exOwner" || k === "units" || v == null) continue; if (typeof v !== "object") o[k] = v; else if (ctx && !Array.isArray(v)) { try { o[k] = pick(v, ctx); (o.原始 ||= {})[k] = JSON.stringify(v); } catch { if (JSON.stringify(v).length < 90) o[k] = JSON.stringify(v); } } else if (Array.isArray(v) ? v.length <= 6 && v.every((x) => typeof x !== "object") : JSON.stringify(v).length < 90) o[k] = Array.isArray(v) ? v.join("、") : JSON.stringify(v); } return o; };
 const EXP = { buffs: "強化攻擊", reduces: "減傷", asMults: "AS 倍率強化", asExtras: "雙重 AS", chainHits: "連鎖強擊", fieldChains: "重擊連鎖領域", asBoosts: "AS 強化", covers: "掩護", asStateSp: "AS 狀態特效", ssTwices: "雙重施放", noDefs: "無防禦", hitCharges: "答題攻擊充能" };
 const DEBUFF = /weaken|poison|curse|delay|seal|steal|down|reverse|kill|taunt|fear|doom/i;
 // 一個效果（fx）跑完：沒有產生傷害／回復／充能等數值事件的，補一筆「強化／弱化」事件寫出效果內容（n0＝跑之前的事件數）
@@ -344,12 +344,12 @@ function hitEnemy(st, e, raw, attr, kind, opts = {}) {
   if (kind === "as" && e.asTaken !== 1) mods.AS耐性 = e.asTaken;
   if (kind === "ss") d *= e.ssTaken;
   if (kind === "as") d *= e.asTaken;
-  if (!opts.pierce?.def) for (const f of e.defs || []) if (opts.phys ? f.phys : f.attrs ? f.attrs.includes(attr) : !f.phys) { d *= 1 - f.rate / 100; (mods.防禦 ||= []).push(f.rate); } // 防禦：屬性別／物理（反擊類）減輕；shortcut: 毒與比例攻擊對無屬性的減輕沒算
+  if (!opts.pierce?.def && !opts.ignoreDef) for (const f of e.defs || []) if (opts.phys ? f.phys : f.attrs ? f.attrs.includes(attr) : !f.phys) { d *= 1 - f.rate / 100; (mods.防禦 ||= []).push(f.rate); } // 防禦：屬性別／物理（反擊類）減輕；shortcut: 毒與比例攻擊對無屬性的減輕沒算
   const ab = !opts.pierce?.absorb && (e.absorbs || []).find((f) => !f.attrs || f.attrs.includes(attr)); // 屬性吸收：該屬性傷害無效，改成回復敵人 N% 的傷害量（貫穿屬性吸收無視）
   if (ab) { const h = Math.min(e.maxHp - e.hp, d * ab.pct / 100); e.hp += h; log(st, `　　${e.pos} 吸收${attr}屬性傷害，回復 ${fmt(h)}`); blk.push({ by: "屬性吸收", amount: d, note: `改成回復敵人 ${fmt(h)}` }); out(0); return 0; }
   if (kind !== "fixed") gaugeHit(st, attr); // 計量表的「擊中」：被屬性吸收的那擊不算；鐵壁壓成 1、阻隔／結界擋下的都照算（玩家確認）
   if (e.ironwall && !opts.pierceIronwall && !opts.ignoreDef) { if (d > 1) blk.push({ by: "鐵壁", amount: d - 1, note: "降為 1" }); d = Math.min(d, 1); } // 鐵壁：每次傷害降為 1（不是 0）
-  const b = e.barrier[attr];
+  const b = e.barrier[attr] || e.barrier["任"]; // 任＝多層防護（關卡資料寫 attrs:["任"]）：不分屬性，每一下扣 1 層（實測：塔 9、10）
   const bypass = opts.ignoreDef || opts.pierceBarrier || (kind === "fixed" && !st.rules.fixedDmgHitsBarrier);
   // 屬性多重結界：還剩任一屬性的層數就擋下所有傷害；打到的屬性消掉自己那層，全部消完才破（實測 5-2 第 1 戰，玩家說明）
   if (!bypass && Object.values(e.barrier).some((x) => x.mode === "layers" && x.value > 0)) {
@@ -505,6 +505,8 @@ function checkAnger(st, e) {
     (c.type === "oneDied" && others.some((o) => o.dead && !o.escaped)) ||
     (c.type === "ssUsed" && st.ssUsedInBattle >= c.value) ||
     (c.type === "chainAtLeast" && st.chain >= c.value) ||
+    (c.type === "chainAtMost" && st.turn > 0 && st.chain <= c.value) ||
+    (c.type === "catsAtLeast" && c.cats.reduce((n, k) => n + (st.counters?.["cat:" + k] || 0), 0) >= c.value) || // 某幾類題目的總答題數（任務累計）
     (c.type === "turnEnd" && st.turnEnding && st.turn >= c.value) || // shortcut: 回合結束檢查點只在 turnEnd 階段，錯過就等下一個回合結束
     (c.type === "turnAtLeast" && st.turn >= c.value);
   if (!ok) return;
@@ -519,12 +521,12 @@ function checkAnger(st, e) {
   for (const a of e.anger.preemptive || []) enemyAction(st, e, a, "anger");
 }
 function describeCond(c) {
-  return { hpBelowPct: `HP 低於 ${c.value}%`, deadCount: `${c.value} 隻倒下`, oneDied: "有同伴倒下", ssUsed: `本戰第 ${c.value} 次 SS`, chainAtLeast: `連鎖 ≥${c.value}`, turnEnd: `第 ${c.value} 回合結束`, turnAtLeast: `回合數 ≥${c.value}` }[c.type] || c.type;
+  return { hpBelowPct: `HP 低於 ${c.value}%`, deadCount: `${c.value} 隻倒下`, oneDied: "有同伴倒下", ssUsed: `本戰第 ${c.value} 次 SS`, chainAtLeast: `連鎖 ≥${c.value}`, chainAtMost: `連鎖 ≤${c.value}`, catsAtLeast: `${c.cats?.join("、")}類答題 ≥${c.value}`, turnEnd: `第 ${c.value} 回合結束`, turnAtLeast: `回合數 ≥${c.value}` }[c.type] || c.type;
 }
 
 // ---------- 條件（技能說明裡的「N連鎖以上時」「剩餘HP…」等）----------
 // 敵人身上有（其中之一）狀態：特效傷害（EX-AS／AS）的條件。沒建模的狀態（盜取、挑釁、咒印…）不收，由解析端留在 rest
-const enemyHas = (e, states) => states.some((k) => (k === "異常狀態" || k === "狀態異常" ? e.poison > 0 || e.curse?.turns > 0 || e.delay > 0 || Object.values(e.weaken || {}).some((v) => v > 0) : k === "中毒" ? e.poison > 0 : k === "阻隔傷害" ? e.block > 0 : k === "防禦" ? (e.defs || []).length > 0 : k === "咒印" ? e.curse?.turns > 0 : k === "延遲" ? e.delay > 0 : k === "提升能力數值" ? e.riotAtk > 0 : Object.values(e.weaken || {}).some((v) => v > 0))); // 咒印＝我方 SS 的 enemyCurse（e.curse）；提升能力數值＝敵方暴亂的攻擊上升
+const enemyHas = (e, states) => states.some((k) => k === "提升能力數值" ? e.maxHp > e.baseHp : (k === "異常狀態" || k === "狀態異常" ? e.poison > 0 || e.curse?.turns > 0 || e.delay > 0 || Object.values(e.weaken || {}).some((v) => v > 0) : k === "中毒" ? e.poison > 0 : k === "阻隔傷害" ? e.block > 0 : k === "防禦" ? (e.defs || []).length > 0 : k === "咒印" ? e.curse?.turns > 0 : k === "延遲" ? e.delay > 0 : k === "提升能力數值" ? e.riotAtk > 0 : Object.values(e.weaken || {}).some((v) => v > 0))); // 咒印＝我方 SS 的 enemyCurse（e.curse）；提升能力數值＝敵方暴亂的攻擊上升
 export function condOK(st, u, cond, colors = 1) {
   if (!cond) return true;
   const hpPct = (cond.atCast || st.chainPaid) && u.hpAtCast != null ? u.hpAtCast : (u.hp / maxHp(st, u)) * 100; // atCast＝「本技能發動時HP比例」：用 SS 開始前的 HP（useSS 記下），效果執行中 HP 變了也不影響分段
@@ -729,12 +731,14 @@ function allyCost(st, pct, kind, floor, keep) { // keep＝發動者自己不會�
     ev(st, "cost", { tgt: uRef(st, x), amount: h0 - t.hp, raw, blocked: d < raw ? [{ by: "掩護", amount: raw - d }] : undefined, note: `消耗 MAXHP ${pct}%` });
   }
 }
+// 屬性弱化（我方受傷 +N%）連貫穿也加倍；同名不疊，取最大（實測 2026-12-30 1-1 王開場：鐵鞭剩 10%、免疫弱化的幽幽剩 48%）
+const weakOf = (st, u, at) => (u.immune.has("attrWeaken") ? 1 : 1 + Math.max(0, ...(st.team.allyWeak || []).filter((w) => !w.attrs || w.attrs.includes(at)).map((w) => w.rate)) / 100);
 function hurtAlly(st, u, raw, phase, why, src, pierce) {
   if (u.dead) return;
   if (st.rules.enemyAffinity && src?.attr && /攻擊|反擊|盜取|奪取/.test(why || "")) raw *= aff(src.attr, u.attrs[0]); // 敵人的攻擊也吃相剋（看我方主屬性）
   const blk = [], mods = {}, hp00 = u.hp, srcRef = src?.pos ? eRef(src) : undefined, endEv = (amount) => ev(st, "damage", { src: srcRef, tgt: uRef(st, u), attr: src?.attr, amount, raw, mods, blocked: blk.length ? blk : undefined, cause: st.cur?.cause ?? why }); // 事件用
   if (!pierce && noDefOf(st, u)) pierce = true; // 無防禦期間承受傷害會貫穿防禦（我方減傷／阻隔無效）；不會發動爆擊＝敵方爆擊沒建模
-  let d = pierce ? raw : raw * takenMult(st, u, phase, src?.attr, src?.race); if (pierce) mods.貫穿防禦 = true; else if (raw && d !== raw) { mods.受傷倍率 = d / raw; blk.push({ by: u.invul > 0 ? "迴避／金剛刻印" : "減傷", amount: raw - d, note: `×${(d / raw).toFixed(3)}` }); } // pierce：貫穿防禦攻擊，無視我方減傷、固定減傷、阻隔 // shortcut: 來襲攻擊的屬性＝敵人本身屬性，要精準再讀敵方技能的屬性
+  let d = pierce ? raw * weakOf(st, u, src?.attr) : raw * takenMult(st, u, phase, src?.attr, src?.race); if (pierce) mods.貫穿防禦 = true; else if (raw && d !== raw) { mods.受傷倍率 = d / raw; blk.push({ by: u.invul > 0 ? "迴避／金剛刻印" : "減傷", amount: raw - d, note: `×${(d / raw).toFixed(3)}` }); } // pierce：貫穿防禦攻擊，無視我方減傷、固定減傷、阻隔 // shortcut: 來襲攻擊的屬性＝敵人本身屬性，要精準再讀敵方技能的屬性
   for (const t of pierce ? [] : u.takenFlat) if (!t.attrs || (src?.attr && t.attrs.includes(src.attr))) { blk.push({ by: "固定減傷", amount: Math.min(d, t.value) }); d = Math.max(0, d - t.value); }
   if (phase === "enemy" && u.counter?.charge && u.counter.turns > 0) addCharge(st, u, u.counter.charge + (u.curse > 0 ? u.counter.chargeCursed : 0)); // 「每遭到敵人的技能攻擊便讓技能充填+N，遭到詛咒時再加M」（每一下攻擊算一次）
   if (phase === "enemy" || phase === "pre" || phase === "anger") { st.hitsTaken = (st.hitsTaken || 0) + 1; count(st, "hitsTaken", 1); count(st, "damageTaken", d); st.party.forEach((x) => { x.cdHits = st.hitsTaken; }); } // 累計承受傷害（每位隊友被打一下算一次；推測）；cdHits 給 cdReduce 用（shortcut: 累計不歸零，放過 SS 也不重算）
@@ -801,6 +805,8 @@ function tickEnemy(e) {
   if (e.absorbs) e.absorbs = e.absorbs.filter((f) => f.left == null || --f.left > 0);
   if (e.taunt != null && --e.taunt <= 0) e.taunt = null;
   if (e.asCounter?.left != null && --e.asCounter.left <= 0) e.asCounter = null;
+  if (e.hpUpTurns != null && --e.hpUpTurns <= 0) { e.maxHp = e.baseHp; e.hp = Math.min(e.hp, e.maxHp); e.hpUpTurns = null; }
+  if (e.ironTurns != null && --e.ironTurns <= 0) { e.ironwall = false; e.ironTurns = null; }
   if (e.rez) e.rez.used = 0;
 }
 // 敵方單體類行動的目標：預設從前排往後（遊戲裡隨機）；有 aim 就照條件優先：{sub:"光"}＝複屬性、{attr:"光"}＝主屬性、"maxhp"／"minhp"＝目前 HP 最多／最少
@@ -816,7 +822,7 @@ function escapeOut(st, e) {
   e.dead = true; e.escaped = true; e.killCounted = true; e.escapeIn = null;
   log(st, `　${e.pos}：逃走了`);
 }
-const ABN = new Set(["seal", "curse", "allyPoison", "fear", "skillDischarge", "deathClock"]); // 「異常狀態失效」擋的敵方技能
+const ABN = new Set(["allyWeaken", "seal", "curse", "allyPoison", "fear", "skillDischarge", "deathClock"]); // 「異常狀態失效」擋的敵方技能
 function enemyAction(st, e, a, phase) {
   const prev = st.cur;
   st.cur = ev(st, "cast", { src: eRef(e), cause: fmtTurn([a]), causeType: "敵技", fx: [a.type] });
@@ -830,7 +836,8 @@ function enemyAction0(st, e, a, phase) {
       const extra = a.perDead ? a.perDead * st.enemies.filter((o) => o.dead && !o.escaped).length : 0;
       const raw = (a.dmg + extra) * curseMult(e) * chargeMult(e);
       const du = duelFoe(st, e); // 決鬥中：全體攻擊集中成決鬥者一人吃 5 倍單人份
-      const ds = (du ? [du] : alive).map((u) => hurtAlly(st, u, du ? raw * 5 : raw, "enemy", `${e.pos}攻擊`, e, a.type === "pierceAttackAll"));
+      const tg = a.attrs ? alive.filter((u) => a.attrs.includes(u.attrs[0])) : alive; // attrs＝屬性特效攻擊：看主屬性，再照相剋（實測 2026-12-30 1-1 第 2 戰：25000 打雷隊每人一萬多，全倒）
+      const ds = (du ? [du] : tg).map((u) => hurtAlly(st, u, du ? raw * 5 : raw, "enemy", `${e.pos}攻擊`, e, a.type === "pierceAttackAll"));
       log(st, `　${e.pos}：全體 ${fmt(raw)} → 每人約 ${fmt(Math.max(...ds, 0))}`);
       // 物理反擊：待機中的隊友被打到就反擊攻擊者（倍率 100%＋效果值；推測）
       for (const u of alive) if (!u.dead && u.counter?.turns > 0 && !u.counter.charge && !e.dead) { // charge＝只充填不反擊的「物理反擊（充填）」
@@ -855,6 +862,7 @@ function enemyAction0(st, e, a, phase) {
     case "fear": { // 恐怖：依對象屬性、HP 條件封答題技能（as）或特殊技能（ss），直到發動的敵人或該隊友倒下
       const k = a.seal === "ss" ? "fearSS" : "fearAS";
       const hit = alive.filter((u) => (!a.attrs?.length || u.attrs.some((x) => a.attrs.includes(x))) && (a.hpBelow == null || u.hp < a.hpBelow) && (a.hpAbove == null || u.hp >= a.hpAbove)); // shortcut: 「對象屬性」＝主或複屬性有即算、HP 條件用絕對值，維基欄位未知，有實例再改
+      if (a.hpPct) { alive.filter((u) => !u.immune.has("fear") && !a.notMain?.includes(u.attrs[0])).forEach((u) => { u.fearSS = u.fearAS = e; u.fearPct = a.hpPct; u.fearMax = () => maxHp(st, u); }); log(st, `　${e.pos}：恐怖（HP 低於 ${a.hpPct}% 時封 SS、AS）`); break; } // notMain：主屬性是這些的不受影響
       hit.forEach((u) => { u[k] = e; });
       log(st, `　${e.pos}：恐怖 → ${hit.map((u) => u.name).join("、") || "無對象"} 的${a.seal === "ss" ? "特殊技能" : "答題技能"}被封`); break;
     }
@@ -897,7 +905,7 @@ function enemyAction0(st, e, a, phase) {
       break;
     }
     case "panelChange": st.team.panelSpecial = null; setPanel(st, a.colors || (a.attr === "ALL" ? "ALL" : [a.attr]), a.turns ? a.turns + 1 : 0, `${e.pos}行動`, a.partial); if (a.selfDmgPct) st.panel.selfDmg = { pct: a.selfDmgPct, e, label: `敵${e.pos} 盤面 ${st.panel.colors === "ALL" ? "ALL" : st.panel.colors.join("")} 屬性化` }; break; // 敵人行動在答題之後：回合數 +1 讓它蓋到「下一題」；蓋掉我方盤面與其特殊效果
-    case "ironwall": (a.all ? st.enemies.filter((o) => !o.dead) : a.targets ? st.enemies.filter((o) => a.targets.includes(o.pos)) : [e]).forEach((o) => { o.ironwall = a.gold ? "gold" : true; }); break; // gold：黃金鐵壁（爆擊也打不進）
+    case "ironwall": (a.all ? st.enemies.filter((o) => !o.dead) : a.targets ? st.enemies.filter((o) => a.targets.includes(o.pos)) : [e]).forEach((o) => { o.ironwall = a.gold ? "gold" : true; o.ironTurns = lt(a, phase); }); break; // gold：黃金鐵壁（爆擊也打不進）
     case "damageBlock": for (const o of selfOrAll(st, e, a)) { o.block = a.value; o.blockTurns = lt(a, phase); } break; // +1：敵方行動在回合結束的扣減之前
     case "reflect": e.reflect = true; e.reflectAct = a.action || null; break; // action：被反彈時執行的行動（沒寫＝只擋下）
     case "asCounter": case "asCounterMulti": e.asCounter = { dmg: a.dmg, multi: a.type === "asCounterMulti", left: lt(a, phase) }; e.asRounds = 0; break;
@@ -910,7 +918,7 @@ function enemyAction0(st, e, a, phase) {
       log(st, `　${e.pos}：${a.type === "asDomain" ? "AS" : "SS"} 弱化領域 ${a.attr} −${a.value}，${a.all ? "敵全體" : e.pos} 虛無之瞳`); break;
     case "defense": for (const o of selfOrAll(st, e, a)) (o.defs ||= []).push({ attrs: a.attrs, phys: a.phys, rate: a.rate, left: lt(a, phase) }); break;
     case "resurrect": e.rez = { pct: a.pct ?? 100, max: a.max ?? 1, wait: a.wait || 0, used: 0 }; break;
-    case "hpUp": e.baseHp = e.maxHp; e.maxHp += a.value; e.hp += a.value; break;
+    case "hpUp": for (const o of selfOrAll(st, e, a)) { o.baseHp = o.maxHp; o.maxHp += a.value; o.hp += a.value; if (a.turns) o.hpUpTurns = lt(a, phase); } break; // turns：到期（或被時間跳躍推完）HP 回到原本上限
     case "ssTaken": st.enemies.forEach((o) => { o.ssTaken = a.mult; o.asTaken = a.asMult ?? o.asTaken; }); break;
     case "chargeAllies": alive.filter((u) => !a.attrs || u.attrs.some((x) => a.attrs.includes(x))).forEach((u) => addCharge(st, u, a.value, "怒的加速")); log(st, `　${e.pos}：給我方加速 +${a.value}`); break;
     case "skillDischarge": alive.forEach((u) => { if (!u.immune.has("skillDischarge") && !inField(st, u)) { u.charge = a.value ? Math.max(0, u.charge - a.value) : 0; u.inL = false; } }); log(st, `　${e.pos}：技能放電（有免疫潛能的不受影響）`); break; // value：技能釋放 N（扣 N）；沒寫＝全部放電
@@ -919,7 +927,7 @@ function enemyAction0(st, e, a, phase) {
       const dispel = a.mode !== "stat", down = a.mode !== "dispel" ? a.statDown || 0 : 0;
       // 詛咒解除隊員身上的輔助效果（玩家說明：強化精靈的會在回合結束補回）；領域上的（盤面特殊效果以外）不受影響
       if (dispel) { const t = st.team; t.limitBreak = 0; t.adversity = 0; t.panelSpecial = null; t.panelLink = null; t.buffs = []; t.reduces = []; t.regen = null; t.regenPlus = []; t.guts = null; t.allyBlockTurns = 0; t.asMults = []; t.asExtras = []; t.swapImm = 0; alive.forEach((u) => { if (!u.guard) { u.counter = null; subConvEnd(u); } }); } // 複屬性轉換／反轉屬性無效照一般 buff 被詛咒解除（玩家指示）
-      alive.filter((u) => { if (!u.guard) return true; u.guard = null; return false; }).forEach((u) => { const keep = (k) => unitFx(u).some((f) => f.type === "curseProof" && f.stats.includes(k) && (!f.attr || u.attrs.includes(f.attr))); if (dispel) u.statUp = { hp: keep("hp") ? u.statUp.hp : 0, atk: keep("atk") ? u.statUp.atk : 0 }; if (a.mode !== "dispel") { u.curse = down; u.curseHpOnly = a.only === "hp"; } u.hp = Math.min(u.hp, maxHp(st, u)); });
+      alive.filter((u) => { if (!u.guard) return true; u.guard = null; return false; }).forEach((u) => { const keep = (k) => unitFx(u).some((f) => f.type === "curseProof" && f.stats.includes(k) && (!f.attr || u.attrs.includes(f.attr))); if (dispel) u.statUp = { hp: keep("hp") ? u.statUp.hp : 0, atk: keep("atk") ? u.statUp.atk : 0 }; if (a.mode !== "dispel" && !u.immune.has("curse")) { u.curse = down; u.curseHpOnly = a.only === "hp"; u.curseAtk = a.atkDown; u.curseTurns = a.turns ? lt(a, phase) : null; } u.hp = Math.min(u.hp, maxHp(st, u)); });
       log(st, `　★ ${e.pos}：詛咒！${dispel ? "我方全效果解除" : ""}${dispel && down ? "、" : ""}${down ? `${a.only === "hp" ? "" : "攻擊／"}HP −${fmt(down)}` : ""}`); break;
     }
     case "allyPoison": alive.forEach((u) => { if (!u.immune.has("poison")) { u.poison = a.value; u.poisonTurns = a.turns ?? null; } }); break;
@@ -968,8 +976,9 @@ function enemyAction0(st, e, a, phase) {
   }
 }
 // ---------- 回合效果前進（強制前進／時間跳躍）、重新開始 ----------
-const ssSealed = (u) => u.sealed > 0 || u.sealSS > 0 || (u.fearSS && !u.fearSS.dead);
-const asSealed = (u) => u.sealed > 0 || u.sealAS > 0 || (u.fearAS && !u.fearAS.dead);
+const fearOn = (u, e) => e && !e.dead && (!u.fearPct || u.hp < u.fearMax() * u.fearPct / 100); // fearPct：HP 低於 N% 時才封，回血就解
+const ssSealed = (u) => u.sealed > 0 || u.sealSS > 0 || fearOn(u, u.fearSS);
+const asSealed = (u) => u.sealed > 0 || u.sealAS > 0 || fearOn(u, u.fearAS);
 const lawOn = (st, k) => st.team.lawRev?.[k] > 0;
 // 敵方連鎖技能（連鎖解除／減少連鎖／連鎖數封印）：防禦連鎖（保護連鎖數）期間無效；EX-AS 的防禦連鎖擋下時再加連鎖。法則反轉【連鎖】時防禦連鎖失效（維基）
 function chainSkill(st, e, a, phase) {
@@ -1023,6 +1032,7 @@ function advanceEnemies(st, n) { // 敵人身上的毒、屬性弱化、咒印�
     for (const at of Object.keys(e.weakenTurns)) if ((e.weakenTurns[at] -= n) <= 0) { delete e.weaken[at]; delete e.weakenTurns[at]; }
     if (e.curse?.turns > 0 && (e.curse.turns -= n) <= 0) e.curse = null;
     if (e.delay > 0) e.delay = Math.max(0, e.delay - n);
+    for (let k = 0; k < n; k++) tickEnemy(e); // 防禦、吸收、阻隔、耐性、HP 提升、鐵壁也一起推進（敵技寫「敵方狀態的有效時間」）
   }
 }
 // 重新開始：隊友回到任務開始時的狀態（消除個別效果、復活、HP 全滿、充能回到開場值；援助者換人也退回）。領域效果與連鎖數不動。shortcut: 「一次任務限 N 次」的 SS 使用次數不重置
@@ -1171,6 +1181,7 @@ function exCast(st, u) {
   const mark = (fn) => { const keys = ["buffs", "reduces", "regenPlus", "asMults", "asExtras"], n0 = keys.map((k) => (st.team[k] || []).length), r0 = st.team.regen; fn(); keys.forEach((k, i) => (st.team[k] || []).slice(n0[i]).forEach((b) => { b.exas = true; b.exOwner = u; })); if (st.team.regen && st.team.regen !== r0) { st.team.regen.exas = true; st.team.regen.exOwner = u; } };
   const alive = st.party.filter((x) => !x.dead), others = alive.filter((x) => x !== u);
   const exOf = (k) => p.exItems.find((x) => x.k === k);
+  const selfReduce = /集中於自己，減輕/.test(u.card.as2.exText); // 獅子奮迅的減傷只給自己（實測：1-1 第 2 戰全隊照吃）
   const put = (k, v, units) => {
     if (k === "regen") (st.team.regenPlus ||= []).push({ pct: v, turns: T, units, exas: true, exOwner: u });
     else if (k === "reduce") (st.team.reduces ||= []).push({ value: v, turns: T, units, exas: true, exOwner: u });
@@ -1181,6 +1192,7 @@ function exCast(st, u) {
   for (let it of [...p.items, ...tiers.flatMap((t) => t.items || [])]) {
     if (it.k === "atk" && (it.attr || it.sub || it.hasSub)) { put("atk", it.v, alive.filter((x) => (!it.attr || x.attrs[0] === it.attr) && (!it.sub || x.attrs[1] === it.sub) && (!it.hasSub || x.attrs[1]))); continue; } // 「提升X屬性全體隊友的攻擊力」（複屬性為Y／擁有複屬性時另加）
     if (["regen", "reduce", "atk"].includes(it.k)) {
+      if (it.k === "reduce" && selfReduce) { put("reduce", it.v, [u]); continue; }
       const ex = exOf(it.k); // 「若為EX-AS精靈則…」：自己拿較大的數值，其他隊友用前面的數值
       if (ex) { put(it.k, it.v, others); put(it.k, ex.v, [u]); } else put(it.k, it.v, it.only ? alive.filter((x) => (it.only === "ex") === !!x.exas) : null);
     } else if (it.k === "counter") { for (const x of it.self ? [u] : alive) x.counter = { turns: T, eff: it.eff, exOwner: u }; log(st, `　　EX-AS 反擊（${it.eff}）${it.self ? "僅自己" : "全體"}`); }
@@ -1201,6 +1213,7 @@ function checkL(st, when, defer = false) {
     if (u.exas ? exMet(st, u) : u.charge >= ssCd(u, u.card.ss2) && (st.rules.lMode !== "ss2AndEx" || exMet(st, u))) { // EX-AS 模式：不看 SS2 充能，只看 EX-AS 條件
       u.inL = true;
       if (u.exas) exEnter(st, u);
+      if (u.exas && u.swap && !u.swap.enemy) { u.attrs = u.swap.orig; u.swap = null; u.hp = Math.min(u.hp, maxHp(st, u)); } // 進 EX-AS 的 L：隊友放的強化反轉也被消除（玩家說明；1-1 王開場截圖吻合）
       u.counter = null; u.guard = null; // 進 L：自己身上隊友給的狀態全部消失（基礎能力數值提升除外），L 期間也上不去（玩家說明）。shortcut: 潛能「刻印」可以在 L 狀態施加，刻印還沒建模
       count(st, "lCount", 1);
       log(st, `　${u.name} 進入傳奇型態（${when}）`);
@@ -1589,11 +1602,11 @@ function ssEffect0(st, u, f, ctx, meta) {
       log(st, `　　隊友固定傷害 ${fmt(f.value)}：${hit.map((x) => x.name).join("、") || "無對象"}`);
       break;
     }
-    case "attrSwap": { // 強化反轉：主／複屬性對調 N 回合，基礎能力數值倍率依發動次數線性升到上限
+    case "attrSwap": { // EX-AS 模式在 L 時上不了；先反轉、後進 L 也會被消除（見 checkL）。強化反轉：主／複屬性對調 N 回合，基礎能力數值倍率依發動次數線性升到上限
       u.swapUses = (u.swapUses || 0) + 1;
       count(st, "swaps", 1); // 「反轉主・複屬性的次數」＝強化反轉的發動次數（shortcut: 全隊合計，不分人）
       const mult = f.capAt > 1 ? f.first + (f.cap - f.first) * (Math.min(u.swapUses, f.capAt) - 1) / (f.capAt - 1) : f.cap;
-      const hit = st.party.filter((x) => !x.dead && (x.swap ? x.swap.who === f.who : x.attrs.length > 1 && whoMatch(x, f.who)));
+      const hit = st.party.filter((x) => !x.dead && !lLock(x) && (x.swap ? x.swap.who === f.who : x.attrs.length > 1 && whoMatch(x, f.who)));
       hit.forEach((x) => {
         const before = maxHp(st, x);
         x.swap = { who: f.who, turns: f.turns, mult, orig: x.swap?.orig || x.attrs };
@@ -1892,7 +1905,7 @@ function answer10(st, ans) {
   }
   // （掩護、）HP 代價和回復先結算，攻擊後結算（實測：回復反轉中答火題，全隊先被代價 10%＋「回復」25% 打倒，沒有人攻擊；5-1 第 1 戰幫手的回血也在別人攻擊之前）
   // shortcut: EX-AS 期間的精靈照舊在自己的順位一起結算，量到不同再改
-  const EARLY = ["asCover", "asTeamCost", "asHeal"], early = new Set(actors.filter((u) => !(u.exas && u.inL) && asOf(u)?.fx.some((f) => EARLY.includes(f.type))));
+  const EARLY = ["asCover", "asTeamCost", "asHeal"], early = new Set(actors.filter((u) => (!(u.exas && u.inL) || st.team.healRev) && asOf(u)?.fx.some((f) => EARLY.includes(f.type))));
   const timesOf = (u, ex) => { const extras = (st.team.asExtras || []).filter((x) => !lLock(u) || x.exas).filter((x) => whoMatch(u, x.who)), rep = asOf(u)?.fx.find((g) => g.type === "asRepeat" && condOK(st, u, g.cond, colors)); return { extras, times: (ex?.times || 1) + extras.reduce((a, x) => a + x.times, 0) + (rep ? rep.times - 1 : 0) }; }; // 賦予雙重 AS＋「鄰近的 2 名隊友的主複屬性與自己完全相同時發動 N 次 AS」；連續化：AS 一共發動 N 次
   if (st.team.healRev) { healRevOn(st, {attrs: []}); if (st.team.healRev) st.team.healRev.hold = true; }
   for (const type of EARLY) for (const u of early) {
@@ -2261,7 +2274,7 @@ export function runTurn(st, t) {
   st.team.timed = (st.team.timed || []).filter((t) => t.after > 0);
   // 我方持續效果
   const alive = st.party.filter((u) => !u.dead);
-  for (const r of [st.team.regen, ...(st.team.regenPlus || [])]) if (r?.turns > 0) { alive.filter((u) => (!lLock(u) || r.exas) && (!r.units || r.units.includes(u))).forEach((u) => { const h = Math.floor(maxHp(st, u) * r.pct / 100 * advFor(st, u).heal + 1e-9), h0 = u.hp; if (healRevOn(st, u)) hurtHeal(st, u, h); else u.hp = Math.min(maxHp(st, u), u.hp + h); ev(st, "heal", { src: { side: "other", pos: 0, name: "狀態" }, tgt: uRef(st, u), amount: u.hp - h0, raw: h, cause: `持續回復 ${r.pct}%`, causeType: "狀態", blocked: healRevOn(st, u) ? [{ by: "回復反轉", amount: h }] : undefined }); }); if (!won && --r.turns <= 0) ev(st, "expire", { cause: "回合結束", note: "持續回復結束", fx: fxSum(r) }); }
+  if (!won) for (const r of [st.team.regen, ...(st.team.regenPlus || [])]) if (r?.turns > 0) { alive.filter((u) => (!lLock(u) || r.exas) && (!r.units || r.units.includes(u))).forEach((u) => { const h = Math.floor(maxHp(st, u) * r.pct / 100 * advFor(st, u).heal + 1e-9), h0 = u.hp; if (healRevOn(st, u)) hurtHeal(st, u, h); else u.hp = Math.min(maxHp(st, u), u.hp + h); ev(st, "heal", { src: { side: "other", pos: 0, name: "狀態" }, tgt: uRef(st, u), amount: u.hp - h0, raw: h, cause: `持續回復 ${r.pct}%`, causeType: "狀態", blocked: healRevOn(st, u) ? [{ by: "回復反轉", amount: h }] : undefined }); }); if (!won && --r.turns <= 0) ev(st, "expire", { cause: "回合結束", note: "持續回復結束", fx: fxSum(r) }); }
   for (const u of alive) if (u.stealGuard) u.hp = Math.max(1, u.hp - ownLoss(st, u, maxHp(st, u) * u.stealGuard / 100)); // 盜取失效：擋到之前每回合消耗 HP
   if (st.team.drain?.turns > 0) { const d = st.team.drain; (d.self ? alive.filter((x) => x === d.self) : d.units ? alive.filter((x) => d.units.includes(x)) : alive).forEach((u) => { const raw = d.flat ?? maxHp(st, u) * d.pct / 100, l = ownLoss(st, u, raw), h0 = u.hp; u.hp = Math.max(1, u.hp - l); ev(st, "cost", { src: { side: "other", pos: 0, name: "狀態" }, tgt: uRef(st, u), amount: h0 - u.hp, raw, cause: "每回合消耗 HP", causeType: "狀態", blocked: l < raw ? [{ by: "掩護", amount: raw - l }] : undefined }); }); st.team.drain.turns--; }
   for (const b of st.team.buffs || []) if (b.drain) st.chain = Math.max(0, st.chain - b.drain); // 犧牲連鎖強化：每回合扣連鎖
@@ -2271,7 +2284,7 @@ export function runTurn(st, t) {
   if (!won) for (const u of st.party) if (u.exas && u.ex.in && u.ex.left != null && --u.ex.left <= 0) { u.inL = false; exLeave(st, u, "持續回合結束"); } // EX-AS 的 L：持續回合到就離開（條件式的靠 exLeaveCheck）
   if (!won) st.party.forEach((u) => { if (u.ssReuse && --u.ssReuse.turns <= 0) u.ssReuse = null; });
   if (!won && st.team.guts && --st.team.guts.turns <= 0) st.team.guts = null;
-  st.party.forEach((u) => { for (const k of ["sealed", "sealSS", "sealAS"]) if (u[k] > 0) u[k]--; if (!u.dead && u.doom != null && --u.doom <= 0) doomKill(st, u); });
+  st.party.forEach((u) => { for (const k of ["sealed", "sealSS", "sealAS"]) if (u[k] > 0) u[k]--; if (u.curseTurns != null && --u.curseTurns <= 0) { u.curse = 0; u.curseTurns = null; } if (!u.dead && u.doom != null && --u.doom <= 0) doomKill(st, u); });
   if (st.team.panic > 0) st.team.panic--;
   if (st.team.chainLock > 0) st.team.chainLock--;
   if (st.team.allyWeak) st.team.allyWeak = st.team.allyWeak.filter((b) => --b.turns > 0);

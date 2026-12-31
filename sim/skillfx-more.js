@@ -988,7 +988,7 @@ function parseAS0(info) {
   take(c, /，?隊伍中(單屬性|純屬性)的精靈越多(?:，則|則|，|時)?(?:再加重(?:特效|連擊)?傷害|再提升(?:連擊)?傷害|又再提升|提升越多攻擊力|額外提升越多攻擊力|回復更多|再提升攻擊力)（效果值：(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.perCount ||= []).push({ who: { anyPure: true }, eff: n(m[2]) }); });
   take(c, /，?隊伍中(?:精靈)?持有的屬性越多(?:時|，)?則?(?:再加重傷害|又再提升|回復更多|加重傷害|再提升)（效果值：(\d+)）(?:（上限：\d+階段）)?/, (m) => { const d = lastAS(); if (!d) return false; (d.perCount ||= []).push({ attrs: true, eff: n(m[1]) }); });
   take(c, /，?隊伍中的?([「＜][^」＞]+[」＞])的?精靈(?:越多|愈多)，?則?(?:又再|再)?(?:加重(?:特效|連擊)?傷害|提升|回復更多)（效果值：(\d+)）(?:（上限：\d+階段）)?/, (m) => { const d = lastAS(); if (!d) return false; (d.perCount ||= []).push({ who: parseWho(m[1]), eff: n(m[2]) }); });
-  take(c, /，?(?:問題類型的顏色增加時|依照問題類型的顏色數量)(?:再|又再)?(?:加重傷害|提升(?:給予敵方的傷害)?|回復更多)（效果值：(\d+)、(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.extra ||= []).push({ cond: { colorsAtLeast: 2 }, eff: n(m[1]) }, { cond: { colorsAtLeast: 3 }, eff: n(m[2]) - n(m[1]) }); });
+  take(c, /，?(?:問題類型的顏色增加時|依照問題類型的顏色數量)(?:再|又再)?(?:加重傷害|提升(?:給予敵方的傷害|連擊傷害)?|回復更多)（效果值：(\d+)、(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; (d.extra ||= []).push({ cond: { colorsAtLeast: 2 }, eff: n(m[1]) }, { cond: { colorsAtLeast: 3 }, eff: n(m[2]) - n(m[1]) }); });
   take(c, /[，；]?(?:問題類型)?擁有(\d)種顏色時又再提升（效果值：(\d+)）/, (m) => addExtra({ colorsAtLeast: n(m[1]) }, n(m[2])));
   take(c, /，?若(?:回答快|於\d+秒之內回答)則(?:又)?再(?:加重傷害|提升傷害|提升)（效果值：(\d+)）(?:（上限值：(\d+)）)?/, (m) => addExtra({ fastAnswer: true }, n(m[2] || m[1]))); // 上限值＝最快時的合計；假設都答得快
   take(c, /，?(?<!敵方)(?:種族)?若為([^，。；（]{1,8}?)時(?:又再提升|回復更多)（效果值：(\d+)）/, (m) => { const d = lastAS(); if (!d) return false; d.raceBonus = { races: m[1].split(/[或、]/), eff: n(m[2]) }; });

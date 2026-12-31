@@ -1,0 +1,1758 @@
+{
+ "id": "couyes-artt-3-hard",
+ "name": "庫耶斯×ARTT 1+1 浪愛延續 超高難度",
+ "sources": [
+  "https://nekowiz.fandom.com/zh/wiki/%E6%B4%BB%E5%8B%95%E4%BB%BB%E5%8B%99%2F%E5%BA%AB%E8%80%B6%E6%96%AF%20x%20ARTT%EF%BC%9A1%EF%BC%8B1%20%E6%B5%AA%E6%84%9B%E5%BB%B6%E7%BA%8C%2F%E8%B6%85%E9%AB%98%E9%9B%A3%E5%BA%A6",
+  "https://forum.gamer.com.tw/C.php?bsn=25730&snA=16736"
+ ],
+ "notes": "維基自動轉出，再照巴哈 4 樓（YuRin）和留言補。維基沒寫的普通攻擊力一律假設全體 1500（怒後 3000），不是實測。屬性免疫的數值不明，沒模擬。",
+ "quests": {
+  "1-1": [
+   "B1",
+   "B2",
+   "B3"
+  ],
+  "2-1": [
+   "B4",
+   "B5",
+   "B6"
+  ],
+  "3-1": [
+   "B7",
+   "B8",
+   "B9"
+  ]
+ },
+ "battles": {
+  "B1": {
+   "name": "不萬能但沒有萬萬不能【超高難度】 R1",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "水",
+     "hp": 500000,
+     "name": "黃金寶壺",
+     "race": "道具",
+     "wiki": "先制",
+     "preemptive": [
+      {
+       "type": "healReverse"
+      },
+      {
+       "type": "ratioAttack",
+       "pct": 50
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1500
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 500000,
+     "name": "黃金寶壺",
+     "race": "道具",
+     "wiki": "先制",
+     "preemptive": [
+      {
+       "type": "defense",
+       "rate": 100,
+       "attrs": [
+        "火",
+        "水",
+        "光"
+       ],
+       "turns": 11,
+       "all": true
+      },
+      {
+       "type": "note",
+       "text": "屬性免疫（火水雷，數值不明）"
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "crystalSteal",
+        "dmg": 1333,
+        "count": 2,
+        "all": true
+       }
+      ],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1500
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "B2": {
+   "name": "不萬能但沒有萬萬不能【超高難度】 R2",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "水",
+     "hp": 7000000,
+     "name": "黃金寶壺",
+     "race": "道具",
+     "wiki": "先制、憤怒 ∞ 回合",
+     "preemptive": [
+      {
+       "type": "ironwall",
+       "all": true,
+       "turns": 5
+      },
+      {
+       "type": "absorb",
+       "pct": 100,
+       "attrs": [
+        "火"
+       ],
+       "turns": 5,
+       "all": true
+      },
+      {
+       "type": "absorb",
+       "pct": 100,
+       "attrs": [
+        "水"
+       ],
+       "turns": 5,
+       "all": true
+      },
+      {
+       "type": "absorb",
+       "pct": 100,
+       "attrs": [
+        "光"
+       ],
+       "turns": 5,
+       "all": true
+      },
+      {
+       "type": "barrier",
+       "mode": "layers",
+       "value": 10,
+       "attrs": [
+        "任"
+       ],
+       "shared": true
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1500
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "turnEnd",
+       "value": 7
+      },
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 3000
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 8400000,
+     "name": "黃金寶壺",
+     "race": "道具",
+     "wiki": "先制、憤怒 ∞ 回合",
+     "preemptive": [
+      {
+       "type": "skillDischarge",
+       "value": 5
+      },
+      {
+       "type": "ssDomain",
+       "attr": "all",
+       "value": 10000,
+       "turns": 99
+      },
+      {
+       "type": "attackAll",
+       "dmg": 25000,
+       "attrs": [
+        "火",
+        "水",
+        "雷",
+        "光"
+       ]
+      },
+      {
+       "type": "attackAll",
+       "dmg": 2500,
+       "attrs": [
+        "闇",
+        "無"
+       ]
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1500
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "turnEnd",
+       "value": 7
+      },
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 3000
+        }
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  "B3": {
+   "name": "不萬能但沒有萬萬不能【超高難度】 Boss",
+   "enemies": [
+    {
+     "pos": "左上",
+     "attr": "光",
+     "hp": 7000000,
+     "name": "黃金寶壺",
+     "race": "道具",
+     "wiki": "先制SS耐性＆AS弱體化+全體攻擊[2300?]+全體貫穿攻擊[2300?]→",
+     "preemptive": [
+      {
+       "type": "allyWeaken",
+       "rate": 100,
+       "turns": 8
+      },
+      {
+       "type": "ssResist",
+       "rate": 100,
+       "weak": 30,
+       "turns": 20,
+       "all": true
+      },
+      {
+       "type": "pierceAttackAll",
+       "dmg": 2300
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 2300
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "chainAtLeast",
+       "value": 900
+      },
+      "preemptive": [
+       {
+        "type": "ssResist",
+        "rate": 100,
+        "weak": 30,
+        "turns": 20,
+        "all": true
+       },
+       {
+        "type": "pierceAttackAll",
+        "dmg": 2300
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 1500
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "pos": "右上",
+     "attr": "光",
+     "hp": 7000000,
+     "name": "黃金寶壺",
+     "race": "道具",
+     "wiki": "先制全屬吸＆技能充填＆屬性弱化→",
+     "preemptive": [
+      {
+       "type": "absorb",
+       "pct": 100,
+       "turns": 99,
+       "all": true
+      },
+      {
+       "type": "chargeAllies",
+       "value": 12,
+       "attrs": [
+        "雷",
+        "光",
+        "闇"
+       ]
+      }
+     ],
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1500
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "chainAtLeast",
+       "value": 900
+      },
+      "preemptive": [
+       {
+        "type": "absorb",
+        "pct": 100,
+        "turns": 99,
+        "all": true
+       },
+       {
+        "type": "chargeAllies",
+        "value": 12,
+        "attrs": [
+         "雷",
+         "光",
+         "闇"
+        ]
+       },
+       {
+        "type": "allyWeaken",
+        "rate": 100,
+        "turns": 8
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 1500
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "pos": "左下",
+     "attr": "光",
+     "hp": 7000000,
+     "name": "黃金寶壺",
+     "race": "道具",
+     "wiki": "先制全+無+反擊盾＆詛咒＆屬性弱化→",
+     "preemptive": [
+      {
+       "type": "defense",
+       "rate": 100,
+       "turns": 99,
+       "all": true
+      },
+      {
+       "type": "defense",
+       "rate": 100,
+       "attrs": [
+        "無"
+       ],
+       "turns": 99,
+       "all": true
+      },
+      {
+       "type": "defense",
+       "rate": 100,
+       "phys": true,
+       "turns": 99,
+       "all": true
+      },
+      {
+       "type": "curse",
+       "mode": "stat",
+       "statDown": 1000,
+       "atkDown": 3000
+      },
+      {
+       "type": "note",
+       "text": "屬性弱化 100%?（同名效果，未重複計）"
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1500
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "chainAtLeast",
+       "value": 900
+      },
+      "preemptive": [
+       {
+        "type": "defense",
+        "rate": 100,
+        "turns": 99,
+        "all": true
+       },
+       {
+        "type": "defense",
+        "rate": 100,
+        "attrs": [
+         "無"
+        ],
+        "turns": 99,
+        "all": true
+       },
+       {
+        "type": "defense",
+        "rate": 100,
+        "phys": true,
+        "turns": 99,
+        "all": true
+       },
+       {
+        "type": "curse",
+        "mode": "stat",
+        "statDown": 1000,
+        "atkDown": 3000
+       },
+       {
+        "type": "note",
+        "text": "屬性弱化 100%?（同名效果，未重複計）"
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 1500
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "pos": "中",
+     "attr": "火",
+     "hp": 21000000,
+     "name": "蕾晞咪",
+     "race": "亞人",
+     "wiki": "先制鐵壁＆恐怖＆全體貫穿攻擊[5000?]→",
+     "preemptive": [
+      {
+       "type": "ironwall",
+       "all": true,
+       "turns": 99
+      },
+      {
+       "type": "fear",
+       "hpPct": 80,
+       "notMain": [
+        "光",
+        "闇"
+       ]
+      },
+      {
+       "type": "pierceAttackAll",
+       "dmg": 5000
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1500
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "chainAtLeast",
+       "value": 900
+      },
+      "preemptive": [
+       {
+        "type": "ironwall",
+        "all": true,
+        "turns": 99
+       },
+       {
+        "type": "fear",
+        "hpPct": 80,
+        "notMain": [
+         "光",
+         "闇"
+        ]
+       },
+       {
+        "type": "pierceAttackAll",
+        "dmg": 5000
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 1500
+        }
+       ]
+      ]
+     },
+     "boss": true
+    },
+    {
+     "pos": "右下",
+     "attr": "雷",
+     "hp": 7000000,
+     "name": "幽幽",
+     "race": "鬥士",
+     "wiki": "先制阻隔＆多重反擊＆屬性弱化→",
+     "preemptive": [
+      {
+       "type": "damageBlock",
+       "value": 6500000,
+       "all": true,
+       "turns": 50
+      },
+      {
+       "type": "asCounterMulti",
+       "dmg": 500,
+       "turns": 100
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1500
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "chainAtLeast",
+       "value": 900
+      },
+      "preemptive": [
+       {
+        "type": "damageBlock",
+        "value": 6500000,
+        "all": true,
+        "turns": 50
+       },
+       {
+        "type": "asCounterMulti",
+        "dmg": 500,
+        "turns": 100
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 1500
+        }
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  "B4": {
+   "name": "聲名遠播！？【超高難度】 R1",
+   "enemies": [
+    {
+     "pos": "左上",
+     "attr": "雷",
+     "hp": 10,
+     "name": "雷之傑姆",
+     "race": "魔法生物",
+     "wiki": "先制、憤怒 ∞ 回合、死亡時行動",
+     "preemptive": [
+      {
+       "type": "barrier",
+       "mode": "layers",
+       "value": 3,
+       "attrs": [
+        "任"
+       ],
+       "shared": true
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1000
+       }
+      ]
+     ],
+     "onDeath": [
+      {
+       "type": "note",
+       "text": "隨機 1 人：解除效果、HP -200"
+      }
+     ],
+     "anger": {
+      "cond": {
+       "type": "turnEnd",
+       "value": 8
+      },
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 3000
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "pos": "右上",
+     "attr": "雷",
+     "hp": 10,
+     "name": "雷之傑姆",
+     "race": "魔法生物",
+     "wiki": "先制 傷害 2200? 對 5 張",
+     "preemptive": [
+      {
+       "type": "attackAll",
+       "dmg": 2200
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1000
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "左下",
+     "attr": "雷",
+     "hp": 10,
+     "name": "雷之傑姆",
+     "race": "魔法生物",
+     "wiki": "先制阻隔＆AS弱化領域＆全體攻擊[2200?]→",
+     "preemptive": [
+      {
+       "type": "damageBlock",
+       "value": 10,
+       "all": true,
+       "turns": 6
+      },
+      {
+       "type": "asDomain",
+       "attr": "all",
+       "value": 3000,
+       "turns": 99,
+       "all": false
+      },
+      {
+       "type": "attackAll",
+       "dmg": 2200
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "healAll",
+        "pct": 100
+       }
+      ],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1000
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 10,
+     "name": "電漿傑姆",
+     "race": "魔法生物",
+     "wiki": "先制防禦＆詛咒→全體攻擊→全體攻擊→全體攻擊→詛咒→",
+     "preemptive": [
+      {
+       "type": "defense",
+       "rate": 100,
+       "attrs": [
+        "水",
+        "雷",
+        "闇",
+        "光"
+       ],
+       "turns": 99,
+       "all": true
+      },
+      {
+       "type": "defense",
+       "rate": 100,
+       "attrs": [
+        "無"
+       ],
+       "turns": 99,
+       "all": true
+      },
+      {
+       "type": "defense",
+       "rate": 100,
+       "phys": true,
+       "turns": 99,
+       "all": true
+      },
+      {
+       "type": "curse",
+       "statDown": 1,
+       "atkDown": 100000,
+       "turns": 3
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1000
+       }
+      ],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1000
+       }
+      ],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1000
+       }
+      ],
+      [
+       {
+        "type": "curse",
+        "statDown": 1,
+        "atkDown": 100000,
+        "turns": 2
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "右下",
+     "attr": "雷",
+     "hp": 10,
+     "name": "雷之傑姆",
+     "race": "魔法生物",
+     "wiki": "先制AD計量表上升＆全體屬性特效→全體攻擊→全體攻擊→屬性弱化→",
+     "preemptive": [
+      {
+       "type": "attackAll",
+       "dmg": 2400,
+       "attrs": [
+        "火"
+       ]
+      },
+      {
+       "type": "attackAll",
+       "dmg": 24000,
+       "attrs": [
+        "水",
+        "雷",
+        "光",
+        "闇",
+        "無"
+       ]
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1000
+       }
+      ],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1000
+       }
+      ],
+      [
+       {
+        "type": "allyWeaken",
+        "rate": 100,
+        "attrs": [
+         "火"
+        ],
+        "turns": 2
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "B5": {
+   "name": "聲名遠播！？【超高難度】 R2",
+   "enemies": [
+    {
+     "pos": "左上",
+     "attr": "雷",
+     "hp": 7000000,
+     "name": "電漿傑姆",
+     "race": "魔法生物",
+     "wiki": "先制、憤怒 動漫和遊戲、生活常識的總答題數≧8 ∞ 回合、能力數值重置",
+     "preemptive": [
+      {
+       "type": "defense",
+       "rate": 100,
+       "attrs": [
+        "水",
+        "雷",
+        "闇",
+        "光"
+       ],
+       "turns": 99,
+       "all": true
+      },
+      {
+       "type": "defense",
+       "rate": 100,
+       "attrs": [
+        "無"
+       ],
+       "turns": 99,
+       "all": true
+      },
+      {
+       "type": "defense",
+       "rate": 100,
+       "phys": true,
+       "turns": 99,
+       "all": true
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1500
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "catsAtLeast",
+       "cats": [
+        "動",
+        "生"
+       ],
+       "value": 8
+      },
+      "preemptive": [
+       {
+        "type": "statReset"
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 1500
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "pos": "右上",
+     "attr": "雷",
+     "hp": 21000000,
+     "name": "電漿傑姆",
+     "race": "魔法生物",
+     "wiki": "先制、憤怒 動漫和遊戲、生活常識的總答題數≧8 ∞ 回合、能力數值重置",
+     "preemptive": [
+      {
+       "type": "allyPoison",
+       "value": 10000,
+       "turns": 6
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1500
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "catsAtLeast",
+       "cats": [
+        "動",
+        "生"
+       ],
+       "value": 8
+      },
+      "preemptive": [
+       {
+        "type": "statReset"
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 1500
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "pos": "左下",
+     "attr": "雷",
+     "hp": 7000000,
+     "name": "電漿傑姆",
+     "race": "魔法生物",
+     "wiki": "先制、憤怒 動漫和遊戲、生活常識的總答題數≧8 ∞ 回合、能力數值重置",
+     "preemptive": [
+      {
+       "type": "skillDischarge",
+       "value": 10
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1500
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "catsAtLeast",
+       "cats": [
+        "動",
+        "生"
+       ],
+       "value": 8
+      },
+      "preemptive": [
+       {
+        "type": "statReset"
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 1500
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 21000000,
+     "name": "正月雷之傑姆",
+     "race": "魔法生物",
+     "wiki": "先制 傷害 1000? 對 5 張、變換問題類型 水雷 扣血 -30、憤怒 動漫和遊戲、生活常識的總答題數≧8 ∞ 回合、能力數值重置",
+     "preemptive": [
+      {
+       "type": "attackAll",
+       "dmg": 1000
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "panelChange",
+        "colors": [
+         "水",
+         "雷"
+        ],
+        "turns": 1,
+        "selfDmgPct": 30
+       }
+      ],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1500
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "catsAtLeast",
+       "cats": [
+        "動",
+        "生"
+       ],
+       "value": 8
+      },
+      "preemptive": [
+       {
+        "type": "statReset"
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 1500
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "pos": "右下",
+     "attr": "雷",
+     "hp": 7000000,
+     "name": "電漿傑姆",
+     "race": "魔法生物",
+     "wiki": "先制、憤怒 動漫和遊戲、生活常識的總答題數≧8 ∞ 回合、能力數值重置",
+     "preemptive": [
+      {
+       "type": "hpUp",
+       "value": 15000000,
+       "all": true
+      },
+      {
+       "type": "note",
+       "text": "敵全體攻擊 +200%（已算進假設攻擊力）"
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1500
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "catsAtLeast",
+       "cats": [
+        "動",
+        "生"
+       ],
+       "value": 8
+      },
+      "preemptive": [
+       {
+        "type": "statReset"
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 1500
+        }
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  "B6": {
+   "name": "聲名遠播！？【超高難度】 Boss",
+   "enemies": [
+    {
+     "pos": "左上",
+     "attr": "雷",
+     "hp": 7000000,
+     "name": "電漿傑姆",
+     "race": "魔法生物",
+     "wiki": "先制",
+     "preemptive": [
+      {
+       "type": "seal",
+       "what": "ss",
+       "turns": 21
+      },
+      {
+       "type": "hpUp",
+       "value": 630000000,
+       "all": true,
+       "turns": 60
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1500
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "右上",
+     "attr": "雷",
+     "hp": 21000000,
+     "name": "電漿傑姆",
+     "race": "魔法生物",
+     "wiki": "先制",
+     "preemptive": [
+      {
+       "type": "skillDischarge",
+       "value": 10
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1500
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "左下",
+     "attr": "雷",
+     "hp": 7000000,
+     "name": "雷之傑姆",
+     "race": "魔法生物",
+     "wiki": "先制、死亡時行動",
+     "preemptive": [
+      {
+       "type": "swapAttr",
+       "turns": 2
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1500
+       }
+      ]
+     ],
+     "onDeath": [
+      {
+       "type": "timeJump",
+       "turns": 30,
+       "targets": [
+        "enemy"
+       ]
+      }
+     ]
+    },
+    {
+     "pos": "中",
+     "attr": "雷",
+     "hp": 21000000,
+     "name": "正月雷之傑姆",
+     "race": "魔法生物",
+     "wiki": "先制、憤怒 動漫和遊戲、生活常識的總答題數≧12 ∞ 回合、暴亂 1500 6.3億 4 回合",
+     "preemptive": [
+      {
+       "type": "defense",
+       "rate": 90,
+       "attrs": [
+        "水",
+        "雷",
+        "闇",
+        "光"
+       ],
+       "turns": 99,
+       "all": true
+      },
+      {
+       "type": "defense",
+       "rate": 90,
+       "attrs": [
+        "無"
+       ],
+       "turns": 99,
+       "all": true
+      },
+      {
+       "type": "defense",
+       "rate": 90,
+       "phys": true,
+       "turns": 99,
+       "all": true
+      },
+      {
+       "type": "damageBlock",
+       "value": 2000000,
+       "turns": 99
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1500
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "catsAtLeast",
+       "cats": [
+        "動",
+        "生"
+       ],
+       "value": 12
+      },
+      "preemptive": [
+       {
+        "type": "riot",
+        "enemyDmg": 630000000,
+        "allyDmg": 1500,
+        "turns": 4
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 1500
+        }
+       ]
+      ]
+     },
+     "boss": true
+    },
+    {
+     "pos": "右下",
+     "attr": "雷",
+     "hp": 7000000,
+     "name": "電漿傑姆",
+     "race": "魔法生物",
+     "wiki": "先制、死亡時行動",
+     "preemptive": [
+      {
+       "type": "crystalSteal",
+       "dmg": 2000,
+       "count": 2,
+       "all": true
+      },
+      {
+       "type": "ratioAttack",
+       "pct": 25
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "ratioAttack",
+        "pct": 20
+       }
+      ]
+     ],
+     "onDeath": [
+      {
+       "type": "timeJump",
+       "turns": 30,
+       "targets": [
+        "enemy"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "B7": {
+   "name": "精心採購與小小意外【超高難度】 R1",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "水",
+     "hp": 14000000,
+     "name": "冰之憤怒瑪芬蛋糕",
+     "race": "魔法生物",
+     "wiki": "先制、連擊 傷害 1400? 3 次 對 5 張、死亡時行動",
+     "preemptive": [
+      {
+       "type": "fear",
+       "hpPct": 75,
+       "notMain": [
+        "雷"
+       ]
+      },
+      {
+       "type": "asResist",
+       "rate": 80,
+       "weak": 200,
+       "turns": 99,
+       "all": true
+      }
+     ],
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attack",
+        "dmg": 1400,
+        "hits": 3,
+        "all": true
+       }
+      ]
+     ],
+     "onDeath": [
+      {
+       "type": "panelChange",
+       "colors": "ALL",
+       "turns": 15
+      },
+      {
+       "type": "note",
+       "text": "ALL 題附帶：技能充填 +29、連鎖 -200"
+      }
+     ]
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 14000000,
+     "name": "冰凍憤怒瑪芬蛋糕",
+     "race": "魔法生物",
+     "wiki": "先制、連擊 傷害 1400? 3 次 對 5 張",
+     "preemptive": [
+      {
+       "type": "asDomain",
+       "attr": "all",
+       "value": 1500,
+       "turns": 10
+      },
+      {
+       "type": "hpUp",
+       "value": 1260000000,
+       "all": true,
+       "turns": 3
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 1400,
+        "hits": 3,
+        "all": true
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "B8": {
+   "name": "精心採購與小小意外【超高難度】 R2",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "水",
+     "hp": 500000,
+     "name": "冰之憤怒瑪芬蛋糕",
+     "race": "魔法生物",
+     "wiki": "先制HP提升＆全體攻擊[2200?]＆殘滅→連擊→連擊→，憤怒後，",
+     "preemptive": [
+      {
+       "type": "hpUp",
+       "value": 630000000,
+       "all": true,
+       "turns": 60
+      },
+      {
+       "type": "attackAll",
+       "dmg": 2200
+      },
+      {
+       "type": "allyDot",
+       "dmg": 500,
+       "turns": 5
+      }
+     ],
+     "cycle": [
+      [],
+      [
+       {
+        "type": "attack",
+        "dmg": 1400,
+        "hits": 3,
+        "all": true
+       }
+      ]
+     ],
+     "onDeath": [
+      {
+       "type": "timeJump",
+       "turns": 30,
+       "targets": [
+        "enemy"
+       ]
+      }
+     ],
+     "anger": {
+      "cond": {
+       "type": "turnEnd",
+       "value": 3
+      },
+      "cycle": [
+       [
+        {
+         "type": "attack",
+         "dmg": 2000,
+         "hits": 3,
+         "all": true
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "pos": "中",
+     "attr": "水",
+     "hp": 500000,
+     "name": "冰凍憤怒瑪芬蛋糕",
+     "race": "魔法生物",
+     "wiki": "先制防護牆(被蓋掉)＆全體攻擊[2500?]＆毒→連擊→全體攻擊→，憤怒後，先制暴亂→",
+     "preemptive": [
+      {
+       "type": "attackAll",
+       "dmg": 2500
+      },
+      {
+       "type": "allyPoison",
+       "value": 3000,
+       "turns": 5
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 1000,
+        "hits": 5,
+        "all": true
+       }
+      ],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 2500
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "chainAtLeast",
+       "value": 900
+      },
+      "preemptive": [
+       {
+        "type": "riot",
+        "enemyDmg": 630000000,
+        "allyDmg": 1500,
+        "turns": 1
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 2500
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "pos": "右",
+     "attr": "水",
+     "hp": 500000,
+     "name": "冰之憤怒瑪芬蛋糕",
+     "race": "魔法生物",
+     "wiki": "先制屬性結界＆全體攻擊[2400?]→連擊→連擊→，憤怒後，",
+     "preemptive": [
+      {
+       "type": "barrier",
+       "mode": "amount",
+       "attrs": [
+        "火",
+        "水",
+        "雷",
+        "光",
+        "闇"
+       ],
+       "value": 10000
+      },
+      {
+       "type": "attackAll",
+       "dmg": 2400
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attack",
+        "dmg": 1000,
+        "hits": 5,
+        "all": true
+       }
+      ]
+     ],
+     "onDeath": [
+      {
+       "type": "timeJump",
+       "turns": 30,
+       "targets": [
+        "enemy"
+       ]
+      }
+     ],
+     "anger": {
+      "cond": {
+       "type": "turnEnd",
+       "value": 3
+      },
+      "cycle": [
+       [
+        {
+         "type": "attack",
+         "dmg": 2000,
+         "hits": 5,
+         "all": true
+        }
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  "B9": {
+   "name": "精心採購與小小意外【超高難度】 Boss",
+   "enemies": [
+    {
+     "pos": "左上",
+     "attr": "水",
+     "hp": 14000000,
+     "name": "冰之憤怒瑪芬蛋糕",
+     "race": "魔法生物",
+     "wiki": "先制、憤怒 chain≦50 ∞ 回合",
+     "preemptive": [
+      {
+       "type": "barrier",
+       "mode": "layers",
+       "attrs": [
+        "火",
+        "水",
+        "雷",
+        "光",
+        "闇"
+       ],
+       "value": 1,
+       "shared": true
+      },
+      {
+       "type": "hpUp",
+       "value": 630000000,
+       "all": true,
+       "turns": 60
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1500
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "右上",
+     "attr": "水",
+     "hp": 28000000,
+     "name": "冰之憤怒瑪芬蛋糕",
+     "race": "魔法生物",
+     "wiki": "AS弱化領域 ? ?",
+     "cycle": [
+      [
+       {
+        "type": "asDomain",
+        "attr": "all",
+        "value": 1000,
+        "turns": 10
+       }
+      ],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1500
+       }
+      ]
+     ]
+    },
+    {
+     "pos": "左下",
+     "attr": "水",
+     "hp": 14000000,
+     "name": "冰之憤怒瑪芬蛋糕",
+     "race": "魔法生物",
+     "wiki": "先制、憤怒 chain≦50 ∞ 回合",
+     "preemptive": [
+      {
+       "type": "crystalSteal",
+       "dmg": 3000,
+       "count": 2,
+       "all": true
+      },
+      {
+       "type": "chainReset"
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1500
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "note"
+      },
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 1500
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "pos": "中",
+     "attr": "水",
+     "hp": 28000000,
+     "name": "冰凍憤怒瑪芬蛋糕",
+     "race": "魔法生物",
+     "wiki": "先制、憤怒 ∞ 回合、替換問題類型 ALL 增加連鎖數 +20 100 回合",
+     "preemptive": [
+      {
+       "type": "damageBlock",
+       "value": 2000000,
+       "turns": 99
+      },
+      {
+       "type": "asResist",
+       "rate": 75,
+       "weak": 500,
+       "turns": 3,
+       "all": true
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1500
+       }
+      ]
+     ],
+     "boss": true
+    },
+    {
+     "pos": "右下",
+     "attr": "水",
+     "hp": 14000000,
+     "name": "冰之憤怒瑪芬蛋糕",
+     "race": "魔法生物",
+     "wiki": "先制、憤怒 ∞ 回合、暴亂 1500 6.3億 4 回合",
+     "preemptive": [
+      {
+       "type": "allyDot",
+       "dmg": 5000,
+       "turns": 10
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "attackAll",
+        "dmg": 1500
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "chainAtLeast",
+       "value": 900
+      },
+      "preemptive": [
+       {
+        "type": "riot",
+        "enemyDmg": 630000000,
+        "allyDmg": 1500,
+        "turns": 4
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "attackAll",
+         "dmg": 1500
+        }
+       ]
+      ]
+     }
+    }
+   ]
+  }
+ },
+ "knowledgeDrive": true
+}

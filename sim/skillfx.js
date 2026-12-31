@@ -134,6 +134,18 @@ function parseSS0(info, { type = "" } = {}) {
   const ignoreReflect = /(?<!消耗\d+連鎖時?)無視技(?:能反[彈擊射]|反)/.test(text); // 「消耗N連鎖時無視技能反彈」是有條件的，另由 ignoreReflectAt 處理（「技能反擊」是維基的筆誤）
   c.rest = c.rest.replace(/(?<=給予敵方[全單]體)無視技(?:能反[彈擊射]|反)/g, ""); // 「給予敵方全體無視技能反彈火屬性傷害」：直接拿掉才不會在中間留空白
   c.rest = c.rest.replace(/(?<!消耗\d+連鎖時?)無視技(?:能反[彈擊射]|反)/g, " ");
+  // 梅納德 SS2：大魔術＋防禦弱化，敵方合計 HP 達標換成較強的數值（shortcut: 原文「再提升」當成換成後面的數值，不是相加；相加要實測）
+  take(c, /給予敵方全體(.)屬性傷害（效果值：(\d+)），再使敵方的防禦力弱化(\d+)回合（效果值：(\d+)），敵人的合計HP為(\d+)萬以上時再提升傷害和弱化效果值（效果值：(\d+)、(\d+)）/, (m) => {
+    const at = (lo, hi) => ({ byEnemyHp: [[0, n(lo)], [n(m[5]) * 1e4, n(hi)]] });
+    fx.push({ type: "damage", target: "all", attrs: [m[1]], pct: at(m[2], m[6]), hits: 1, ignoreReflect }, { type: "attrWeaken", attr: "all", value: at(m[4], m[7]), turns: n(m[3]) });
+  });
+  // 財神 SS2：答題攻擊次數達標再多解除幾項、傷害相加
+  take(c, /解除敵方全體的([^，。]+?)，並給予(.)屬性傷害（效果值：(\d+)），賦予自己技能充填效果（效果值：(\d+)）；答題攻擊給予敵人傷害的次數達到(\d+)次時，又再解除多重反擊、鐵壁防禦，並加重傷害（效果值：(\d+)），答題攻擊給予敵人傷害的次數達到(\d+)次以上時，再額外解除SS抗性\/AS弱化並再加重傷害（效果值：(\d+)）/, (m) => {
+    const at = (x) => ({ counterAtLeast: { k: "asHits", n: n(x) } });
+    fx.push({ type: "dispel", what: m[1], extra: [{ cond: at(m[5]), what: "物理反擊、鐵壁" }, { cond: at(m[7]), what: "SS抗性/AS弱化" }] },
+      { type: "damage", target: "all", attrs: [m[2]], pct: { byAsHits: [[0, n(m[3])], [n(m[5]), n(m[3]) + n(m[6])], [n(m[7]), n(m[3]) + n(m[6]) + n(m[8])]] }, hits: 1, ignoreReflect });
+    c.note.push(`自己技能充填 +${m[4]}（未模擬）`);
+  });
 
   // 發動的AS數量（個）／傳奇型態發動次數（次）的分段追加效果：N 以上再賦予…；高一階時換成更強的（cond counterAtLeast／counterBelow，不重置的累計）
   const TK = (u) => (u === "個" ? "asCount" : "lCount"), tierCond = (u, lo, hi) => ({ counterAtLeast: { k: TK(u), n: n(lo) }, ...(hi ? { counterBelow: { k: TK(u), n: n(hi) } } : {}) });
@@ -1358,9 +1370,13 @@ const catList = (s) => { const l = s.split(/[、，,・‧]/).map((x) => CAT[x.t
 const catConv = (x, cats) => (Array.isArray(x) ? x.map((y) => catConv(y, cats)) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, v]) => (k === "byChain" ? ["byCats", { cats, tiers: v }] : k === "chainAtLeast" ? ["catsAtLeast", { cats, n: v }] : [k, catConv(v, cats)]))) : x);
 // AS 的「依照回答X、Y類別的次數…（效果值：A，N次以上：B…）」句：改寫成「依照連鎖數…（Nch以上）」交給原本的連鎖分段規則解析，再把連鎖分段換成類別次數（byCats／catsAtLeast）。
 // 句子認不得（改寫後沒全部解析）就整句留在 rest；含「賦予額外效果」「答題類型」的句子不碰
+const parseASWhole = (info) => { const r = parseAS1(info); return (r.status !== "full" && mergeParse("as", clean(info), r, moreAS(info))) || r; };
 export function parseAS(info) {
-  const r = parseAS1(info);
-  return (r.status !== "full" && mergeParse("as", clean(info), r, moreAS(info))) || r;
+  const r = parseASWhole(info), parts = clean(info).split("。").filter(Boolean);
+  if (r.status === "full" || parts.length < 2) return r;
+  // 整段看不完整時一句一句看：句子之間大多互相獨立（例：露庫莉雅「回復…更多。連續攻擊…」）；看懂得比較多才採用
+  const ps = parts.map((t) => { const x = parseASWhole(t); return { ...x, rest: x.rest || (x.status === "none" ? t : "") }; }), rest = ps.map((x) => x.rest).filter(Boolean).join(" ｜ ");
+  return rest.length < (r.rest || "").length ? { fx: ps.flatMap((x) => x.fx), status: rest ? "partial" : "full", rest, note: ps.flatMap((x) => x.note || []) } : r;
 }
 function parseAS1(info) {
   const items = [], rest = clean(info).split("。").filter((s) => {
