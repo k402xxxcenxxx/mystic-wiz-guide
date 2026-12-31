@@ -48,7 +48,11 @@ def how(fit, charge, left):
     """quiz.turn's skip: a button that does not fit the plan costs a PASS (a new board); without one left, a turn that must not attack is answered wrong."""
     return 'always' if not fit and left > 0 else 'wrong' if not fit and charge else left > 0
 
-def story(im): r, g, b = im.convert('RGB').getpixel((695, 100)); return not device.PHONE and r > 190 and 60 < g < 150 and b < 60  # the orange MENU button
+def story(im):
+    """The orange MENU button of a story. Its white letters count too: the orange sky behind a result window looked like the button, and skip_story then switched 自動販賣 on."""
+    if device.PHONE: return False
+    im = im.convert('RGB'); r, g, b = im.getpixel((695, 100))
+    return r > 190 and 60 < g < 150 and b < 60 and (np.asarray(im.crop((740, 82, 880, 120))).min(2) > 215).mean() > 0.05
 
 def skip_story(): device.tap(785, 100); time.sleep(.45); device.tap(785, 215); time.sleep(.6); device.tap(300, 920); time.sleep(1.2)
 

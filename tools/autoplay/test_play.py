@@ -19,4 +19,8 @@ def button(band, left, right):
 B, Y, R, G, P = (20, 110, 240), (250, 220, 20), (230, 40, 20), (90, 220, 90), (150, 30, 200)
 assert button([B], B, B) == '水' and set(button([B, G, Y], B, Y).split('/')) == {'水', '雷'} and set(button([B, P, R], B, R).split('/')) == {'水', '火'}
 assert button([B, G, Y], P, P) == button([R, Y], G, G) == '火/水/雷/光/闇'
+# MENU button of a story (top) against the orange sky behind a result window (bottom): both measured on the emulator
+tiles = Image.open('story-menu.png')
+def screen(y): im = Image.new('RGB', (900, 1600)); im.paste(tiles.crop((0, y, 220, y + 70)), (680, 60)); return im
+assert play.story(screen(0)) and not play.story(screen(70))
 print('ok')
