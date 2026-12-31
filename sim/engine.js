@@ -1123,10 +1123,10 @@ function exTrack(st) {
   for (const u of st.party) if (!u.dead) { const full = u.hp >= maxHp(st, u) - 1e-6; if (u.prevFull === false && full) count(st, "hpFull", 1); u.prevFull = full; }
   exLeaveCheck(st);
 }
-function exLeaveCheck(st) {
+function exLeaveCheck(st, start = false) { // start：回合開始。連鎖等狀態型條件中途不成立，要到下一回合開始才離開 L（玩家確認）
   for (const u of st.party) if (u.exas && u.ex.in) {
     if (!u.inL || u.dead) exLeave(st, u, "不在 L"); // 倒下、被放電等
-    else if (u.ex.left == null && !exMet(st, u)) { u.inL = false; exLeave(st, u, "條件不成立"); }
+    else if (start && u.ex.left == null && !exMet(st, u)) { u.inL = false; exLeave(st, u, "條件不成立"); }
   }
 }
 function exLeave(st, u, why) {
@@ -1209,21 +1209,20 @@ function exCast(st, u) {
     if (["attrWeaken", "enemyPoison"].includes(f.type)) u.ex.chase.push(f); else mark(() => ssEffect(st, u, f, ctxOf(st, u), META0(st)));
   }
 }
-// 追擊（EX-AS 給敵人的弱化、中毒）：L 中出手的那一題，全隊打完才附加；毒當回合結束就扣（玩家確認＋ARES 困難 4-2 實測）
-// shortcut: 每次進 L 只附加一次；是否每題重新附加還沒確認，要看持續回合之後的履歷
+// 追擊（EX-AS 給敵人的弱化、中毒）：L 中每次出手，全隊打完後（重新）附加；毒當回合結束就扣（玩家確認＋ARES 困難 4-2 實測）
 function exChase(st, units) {
-  for (const u of units) if (!u.dead && u.inL && u.ex.chase?.length) { const q = u.ex.chase; u.ex.chase = []; for (const f of q) ssEffect(st, u, f, ctxOf(st, u), META0(st)); }
+  for (const u of units) if (!u.dead && u.inL && u.ex.chase?.length) for (const f of u.ex.chase) ssEffect(st, u, f, ctxOf(st, u), META0(st));
 }
 const inField = (st, u) => st.team.field?.attrs.includes(u.attrs[0]) || st.team.accum?.units.includes(u); // 反轉力場的對象：不受技能充填／放電影響
 function addCharge(st, u, n) { if (!u.dead && !(st.team.accum?.units.includes(u) && !st.baseCharge)) { const c0 = u.charge; u.charge = Math.min(maxCd(u), u.charge + n); if (u.charge !== c0) ev(st, "charge", { tgt: uRef(st, u), amount: u.charge - c0, raw: n }); } }
-// EX-AS 的答題數類條件：這題達成，下一回合開始才進 L（玩家確認＋ARES 困難 4-2 實測，MECHANICS 2g）。連鎖、受傷等條件沒確認，照舊當題判定
-const exByAnswer = (u) => { const c = u.card.lCondition; return !!c && (c.any || c.all || [c]).some((x) => ["answers", "fast", "colorsAnswered"].includes(x.type)); };
+// EX-AS 的答題數類、連鎖數條件：答題前就達成才進 L，這一題的 +1 要到下一回合才算（玩家確認＋ARES 困難 4-2 實測，MECHANICS 2g）。受傷、HP 回滿等條件沒確認，照舊當題判定
+const exBeforeAnswer = (u) => { const c = u.card.lCondition; return !!c && (c.any || c.all || [c]).some((x) => ["answers", "fast", "colorsAnswered", "chain"].includes(x.type)); };
 // defer：只切換成 L（這一題就用 AS2），進 L 時的效果（神雷）先排隊，AS 結算完再 flushL
 function checkL(st, when, defer = false) {
-  exLeaveCheck(st);
+  exLeaveCheck(st, /開始|開場/.test(when));
   for (const u of st.party) {
     if (u.dead || u.inL || (!u.exas && (!u.card.ss2 || !u.card.lPotentials))) continue;
-    if (u.exas && exByAnswer(u) && !/開始|開場/.test(when)) continue;
+    if (when === "答題前" ? !u.exas : u.exas && exBeforeAnswer(u) && !/開始|開場/.test(when)) continue;
     if (u.exas ? exMet(st, u) : u.charge >= ssCd(u, u.card.ss2) && (st.rules.lMode !== "ss2AndEx" || exMet(st, u))) { // EX-AS 模式：不看 SS2 充能，只看 EX-AS 條件
       u.inL = true;
       if (u.exas) exEnter(st, u);
@@ -1831,6 +1830,7 @@ function answer1(st, ans) {
   try { return answer10(st, ans); } finally { st.cur = prev; }
 }
 function answer10(st, ans) {
+  checkL(st, "答題前"); // SS 把連鎖加到門檻的 EX-AS，這一題就用傳奇的 AS
   const alive = () => st.party.filter((u) => !u.dead);
   // 答題顏色：手順指定 > 轉換格（整盤，或部分轉換且手順寫答轉換格） > 預設自然單色
   const pn = st.panel;
@@ -1857,7 +1857,6 @@ function answer10(st, ans) {
     if (prot) { if (!(st.team.chainProtTurns > 0)) st.chainProtectTimes--; log(st, "　答錯：保護連鎖數，連鎖保留"); } else { const c0 = st.chain; st.chain = Math.floor(st.chain / 2); log(st, `　答錯：連鎖減半 ${c0} → ${st.chain}、AS 不發動、不加充能`); }
     st.team.panelAtk = 0; st.team.panelAsMult = 0;
     if (pn && onConv && pn.turns <= 0 && --pn.cells <= 0) { st.panel = null; st.team.panelSpecial = null; } else if (pn && onConv && pn.turns <= 0) pn.partial = pn.cells; // 轉換格照常消耗；盤面特殊效果（答對才給）不發動
-    if (!prot) exLeaveCheck(st);
     return;
   }
   if (kd) log(st, "　答錯（知識驅動）：AS 照常發動、連鎖不變、SS 不充能");

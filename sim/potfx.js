@@ -535,6 +535,7 @@ export function parseExEffect(text) {
     if (r.status !== "full") out.rest.push(r.rest || piece);
   }
   // 沒有明確標記時，持續回合＝效果文字裡第一個「N回合」（不算「…」引號內）；明確寫「達成條件時」的維持條件式
+  if (/^達成條件時/.test(orig) && !/\d+回合/.test(orig)) out.turns = null; // 括號裡的「持續回合數：2」是附帶效果的，不是 L 的（天音：連鎖維持就一直是 L，玩家確認）
   if (out.turns == null && !out.condMarker && (m = orig.replace(/「[^」]*」/g, "").match(/(\d+)回合/))) out.turns = Number(m[1]);
   return out;
 }
