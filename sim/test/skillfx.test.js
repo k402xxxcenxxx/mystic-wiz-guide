@@ -1967,9 +1967,11 @@ test("x1 引擎：次數型條件（答題 3 次）進 L、持續 2 回合到期
   const u = st.party[0];
   runTurn(st, ans); runTurn(st, ans);
   assert.equal(u.inL, false);
-  runTurn(st, ans); // 第 3 題進 L（持續 2 回合：本回合＋下回合）
+  runTurn(st, ans); // 第 3 題達成，下一回合開始才進 L（持續 2 回合：第 4、5 題）
   assert.equal(u.inL, true); assert.ok(st.counters.lCount >= 1);
   assert.ok(st.team.reduces.some((r) => r.exas && r.exOwner === u), "EX-AS 自己給的減傷 L 狀態也吃得到");
+  runTurn(st, ans);
+  assert.equal(u.inL, true, "第 4 題是 L 的第 1 回合");
   runTurn(st, ans);
   assert.equal(u.inL, false, "持續回合到期離開");
   assert.equal(st.team.reduces.filter((r) => r.exOwner === u).length, 0);
@@ -1977,6 +1979,41 @@ test("x1 引擎：次數型條件（答題 3 次）進 L、持續 2 回合到期
   assert.equal(u.inL, false, "離開後從 0 重新計：再答 2 題還沒到 3");
   runTurn(st, ans);
   assert.equal(u.inL, true, "再答到 3 題又進 L");
+});
+test("EX-AS 答題數條件：下一回合才用傳奇傷害；追擊的弱化、毒整輪打完才附加（玩家確認＋ARES 困難 4-2 實測）", () => {
+  const T = "【持續回合數：5回合】發動3次AS。賦予敵方單體火屬性弱化4回合（效果值：500），並賦予中毒效果（效果值：50000，持續回合數：3）";
+  const st = exTeam([exCard({ type: "answers", n: 1 }, T), exCard({ type: "answers", n: 99 }, "")]), e = st.enemies[0];
+  const as = () => st.events.filter((x) => x.kind === "damage" && x.turn === st.turn && x.dmgKind === "as").reduce((a, x) => a + x.amount, 0);
+  runTurn(st, ans); const d1 = as(); assert.equal(e.weaken.火, undefined); assert.ok(Math.abs(1e9 - e.hp - d1) < 1, "第 1 題沒有毒");
+  let hp = e.hp; runTurn(st, ans); const d2 = as();
+  assert.ok(d2 > d1 * 1.9 && d2 < d1 * 2.2, "第 2 題：3 次＋1 次，還沒吃到弱化"); assert.equal(e.weaken.火, 500);
+  assert.ok(Math.abs(hp - e.hp - d2 - 50000) < 1, "毒當回合結束就扣");
+  runTurn(st, ans); assert.ok(as() > d2 * 5.5, "第 3 題吃到弱化 ×6");
+});
+test("EX-AS 連鎖條件：答題前達標這題就用傳奇 AS、這題的 +1 不算；連鎖掉了下一回合開始才解除（玩家確認）", () => {
+  const st = exTeam([exCard({ type: "chain", n: 5 }, "達成條件時，發動3次AS")]), u = st.party[0], e = st.enemies[0];
+  const as = () => st.events.filter((x) => x.kind === "damage" && x.turn === st.turn && x.dmgKind === "as").length;
+  st.chain = 4; runTurn(st, ans); assert.equal(as(), 1, "4 連鎖答這題：還是普通 AS"); assert.equal(u.inL, true, "下一回合開始進 L");
+  const s2 = exTeam([exCard({ type: "chain", n: 5 }, "達成條件時，發動3次AS")]);
+  s2.chain = 5; runTurn(s2, ans); assert.equal(s2.events.filter((x) => x.dmgKind === "as").length, 3, "答題前已達 5：這題就是傳奇 AS");
+  e.cycle = [[{ type: "chainReset" }]]; runTurn(st, ans);
+  assert.equal(as(), 3); assert.ok(st.log.findIndex((l) => /離開 EX-AS/.test(l.msg)) > st.log.findIndex((l) => /T3 開始/.test(l.msg)), "敵人清連鎖：T3 開始才解除"); assert.equal(u.inL, false);
+});
+test("EX-AS 連鎖條件：答題前（SS 消耗連鎖）就掉到門檻下，這題就解除傳奇（玩家確認）", () => {
+  const st = exTeam([exCard({ type: "chain", n: 5 }, "達成條件時，發動3次AS"), exCard(null, "", { attr: ["水"], ss1: { name: "耗", cd: 1, fx: parseSS("給予敵方單體水屬性傷害（效果值：100），消耗3連鎖時加重傷害（效果值：200）").fx } })], [true, false]);
+  st.chain = 5; runTurn(st, ans); assert.equal(st.party[0].inL, true); // 答完 6 連鎖
+  st.party[1].charge = 9; runTurn(st, { ss: [{ pos: 2 }], answer: { color: "火" } });
+  assert.equal(st.chain, 4, "6 − 3 ＋ 1");
+  assert.equal(st.events.filter((x) => x.turn === 2 && x.dmgKind === "as").length, 1, "這題用普通 AS");
+  assert.equal(st.party[0].inL, false);
+});
+test("追擊：L 中每題重新附加，中途被消除也會補回（玩家確認）", () => {
+  const st = exTeam([exCard({ type: "answers", n: 1 }, "【持續回合數：5回合】賦予敵方單體火屬性弱化4回合（效果值：500）")]), e = st.enemies[0];
+  runTurn(st, ans); runTurn(st, ans); assert.equal(e.weaken.火, 500);
+  e.weaken = {}; e.weakenTurns = {}; runTurn(st, ans); assert.equal(e.weaken.火, 500);
+});
+test("天音：附帶效果的「持續回合數：2」不是 L 的持續回合", () => {
+  assert.equal(parseExEffect("達成條件時，依照任務中回答的問題類型顏色數量加重傷害（上限值：30種顏色3000），所有問題類型化為火、水、雷屬性，並賦予回復及提升攻擊力的效果（效果值：20、500，持續回合數：2），任務中回答的問題類型的顏色數量為15種顏色以上時再貫穿防禦・阻隔傷害").turns, null);
 });
 test("x1 引擎：狀態型條件（連鎖 ≥3）條件式進 L，連鎖被打斷就離開、連鎖回來再進", () => {
   const st = exTeam([exCard({ type: "chain", n: 3 }, "達成條件時，AS範圍轉為全體化，並加重傷害（效果值：1000）")]);
@@ -1994,13 +2031,13 @@ test("x1 引擎：狀態型條件（連鎖 ≥3）條件式進 L，連鎖被打�
 });
 test("x1 引擎：全體化＋加重傷害、連續化（發動 N 次 AS）、貫穿鐵壁", () => {
   const foes = () => [{ pos: "左", attr: "雷", hp: 1e9 }, { pos: "中", attr: "雷", hp: 1e9 }];
-  const hit = (ex) => { const st = exTeam([exCard({ type: "answers", n: 1 }, ex)], [true], foes()); runTurn(st, ans); return st.enemies.map((e) => 1e9 - e.hp); };
+  const hit = (ex) => { const st = exTeam([exCard({ type: "chain", n: 0 }, ex)], [true], foes()); runTurn(st, ans); return st.enemies.map((e) => 1e9 - e.hp); };
   const plain = hit(""), all = hit("達成條件時，AS範圍轉為全體化，並加重傷害（效果值：1000）");
   assert.ok(plain[0] > 0 && plain[1] === 0, "沒有全體化只打單體");
   assert.ok(all[0] > 0 && all[1] > 0, "全體化打到兩隻"); assert.ok(all[0] > plain[0] * 5, "加重傷害 +1000 效果值");
   const triple = hit("【持續回合數：2回合】發動3次AS");
   assert.ok(Math.abs(triple[0] / plain[0] - 3) < 1e-9, "發動 3 次 AS＝3 倍");
-  const wall = (ex) => { const st = exTeam([exCard({ type: "answers", n: 1 }, ex)]); st.enemies[0].ironwall = true; runTurn(st, ans); return 1e9 - st.enemies[0].hp; };
+  const wall = (ex) => { const st = exTeam([exCard({ type: "chain", n: 0 }, ex)]); st.enemies[0].ironwall = true; runTurn(st, ans); return 1e9 - st.enemies[0].hp; };
   assert.ok(wall("達成條件時，貫穿防禦、阻隔傷害，並加重傷害（效果值：100）") < wall("") * 1000, "貫穿防禦／阻隔傷害不無視鐵壁（鐵壁每下只剩 1）");
 });
 test("x1 引擎：「若為EX-AS精靈則」自己拿較大的數值，其他隊友用前面的數值", () => {
@@ -2028,6 +2065,7 @@ test("x1 持續回合：沒標記時取效果文字第一個「N回合」；次�
   assert.equal(parseExEffect("【持續回合數：達成條件時】貫穿阻隔傷害，並加重傷害（效果值：4000）").turns, null);
   const st = exTeam([exCard({ type: "answers", n: 1 }, "達成條件時，AS範圍轉為全體化，並加重傷害（效果值：100）")]);
   runTurn(st, ans);
+  assert.equal(st.party[0].inL, true, "下一回合開始進 L"); runTurn(st, ans);
   assert.equal(st.counters.lCount, 1); assert.equal(st.party[0].inL, false, "進 L 的那一回合結束就到期（1 回合）");
 });
 
@@ -2049,7 +2087,7 @@ test("f1-1/2 SS 模式的 L：SS2 充滿就進（不看 EX-AS 條件）；神雷
 });
 test("f1-2 EX-AS 模式：離開 L 再進 L 才會再放神雷", () => {
   const st = exTeam([exCard({ type: "answers", n: 1 }, "達成條件時，AS範圍轉為全體化，並加重傷害（效果值：100）", f1Thunder)], [true]);
-  runTurn(st, ans); runTurn(st, ans); runTurn(st, ans);
+  for (let i = 0; i < 5; i++) runTurn(st, ans); // 第 1、3、5 題達成，各在下一回合進 L
   assert.equal(st.counters.lCount, 3); assert.equal(f1Count(st, "神雷"), 3, "每次進入各放一次");
 });
 test("f1-3 敵方單體行動的 aim：複屬性／HP 最多／最少；文字格式與維基 aim", () => {
@@ -2082,14 +2120,14 @@ test("f1-4 答錯：一般關卡連鎖減半、AS 不發動、不充能；知識
 });
 test("f1-5 EX-AS「增加連鎖數 N 次」＝一般加連鎖數", () => {
   assert.equal(parseExEffect("【持續回合數：2回合】增加連鎖數3次").mods.chainTemp, 3);
-  const st = exTeam([exCard({ type: "answers", n: 1 }, "【持續回合數：2回合】增加連鎖數3次")]);
+  const st = exTeam([exCard({ type: "chain", n: 0 }, "【持續回合數：2回合】增加連鎖數3次")]);
   runTurn(st, ans);
   assert.equal(st.chain, 4, "答對 +1，EX-AS +3，直接進連鎖");
 });
 test("f1-6 貫穿只無視寫到的那一類（防禦／阻隔傷害）；鐵壁照擋", () => {
   assert.deepEqual(parseExEffect("達成條件時，貫穿防禦，並加重傷害（效果值：100）").mods.pierce, { def: true, block: false, absorb: false });
   assert.deepEqual(parseExEffect("達成條件時，貫穿阻隔傷害、屬性吸收，並加重傷害（效果值：100）").mods.pierce, { def: false, block: true, absorb: true });
-  const hit = (ex, mod) => { const st = exTeam([exCard({ type: "answers", n: 1 }, ex)]); mod?.(st.enemies[0]); runTurn(st, ans); return 1e9 - st.enemies[0].hp; };
+  const hit = (ex, mod) => { const st = exTeam([exCard({ type: "chain", n: 0 }, ex)]); mod?.(st.enemies[0]); runTurn(st, ans); return 1e9 - st.enemies[0].hp; };
   const defs = (e) => { e.defs = [{ rate: 50, left: 9 }]; }, block = (e) => { e.block = 1e12; };
   const D = "達成條件時，貫穿防禦，並加重傷害（效果值：100）", B = "達成條件時，貫穿阻隔傷害，並加重傷害（效果值：100）";
   assert.ok(Math.abs(hit(D, defs) - hit(D)) < 1e-6 * hit(D), "貫穿防禦：不吃敵方防禦減輕");
@@ -2379,14 +2417,14 @@ test("g2 引擎：解除物理反擊清掉敵方 asCounter；低 HP 才無視反
 });
 test("g2 引擎：EX-AS 特效傷害（狀態／屬性）、連鎖分段、固定回復自己（AS）", () => {
   const dmg = (text, setup) => {
-    const t = exTeam([exCard({ type: "answers", n: 1 }, text)], [true], [{ pos: "中", attr: "水", hp: 1e12 }]);
+    const t = exTeam([exCard({ type: "chain", n: 0 }, text)], [true], [{ pos: "中", attr: "水", hp: 1e12 }]);
     setup?.(t); runTurn(t, ans); return 1e12 - t.enemies[0].hp;
   };
   const base = dmg("【持續回合數：2回合】發動2次AS");
   assert.ok(dmg("【持續回合數：2回合】發動2次AS。提升給予中毒狀態敵人的特效傷害（效果值：1000）", (t) => { t.enemies[0].poison = 5; }) > base * 3, "中毒的敵人吃特效傷害");
   assert.ok(Math.abs(dmg("【持續回合數：2回合】發動2次AS。提升給予中毒狀態敵人的特效傷害（效果值：1000）") / base - 1) < 1e-9, "沒中毒不加成");
   assert.ok(dmg("【持續回合數：2回合】發動2次AS，並提升傷害（效果值：100），敵方若為水屬性時再提升特效傷害（效果值：1000）") > dmg("【持續回合數：2回合】發動2次AS，並提升傷害（效果值：100），敵方若為火屬性時再提升特效傷害（效果值：1000）") * 3, "屬性符合才加");
-  const chainAfter = (text, c0) => { const t = exTeam([exCard({ type: "answers", n: 1 }, text)]); t.chain = c0; runTurn(t, ans); return t.chain; };
+  const chainAfter = (text, c0) => { const t = exTeam([exCard({ type: "chain", n: 0 }, text)]); t.chain = c0; runTurn(t, ans); return t.chain; };
   assert.equal(chainAfter("【持續回合數：2回合】增加連鎖數1次，3連鎖時提升為3次", 5) - chainAfter("【持續回合數：2回合】增加連鎖數1次", 5), 2, "連鎖 ≥3：每題改加 3 次");
   assert.equal(chainAfter("【持續回合數：2回合】增加連鎖數1次，3連鎖時提升為3次", 0), chainAfter("【持續回合數：2回合】增加連鎖數1次", 0), "連鎖不到：維持 1 次");
   const h = exTeam([{ attr: ["火"], as1: { fx: parseAS("回復自己100點HP").fx } }], [false]); h.party[0].hp = 1000; runTurn(h, ans);
@@ -2691,7 +2729,7 @@ test("k2 解析：EX-AS 異常狀態再提升／連鎖時再加重／HP 條件�
   assert.deepEqual(e.items, [{ k: "atk", v: 10 }, { k: "atk", v: 190, hasSub: true }]);
 });
 test("k2 引擎：EX-AS 異常狀態再加重、指定屬性／複屬性的攻擊力、固定扣阻隔", () => {
-  const hit = (ex, mod) => { const st = exTeam([exCard({ type: "answers", n: 1 }, ex)]); mod?.(st); runTurn(st, ans); return [st, 1e9 - st.enemies[0].hp]; };
+  const hit = (ex, mod) => { const st = exTeam([exCard({ type: "chain", n: 0 }, ex)]); mod?.(st); runTurn(st, ans); return [st, 1e9 - st.enemies[0].hp]; };
   const t = "【持續回合數：3回合】加重傷害（效果值：1000），若處於異常狀態，又再提升（效果值：500）";
   const [, plain] = hit(t), [, abn] = hit(t, (st) => { st.party[0].curse = 100; });
   assert.ok(abn > plain * 1.3, "詛咒（異常）時多 +500 效果值");
@@ -3399,7 +3437,7 @@ test("k10 EX-AS：顏色數量多段「再加重傷害」是增量（500／15 �
   const r = parseExEffect(T);
   assert.deepEqual(r.rest, []); assert.equal(r.mods.eff, 500);
   assert.deepEqual(r.mods.when, [{ cond: { colorsTotalAtLeast: 15 }, eff: 1000, pierce: { def: true, block: false, absorb: false } }, { cond: { colorsTotalAtLeast: 30 }, eff: 1500 }]);
-  const run = (total) => { const st = exTeam([exCard({ type: "answers", n: 1 }, T)]); (st.counters ||= {}).colorsTotal = total; runTurn(st, ans); return dealt(st); };
+  const run = (total) => { const st = exTeam([exCard({ type: "chain", n: 0 }, T)]); (st.counters ||= {}).colorsTotal = total; runTurn(st, ans); return dealt(st); };
   const [d0, d15, d30] = [run(0), run(14), run(29)]; // 這題的 1 色會再加進累計
   assert.ok(Math.abs(d15 / d0 - 1700 / 700) < 1e-9, "15 色：500+1000（分母 700＝AS 本身 200＋加重 500）"); assert.ok(Math.abs(d30 / d0 - 3200 / 700) < 1e-9, "30 色：500+1000+1500＝3000");
   let q = parseExEffect("AS範圍轉為全體化1回合，加重傷害（效果值：300），任務中回答的問題類型的顏色數量為15種顏色以上時又再加重傷害（效果值：1200）");

@@ -440,12 +440,14 @@ function afterDamage(st, phase) {
 // 「達成N次…」型潛能／結晶／資產魔法（onAchieve）：計數夠了自動施放一次，之後從頭再數（shortcut: 可重複發動，維基沒寫限次）
 // 資產魔法（manual）：計數夠了只「燈亮」（u.assetReady），玩家在手順寫「NP資產魔法」才施放（castAsset），施放後從頭再數
 const achVal = (st, c) => (c.key === "answers" ? st.answers || 0 : c.key === "ssTotal" ? st.ssUsedTotal || 0 : c.key === "ss" ? c.names.reduce((a, k) => a + (st.counters?.["ss:" + k] || 0), 0) : st.counters?.[c.key] || 0);
+// 潛能「單挑」也走這條（手順「NP單挑」，對象＝集火的敵人）
+const manualName = (f) => (f?.name === "單挑" ? "單挑" : "資產魔法");
 // 手順「NP資產魔法」：燈亮才能放；放完條件從頭再數
-export function castAsset(st, pos) {
-  const u = st.party[pos - 1], f = u?.assetReady;
-  if (!f || u.dead) { st.warnings.push(`第${st.battle}戰 T${st.turn}：${u ? u.name : "第 " + pos + " 位"} 資產魔法還沒達成條件（不能施放）`); return; }
+export function castAsset(st, pos, what = "資產魔法") {
+  const u = st.party[pos - 1], f = u?.assetReady && manualName(u.assetReady) === what ? u.assetReady : null;
+  if (!f || u.dead) { st.warnings.push(`第${st.battle}戰 T${st.turn}：${u ? u.name : "第 " + pos + " 位"} ${what}還沒達成條件（不能施放）`); return; }
   u.assetReady = null; u.achBase.set(f, achVal(st, f.cond));
-  log(st, `　${u.name} 施放資產魔法：${f.name || "效果"}`);
+  log(st, `　${u.name} 施放${what === "單挑" ? what : `資產魔法：${f.name || "效果"}`}`);
   st.inAchieve = true;
   try { for (const g of f.fx) ssEffect(st, u, g, ctxOf(st, u), META0(st)); afterDamage(st, "ss"); } finally { st.inAchieve = false; }
 }
@@ -472,7 +474,7 @@ function achieveCheck(st) {
     for (const u of st.party) if (u.achieve && !u.dead) for (const f of unitFx(u)) if (f.type === "onAchieve") {
       const b = ((u.achBase ||= new Map()).get(f) ?? 0), v = val(f.cond);
       if (v - b < f.cond.n) continue;
-      if (f.manual) { if (!u.assetReady) { u.assetReady = f; log(st, `　${u.name} 資產魔法燈亮（${f.name || "效果"}）`); } continue; }
+      if (f.manual) { if (!u.assetReady) { u.assetReady = f; log(st, `　${u.name} ${manualName(f)}燈亮（${f.name || "效果"}）`); } continue; }
       u.achBase.set(f, v); fired = true;
       log(st, `　${u.name} 達成條件 → ${f.name || "效果"}`);
       for (const g of f.fx) ssEffect(st, u, g, ctxOf(st, u), META0(st));
@@ -1121,10 +1123,10 @@ function exTrack(st) {
   for (const u of st.party) if (!u.dead) { const full = u.hp >= maxHp(st, u) - 1e-6; if (u.prevFull === false && full) count(st, "hpFull", 1); u.prevFull = full; }
   exLeaveCheck(st);
 }
-function exLeaveCheck(st) {
+function exLeaveCheck(st, stateToo = false) { // stateToo：回合開始和答題前。連鎖等狀態型條件：答題前（例：SS 消耗連鎖）不成立，這題就不是 L；答題後才不成立，下一回合開始才離開（玩家確認）
   for (const u of st.party) if (u.exas && u.ex.in) {
     if (!u.inL || u.dead) exLeave(st, u, "不在 L"); // 倒下、被放電等
-    else if (u.ex.left == null && !exMet(st, u)) { u.inL = false; exLeave(st, u, "條件不成立"); }
+    else if (stateToo && u.ex.left == null && !exMet(st, u)) { u.inL = false; exLeave(st, u, "條件不成立"); }
   }
 }
 function exLeave(st, u, why) {
@@ -1201,15 +1203,26 @@ function exCast(st, u) {
     else if (it.k === "guts") { st.team.guts = { pct: it.pct, ...(it.low != null ? { low: it.low } : {}), turns: T, exas: true, exOwner: u, ...(it.self ? { self: true } : {}) }; st.party.forEach((x) => { x.gutsUsed = false; }); log(st, `　　EX-AS 起死回生 ${it.pct}%`); }
     else if (it.k === "block") { if (it.perPure) it = { ...it, v: it.v * pureN(st) }; if (!it.v) continue; if (it.mode !== "flat" && p.items.some((x) => x.k === "block" && x.mode === "flat" && x.v >= it.v)) continue; st.team.allyBlock = it.v; st.team.allyBlockTurns = T; st.team.allyBlockMode = it.mode || "threshold"; st.team.allyBlockSS = false; st.team.allyBlockOnly = null; st.team.allyBlockOwner = u; st.team.allyBlockLow = it.low || null; log(st, `　　EX-AS 阻隔 ${it.v} 以下`); }
   }
-  for (const f of [...p.fx, ...tiers.flatMap((t) => t.fx || [])]) mark(() => ssEffect(st, u, f.turns != null && !f.keepTurns ? { ...f, turns: T } : f, ctxOf(st, u), META0(st)));
+  u.ex.chase = [];
+  for (const f0 of [...p.fx, ...tiers.flatMap((t) => t.fx || [])]) {
+    const f = f0.turns != null && !f0.keepTurns ? { ...f0, turns: T } : f0;
+    if (["attrWeaken", "enemyPoison"].includes(f.type)) u.ex.chase.push(f); else mark(() => ssEffect(st, u, f, ctxOf(st, u), META0(st)));
+  }
+}
+// 追擊（EX-AS 給敵人的弱化、中毒）：L 中每次出手，全隊打完後（重新）附加；毒當回合結束就扣（玩家確認＋ARES 困難 4-2 實測）
+function exChase(st, units) {
+  for (const u of units) if (!u.dead && u.inL && u.ex.chase?.length) for (const f of u.ex.chase) ssEffect(st, u, f, ctxOf(st, u), META0(st));
 }
 const inField = (st, u) => st.team.field?.attrs.includes(u.attrs[0]) || st.team.accum?.units.includes(u); // 反轉力場的對象：不受技能充填／放電影響
 function addCharge(st, u, n) { if (!u.dead && !(st.team.accum?.units.includes(u) && !st.baseCharge)) { const c0 = u.charge; u.charge = Math.min(maxCd(u), u.charge + n); if (u.charge !== c0) ev(st, "charge", { tgt: uRef(st, u), amount: u.charge - c0, raw: n }); } }
+// EX-AS 的答題數類、連鎖數條件：答題前就達成才進 L，這一題的 +1 要到下一回合才算（玩家確認＋ARES 困難 4-2 實測，MECHANICS 2g）。受傷、HP 回滿等條件沒確認，照舊當題判定
+const exBeforeAnswer = (u) => { const c = u.card.lCondition; return !!c && (c.any || c.all || [c]).some((x) => ["answers", "fast", "colorsAnswered", "chain"].includes(x.type)); };
 // defer：只切換成 L（這一題就用 AS2），進 L 時的效果（神雷）先排隊，AS 結算完再 flushL
 function checkL(st, when, defer = false) {
-  exLeaveCheck(st);
+  exLeaveCheck(st, /開始|開場|答題前/.test(when));
   for (const u of st.party) {
     if (u.dead || u.inL || (!u.exas && (!u.card.ss2 || !u.card.lPotentials))) continue;
+    if (when === "答題前" ? !u.exas : u.exas && exBeforeAnswer(u) && !/開始|開場/.test(when)) continue;
     if (u.exas ? exMet(st, u) : u.charge >= ssCd(u, u.card.ss2) && (st.rules.lMode !== "ss2AndEx" || exMet(st, u))) { // EX-AS 模式：不看 SS2 充能，只看 EX-AS 條件
       u.inL = true;
       if (u.exas) exEnter(st, u);
@@ -1817,6 +1830,7 @@ function answer1(st, ans) {
   try { return answer10(st, ans); } finally { st.cur = prev; }
 }
 function answer10(st, ans) {
+  checkL(st, "答題前"); // SS 把連鎖加到門檻的 EX-AS，這一題就用傳奇的 AS；SS 讓連鎖掉到門檻下的，這一題就不是
   const alive = () => st.party.filter((u) => !u.dead);
   // 答題顏色：手順指定 > 轉換格（整盤，或部分轉換且手順寫答轉換格） > 預設自然單色
   const pn = st.panel;
@@ -1843,7 +1857,6 @@ function answer10(st, ans) {
     if (prot) { if (!(st.team.chainProtTurns > 0)) st.chainProtectTimes--; log(st, "　答錯：保護連鎖數，連鎖保留"); } else { const c0 = st.chain; st.chain = Math.floor(st.chain / 2); log(st, `　答錯：連鎖減半 ${c0} → ${st.chain}、AS 不發動、不加充能`); }
     st.team.panelAtk = 0; st.team.panelAsMult = 0;
     if (pn && onConv && pn.turns <= 0 && --pn.cells <= 0) { st.panel = null; st.team.panelSpecial = null; } else if (pn && onConv && pn.turns <= 0) pn.partial = pn.cells; // 轉換格照常消耗；盤面特殊效果（答對才給）不發動
-    if (!prot) exLeaveCheck(st);
     return;
   }
   if (kd) log(st, "　答錯（知識驅動）：AS 照常發動、連鎖不變、SS 不充能");
@@ -1896,6 +1909,7 @@ function answer10(st, ans) {
   for (const u of st.party) if (!u.dead && !actors.includes(u)) ev(st, "block", { src: uRef(st, u), cause: "AS", causeType: "AS", note: asSealed(u) ? "未發動：答題技能被封印" : `未發動：盤面顏色不符（本題 ${color}，${u.attrs.join("")}${u.subSeal || st.team.asSubSealNow ? "，複屬性封印只認主屬性" : ""}）` });
   const asOf = (u) => (st.rules.asSlots != null && st.party.indexOf(u) >= st.rules.asSlots ? null : u.inL && u.card.as2 ? u.card.as2 : u.card.as1); // asSlots：只有左邊 N 張發動 AS
   for (const u of actors) for (const f of asOf(u)?.fx || []) if (f.type === "asChain") st.team.chainTemp = (st.team.chainTemp || 0) + pick(f.value, ctxOf(st, u)); // 整題都吃到（5-2 T3：排在拉吉特前面的也算）
+  const chasers = actors.filter((u) => u.exas && u.inL);
   // 強化攻擊（含隊友）的 AS 先算，這一題全員的 AS 都吃得到
   st.team.asTeamBuff = [];
   for (const u of actors) for (const f of asOf(u)?.fx || []) if (f.type === "asTeamBuff" && condOK(st, u, f.cond, colors)) {
@@ -1971,6 +1985,7 @@ function answer10(st, ans) {
   }
   if (st.panelCharge) { st.party.filter((u) => !u.dead).forEach((u) => addCharge(st, u, st.panelCharge)); st.panelCharge = 0; } // 轉換格 SP+N：AS 之後、答題後的 L 判定之前（5-2 T2：美幌這題用 AS1，進 L 的煌眼回復在敵人攻擊前）
   if (st.rules.lAfterAS) { checkL(st, "答題後", true); flushL(st, "答題後"); }
+  exChase(st, chasers);
   afterDamage(st, "answer");
   syncIcons(st);
 }
@@ -2202,7 +2217,7 @@ export function runTurn(st, t) {
   for (const s of t.ss || []) {
     const mc = (name, fn) => evCast(st, { src: uRef(st, st.party[s.pos - 1]), cause: name, causeType: "手順" }, fn); // 事件：換人／資產魔法／變身／解除恐怖
     if (s.swap) { mc("吃蛋糕換人", () => swapToHelper(st, s.pos)); continue; }
-    if (s.asset) { mc("資產魔法", () => castAsset(st, s.pos)); continue; }
+    if (s.asset) { const what = s.asset === true ? "資產魔法" : s.asset; mc(what, () => castAsset(st, s.pos, what)); continue; }
     if (s.cleanse) { mc("解除恐怖", () => castManual(st, s.pos)); continue; }
     if (s.transform) { mc("變身", () => toggleTransform(st, s.pos)); continue; }
     const u = st.party[s.pos - 1];

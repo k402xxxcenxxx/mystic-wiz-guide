@@ -526,6 +526,22 @@ test("資產魔法：達成後燈亮、手順「NP資產魔法」才施放、施
   assert.equal(snap.allies[0].asset.need, 2);
 });
 
+test("單挑：達成後只燈亮，手順「NP單挑」才進入決鬥，對象＝集火的敵人（玩家確認 2026-12-31）", async () => {
+  const { parseTurn, formatTurn } = await import("../notation.js");
+  assert.equal(formatTurn(parseTurn("3P單挑")), "3P單挑");
+  const { parsePotential } = await import("../potfx.js");
+  const pot = parsePotential("單挑**：【條件】「正確答題1次」達成1次/【效果】無視技能反彈，與敵方單體進入決鬥狀態，並賦予自己減輕全屬性傷害與持續回復的效果（效果值：30、60）（持續至自己或對方其中一方被打倒為止）");
+  const db = { cards: { 1: { id: 1, name: "甲", short: "甲", attr: ["火"], race: "戰士", base: { hp: 100000, atk: 1 }, potentials: [pot], ss1: { name: "s", cd: 99, fx: [] } } }, crystals: {} };
+  const st = buildParty({ team: [{ card: 1, pots: 1 }] }, db);
+  startBattle(st, { name: "t", enemies: ["左", "右"].map((pos) => ({ pos, attr: "水", hp: 1e9, cycle: [[]] })) }, 1);
+  const go = (s) => { const t = parseTurn(s); t.answer.color ??= "火"; if (/單挑/.test(s)) t.answer.target = "右"; runTurn(st, t); };
+  const u = st.party[0];
+  go("1P單挑→答題"); assert.ok(st.warnings.some((w) => /單挑還沒達成/.test(w)));
+  go("答題"); assert.ok(u.assetReady); assert.ok(!u.duelE, "沒有自動發動");
+  go("1P資產魔法→答題"); assert.ok(!u.duelE, "資產魔法指令放不出單挑");
+  go("1P單挑→答題"); assert.equal(u.duelE.pos, "右");
+});
+
 test("刻印「強敵出現」：有 boss:true 的敵人就在開戰時算", () => {
   const db = { cards: { 1: { id: 1, name: "甲", short: "甲", attr: ["火"], race: "戰士", base: { hp: 1000, atk: 1 }, potentials: [{ fx: [{ type: "onBossEnter", fx: [{ type: "chargeTeam", value: 999 }] }] }], ss1: { name: "s", cd: 5, fx: [] } } }, crystals: {} };
   const st = buildParty({ team: [{ card: 1, pots: 1 }] }, db);
