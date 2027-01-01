@@ -18,6 +18,7 @@ export const DEFAULT_RULES = {
   enemyAffinity: true,          // 敵人打我方也算屬性相剋 ×1.5／×0.5（實測：偶像ω喵 封魔級 20 筆，雷打水 ×1.5、火打水 ×0.5）
   critMult: 3,                  // 爆擊傷害 3 倍；爆擊無視鐵壁，黃金鐵壁不行（玩家提供）
   critPanel2: 20, critPanel3: 40, // 天然 2 色題 20%、天然 3 色以上（含 ALL）40% 爆擊；轉換出來的題目不附帶（玩家實測，部分關卡如此）
+  chainMadPerHit: true,         // 關卡效果「連鎖狂化」的所受傷害：true＝敵人每打一下都加（保守）；false＝每位隊友每回合只加一次。沒查到是哪一種
   luckyProc: false,             // 機率類潛能（九死一生 N%、延遲 N%、頭目戰 N% 發動）：false＝只算 100%（保守）；true＝機率 ≥50% 視為必定發動
   subAttrMult: 0.5,             // 複屬性 AS 副屬性那一輪的傷害倍率（5-2 T3：伊萊恩闇／雷 ≈0.53、幫手光 ≈0.56、拉吉特 ≈0.47；推定 0.5）
   lCheckInSS: true,             // SS 階段充滿 SS2 就立刻進 L、打神雷（5-2 T2 實測：幫手 SS1 自充 8 後，神雷在天穹之前；推翻 5-1 以血量推的結論）
@@ -274,7 +275,7 @@ function advFor(st, u) {
   return adversityTier(st);
 }
 function ssMult(st, u) {
-  const lb = st.team.limitBreak > 0 && u.statUp.atk >= 20000 && maxHp(st, u) >= 20000 && u.attrs.includes("雷");
+  const lb = st.team.limitBreak > 0 && u.statUp.atk >= 20000 && maxHp(st, u) >= 20000 && u.attrs.includes(st.team.lbFor || "雷");
   return (lb ? 2 : 1) * advFor(st, u).dealt * u.dmgMult;
 }
 
@@ -344,6 +345,7 @@ function hitEnemy(st, e, raw, attr, kind, opts = {}) {
   if (kind === "as" && e.asTaken !== 1) mods.AS耐性 = e.asTaken;
   if (kind === "ss") d *= e.ssTaken;
   if (kind === "as") d *= e.asTaken;
+  if (st.chainMad && kind !== "fixed" && st.chain > 0) { mods.連鎖狂化 = 1 + st.chain * st.chainMad.dealt / 100; d *= mods.連鎖狂化; }
   if (!opts.pierce?.def && !opts.ignoreDef) for (const f of e.defs || []) if (opts.phys ? f.phys : f.attrs ? f.attrs.includes(attr) : !f.phys) { d *= 1 - f.rate / 100; (mods.防禦 ||= []).push(f.rate); } // 防禦：屬性別／物理（反擊類）減輕；shortcut: 毒與比例攻擊對無屬性的減輕沒算
   const ab = !opts.pierce?.absorb && (e.absorbs || []).find((f) => !f.attrs || f.attrs.includes(attr)); // 屬性吸收：該屬性傷害無效，改成回復敵人 N% 的傷害量（貫穿屬性吸收無視）
   if (ab) { const h = Math.min(e.maxHp - e.hp, d * ab.pct / 100); e.hp += h; log(st, `　　${e.pos} 吸收${attr}屬性傷害，回復 ${fmt(h)}`); blk.push({ by: "屬性吸收", amount: d, note: `改成回復敵人 ${fmt(h)}` }); out(0); return 0; }
@@ -738,6 +740,13 @@ function allyCost(st, pct, kind, floor, keep) { // keep＝發動者自己不會�
 }
 // 屬性弱化（我方受傷 +N%）連貫穿也加倍；同名不疊，取最大（實測 2026-12-30 1-1 王開場：鐵鞭剩 10%、免疫弱化的幽幽剩 48%）
 const weakOf = (st, u, at) => (u.immune.has("attrWeaken") ? 1 : 1 + Math.max(0, ...(st.team.allyWeak || []).filter((w) => !w.attrs || w.attrs.includes(at)).map((w) => w.rate)) / 100);
+// 關卡效果「連鎖狂化」：被敵人打到時另外扣最大 HP 的 連鎖×N%（不吃減傷；推測）
+function chainMadOf(st, u) {
+  const t = `${st.battle}-${st.turn}`;
+  if (!st.chainMad || !(st.chain > 0) || (!st.rules.chainMadPerHit && u.madTurn === t)) return 0;
+  u.madTurn = t;
+  return maxHp(st, u) * st.chain * st.chainMad.taken / 100;
+}
 function hurtAlly(st, u, raw, phase, why, src, pierce) {
   if (u.dead) return;
   if (st.rules.enemyAffinity && src?.attr && /攻擊|反擊|盜取|奪取/.test(why || "")) raw *= aff(src.attr, u.attrs[0]); // 敵人的攻擊也吃相剋（看我方主屬性）
@@ -749,6 +758,7 @@ function hurtAlly(st, u, raw, phase, why, src, pierce) {
   if (phase === "enemy" || phase === "pre" || phase === "anger") { st.hitsTaken = (st.hitsTaken || 0) + 1; count(st, "hitsTaken", 1); count(st, "damageTaken", d); st.party.forEach((x) => { x.cdHits = st.hitsTaken; }); } // 累計承受傷害（每位隊友被打一下算一次；推測）；cdHits 給 cdReduce 用（shortcut: 累計不歸零，放過 SS 也不重算）
   // 阻隔傷害兩種：EX-AS（純粹夢魔 L）每一下扣固定值（5-2 實戰 HP 對得上）；SS「使 N 以下的傷害失效」是門檻
   if (!pierce && st.team.allyBlockTurns > 0 && phase === "enemy" && !(u.inL && st.team.allyBlockSS) && (!st.team.allyBlockOnly || st.team.allyBlockOnly === u)) { const lo = st.team.allyBlockLow, bv = lo && u.hp <= maxHp(st, u) * lo.pct / 100 ? Math.max(st.team.allyBlock, lo.v) : st.team.allyBlock; const d0 = d; d = st.team.allyBlockMode === "threshold" ? (d <= bv ? 0 : d) : Math.max(0, d - bv); if (d0 > d) blk.push({ by: `阻隔 ${fmt(bv)}${st.team.allyBlockMode === "threshold" ? " 以下失效" : "（每下扣）"}`, amount: d0 - d }); } // allyBlockLow：剩餘 HP 低於 pct% 的隊友改用較大的阻隔值（EX-AS「剩餘HP在N%以下時則使…以下的傷害失效」，以受擊者自己的 HP 判斷）
+  if (phase === "enemy") d += chainMadOf(st, u);
   const hp0 = u.hp;
   u.hp -= d;
   if (u.hp <= 0 && st.team.guts && st.team.guts.turns > 0 && !u.gutsUsed && (!lLock(u) || st.team.guts.exas) && (!st.team.guts.self || st.team.guts.exOwner === u) && (!st.team.guts.unit || st.team.guts.unit === u)) {
@@ -885,7 +895,7 @@ function enemyAction0(st, e, a, phase) {
       if (ks.includes("answer")) { if (st.panel) st.panel.turns = Math.max(0, st.panel.turns - n); else if (st.team.panelSpecial) st.team.panelSpecial.left = (st.team.panelSpecial.left ?? st.team.panelSpecial.turns ?? 1) - n; } // shortcut: 「解答時間」效果＝盤面變換／特殊盤面的剩餘回合；EX-AS 效果沒有獨立狀態，不處理
       log(st, `　${e.pos}：時間跳躍 ${n}（${ks.join("、")}）`); break;
     }
-    case "deathClock": (a.targets ? alive.slice(0, a.targets) : alive).forEach((u) => { if (!u.immune.has("deathTimer")) u.doom = a.turns; }); // EX-AS「指定敵方技能失效：死亡秒針」 log(st, `　${e.pos}：死亡秒針 ${a.turns} 回合`); break; // shortcut: 設定當回合算第 1 回合，第 N 個回合結束倒下，實際時機要實測
+    case "deathClock": (a.targets ? alive.slice(0, a.targets) : alive).forEach((u) => { if (!u.immune.has("deathTimer")) u.doom = a.turns; }); log(st, `　${e.pos}：死亡秒針 ${a.turns} 回合`); break; // 免疫：潛能、EX-AS「指定敵方技能失效：死亡秒針」。shortcut: 設定當回合算第 1 回合，第 N 個回合結束倒下，實際時機要實測
     case "healReverse": st.team.healRev = { src: e, dead0: st.party.filter((u) => u.dead).length }; log(st, `　${e.pos}：回復反轉`); break;
     case "swapAttr": if (st.team.swapImm > 0) { log(st, `　${e.pos}：反轉屬性被「反轉屬性無效」擋下`); break; } alive.filter((x) => x.attrs.length > 1 && !x.swap).forEach((x) => { x.swap = { enemy: true, turns: (a.turns || NOTURN) + 1, mult: 1, orig: x.attrs }; x.attrs = [x.attrs[1], x.attrs[0], ...x.attrs.slice(2)]; }); log(st, `　${e.pos}：反轉屬性（單色不受影響）`); break; // 維基沒寫回合數時預設 99（玩家確認）
     case "restart": restartAllies(st); log(st, `　${e.pos}：重新開始（我方回到任務開始的狀態）`); break;
@@ -897,7 +907,7 @@ function enemyAction0(st, e, a, phase) {
       log(st, `　${e.pos} 死亡時偷竊 ${fmt(a.dmg * curseMult(e))} → 最多 ${fmt(Math.max(...ds, 0))}`);
       break;
     }
-    case "ratioAttack": alive.forEach((u) => { u.hp = Math.max(1, u.hp * (1 - a.pct / 100)); }); log(st, `　${e.pos}：割合 ${a.pct}%`); break;
+    case "ratioAttack": alive.forEach((u) => { u.hp = Math.max(1, u.hp * (1 - a.pct / 100)); if (st.chainMad) hurtAlly(st, u, 0, "enemy", `${e.pos}比例攻擊（連鎖狂化）`, e, true); }); log(st, `　${e.pos}：割合 ${a.pct}%`); break;
     case "healAll": st.enemies.filter((o) => !o.dead).forEach((o) => { o.hp = Math.min(o.maxHp, o.hp + o.maxHp * a.pct / 100); }); log(st, `　${e.pos}：敵全體回復 ${a.pct}%`); break;
     case "healSelf": e.hp = Math.min(e.maxHp, e.hp + e.maxHp * a.pct / 100); break;
     case "reviveAll": st.enemies.filter((o) => o.dead && !o.escaped).forEach((o) => { o.dead = false; o.hp = o.maxHp * a.pct / 100; o.revived = true; o.angry = false; o.actIdx = 0; initEnemyBuffs(o); }); log(st, `　${e.pos}：全體復活`); break;
@@ -1364,9 +1374,9 @@ function rollRand(st, sp) {
 }
 
 // 把 SS 效果的「效果值」乘上 k（雙重施放的第 2 次）。只動數值欄位：pct（數字／分段表／byCounter 上限）、value、eff、各種額外加成；回合數、連擊數、條件門檻不動
-// shortcut: 欄位名單是猜的（pct／value／eff／atk／hp／cap／max／extra／perCount／alt／special／byCounter），新的效果型別有別的欄位名要補
+// shortcut: 欄位名單是猜的（pct／value／eff／atk／hp／cap／max／extra／perCount／alt／special／byCounter／extraByAttrs／caps／perAlive／pctPerK），新的效果型別有別的欄位名要補
 function scaleFx(f, k) {
-  const VAL = new Set(["pct", "value", "eff", "atk", "hp", "flat", "max", "kill", "big", "byCrystals", "v"]), TIER = new Set(["bySsUsed", "byChain", "byColorsTotal"]);
+  const VAL = new Set(["pct", "value", "eff", "atk", "hp", "flat", "max", "kill", "big", "byCrystals", "v", "extraByAttrs", "caps", "perAlive", "pctPerK"]), TIER = new Set(["bySsUsed", "byChain", "byColorsTotal"]);
   const SKIP = new Set(["cond", "who", "filter", "turns", "hits", "attrs", "attr", "type", "target", "ignoreReflect", "count", "dir", "min", "counter", "cap"]);
   const go = (x, key, on) => (typeof x === "number" ? (on ? x * k : x) : Array.isArray(x) ? (TIER.has(key) ? x.map((t) => [t[0], t[1] * k]) : x.map((t) => go(t, key, on))) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([a, v]) => [a, SKIP.has(a) ? v : go(v, a, on || VAL.has(a))])) : x);
   return go(f, "", false);
@@ -1413,7 +1423,7 @@ function ssEffect0(st, u, f, ctx, meta) {
   if (f.turnsPer) f = { ...f, turns: f.turns + f.turnsPer.value * Math.min(f.turnsPer.stages, countWho(st, f.turnsPer.who)) }; // 持續回合隨隊伍中符合的精靈數增加（上限 N 階段）
   switch (f.type) {
     case "limitBreak":
-      st.team.limitBreak = f.turns; st.team.lbMult = f.mult || 2; st.team.lbUnits = lbUnits(st, u, f); st.team.lbAttr = f.self || f.adj ? null : f.attr; // mult：突破極限‧光系列是 1.5／2 倍
+      st.team.limitBreak = f.turns; st.team.lbFor = f.teamAttr; st.team.lbMult = f.mult || 2; st.team.lbUnits = lbUnits(st, u, f); st.team.lbAttr = f.self || f.adj ? null : f.attr; // mult：突破極限‧光系列是 1.5／2 倍
       if (!meta.wasLB) addCharge(st, u, f.selfChargeIfNot);
       break;
     case "statUp": {
@@ -2363,6 +2373,7 @@ export function simulate(run, db, quest, hands, opts = {}) {
     st.enemies ||= []; checkL(st, "開場"); // shortcut: 敵人還沒上場，進 L 的攻擊（神雷）打不到人；有這種隊伍打這種關時再改
     for (const u of st.party) u.hp = maxHp(st, u);
   }
+  st.chainMad = quest.chainMad || null; // 關卡效果「連鎖狂化」：{ dealt, taken }＝每 1 連鎖給予傷害 +dealt%、被打時另扣最大 HP 的 taken%
   st.knowledgeDrive = !!quest.knowledgeDrive; // 知識驅動關卡：答錯 AS 照放、連鎖不變、只是不充能；一般關卡答錯連鎖減半、AS 不發動
   quest.battles.forEach((b, i) => {
     if (opts.onlyBattle && opts.onlyBattle !== i + 1) return;
@@ -2421,5 +2432,5 @@ export function applyStart(st, s) {
 export function questOf(stage, key) {
   const ids = stage.quests[key];
   if (!ids) throw new Error(`關卡 ${stage.id} 沒有任務 ${key}（有：${Object.keys(stage.quests).join("、")}）`);
-  return { name: `${stage.name} ${key}`, battles: ids.map((b) => stage.battles[b]), knowledgeDrive: !!stage.knowledgeDrive, ssReady: !!stage.ssReady, adRank: stage.adRank || null, cats: stage.cats || null };
+  return { name: `${stage.name} ${key}`, battles: ids.map((b) => stage.battles[b]), knowledgeDrive: !!stage.knowledgeDrive, ssReady: !!stage.ssReady, adRank: stage.adRank || null, chainMad: stage.chainMad || null, cats: stage.cats || null };
 }

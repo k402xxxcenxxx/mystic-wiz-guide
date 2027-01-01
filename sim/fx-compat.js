@@ -88,7 +88,7 @@ const FIELDS = { // 主引擎認得的欄位；多出來的一律放棄
   chainAdd: ["value", "cond"], chargeTeam: ["value", "filter", "extra", "cond"], chargeSelf: ["value", "cond"], chargeNeighbors: ["value", "cond"], chargeSide: ["dir", "count", "value", "cond"], chargePerKill: ["value", "max", "self"], chargeUp: ["turns", "cond"],
   teamDamagePct: ["pct", "cond"], selfDamagePct: ["pct", "cond"], hpDrain: ["pct", "flat", "self", "filter", "turns", "cond"], selfSeal: ["turns", "team"], revive: ["pct", "cond"], counter: ["turns", "eff", "extra", "cond", "lowHp"], guts: ["pct", "turns", "cond"], cleanseAilment: [],
   allyFixedDmg: ["value", "who", "attr", "exceptSelf", "not", "cond"], attrSwap: ["who", "turns", "first", "cap", "capAt"], cdReduce: ["per", "by", "min", "counters"], ssReuse: ["to", "uses", "turns"], ssLimit: ["max"], ssAmp: ["value", "turns", "extra"], ssAmpAll: ["value", "turns"],
-  hitCharge: ["counter", "every", "value", "turns", "filter"], stealGuard: ["pct", "who", "self"], accumField: ["who", "turns", "right", "wrong", "cats", "catRight"], limitBreak: ["turns", "attr", "mult", "selfChargeIfNot"], adversity: ["turns"], copySkill: [], chainProtect: ["turns"],
+  hitCharge: ["counter", "every", "value", "turns", "filter"], stealGuard: ["pct", "who", "self"], accumField: ["who", "turns", "right", "wrong", "cats", "catRight"], limitBreak: ["turns", "attr", "mult", "selfChargeIfNot", "teamAttr"], adversity: ["turns"], copySkill: [], chainProtect: ["turns"],
 };
 const known = (f) => keep(f, ["type", ...(FIELDS[f.type] || no("效果 " + f.type))], f.type);
 
