@@ -18,6 +18,7 @@ export const DEFAULT_RULES = {
   enemyAffinity: true,          // 敵人打我方也算屬性相剋 ×1.5／×0.5（實測：偶像ω喵 封魔級 20 筆，雷打水 ×1.5、火打水 ×0.5）
   critMult: 3,                  // 爆擊傷害 3 倍；爆擊無視鐵壁，黃金鐵壁不行（玩家提供）
   critPanel2: 20, critPanel3: 40, // 天然 2 色題 20%、天然 3 色以上（含 ALL）40% 爆擊；轉換出來的題目不附帶（玩家實測，部分關卡如此）
+  chargeOnce: true,             // 技能充填：吃過一次後，到自己放 SS 之前，其他充填效果都無效，只剩答題基本 +1（玩家實戰確認 2027-01-01）。寫「可重複」的和敵人給的除外
   barrierNeedsAll: false,       // 屬性結界：true＝所有顏色都破了才打得進本體（ReReChord3 5-1 王看起來是這樣）；false＝自己那色破了就行（5-2 王）。還沒確認，排手順兩種都要過
   chainMadPerHit: true,         // 關卡效果「連鎖狂化」的所受傷害：true＝敵人每打一下都加（保守）；false＝每位隊友每回合只加一次。沒查到是哪一種
   luckyProc: false,             // 機率類潛能（九死一生 N%、延遲 N%、頭目戰 N% 發動）：false＝只算 100%（保守）；true＝機率 ≥50% 視為必定發動
@@ -886,7 +887,7 @@ function enemyAction0(st, e, a, phase) {
       const imm = alive.filter((u) => u.immune.has("forceAdvance"));
       if (imm.length) log(st, `　${e.pos}：強制前進，被結晶「使強制前進失效」擋下（${imm.map((u) => u.name).join("、")}）`);
       if (imm.length === alive.length) break;
-      advanceUnits(st, a.turns || 1, imm); advanceTeam(st, a.turns || 1); alive.filter((u) => !imm.includes(u)).forEach((u) => addCharge(st, u, a.turns || 1)); log(st, `　${e.pos}：強制前進 ${a.turns || 1} 回合（我方效果前進、SS 充能 +${a.turns || 1}）`); break;
+      advanceUnits(st, a.turns || 1, imm); advanceTeam(st, a.turns || 1); alive.filter((u) => !imm.includes(u)).forEach((u) => addCharge(st, u, a.turns || 1, true)); log(st, `　${e.pos}：強制前進 ${a.turns || 1} 回合（我方效果前進、SS 充能 +${a.turns || 1}）`); break;
     }
     case "timeJump": { // 推進最多 5 種回合效果：敵人・隊友・EX-AS・領域・解答時間
       const n = a.turns || 1, ks = a.targets || ["enemy", "ally", "exas", "field", "answer"];
@@ -936,7 +937,7 @@ function enemyAction0(st, e, a, phase) {
     case "resurrect": e.rez = { pct: a.pct ?? 100, max: a.max ?? 1, wait: a.wait || 0, used: 0 }; break;
     case "hpUp": for (const o of selfOrAll(st, e, a)) { o.baseHp = o.maxHp; o.maxHp += a.value; o.hp += a.value; if (a.turns) o.hpUpTurns = lt(a, phase); } break; // turns：到期（或被時間跳躍推完）HP 回到原本上限
     case "ssTaken": st.enemies.forEach((o) => { o.ssTaken = a.mult; o.asTaken = a.asMult ?? o.asTaken; }); break;
-    case "chargeAllies": alive.filter((u) => !a.attrs || u.attrs.some((x) => a.attrs.includes(x))).forEach((u) => addCharge(st, u, a.value, "怒的加速")); log(st, `　${e.pos}：給我方加速 +${a.value}`); break;
+    case "chargeAllies": alive.filter((u) => !a.attrs || u.attrs.some((x) => a.attrs.includes(x))).forEach((u) => addCharge(st, u, a.value, true)); log(st, `　${e.pos}：給我方加速 +${a.value}`); break;
     case "skillDischarge": alive.forEach((u) => { if (!u.immune.has("skillDischarge") && !inField(st, u)) { u.charge = a.value ? Math.max(0, u.charge - a.value) : 0; u.inL = false; } }); log(st, `　${e.pos}：技能放電（有免疫潛能的不受影響）`); break; // value：技能釋放 N（扣 N）；沒寫＝全部放電
       log(st, `　★ ${e.pos}：詛咒！我方全效果解除、攻擊／HP −${fmt(a.statDown)}`); break;
     case "curse": { // only:"hp"＝只降 HP（實測：偶像ω喵 普通正夢級，面板寫 HP:-2000、攻擊不變）。mode：stat＝詛咒【能力數值】只降能力值、dispel＝詛咒【解除效果】只解除效果、沒寫＝兩者都有
@@ -1228,7 +1229,8 @@ function exChase(st, units) {
   for (const u of units) if (!u.dead && u.inL && u.ex.chase?.length) for (const f of u.ex.chase) ssEffect(st, u, f, ctxOf(st, u), META0(st));
 }
 const inField = (st, u) => st.team.field?.attrs.includes(u.attrs[0]) || st.team.accum?.units.includes(u); // 反轉力場的對象：不受技能充填／放電影響
-function addCharge(st, u, n) { if (!u.dead && !(st.team.accum?.units.includes(u) && !st.baseCharge)) { const c0 = u.charge; u.charge = Math.min(maxCd(u), u.charge + n); if (u.charge !== c0) ev(st, "charge", { tgt: uRef(st, u), amount: u.charge - c0, raw: n }); } }
+function addCharge(st, u, n, repeat) { if (st.rules.chargeOnce && !st.baseCharge && !repeat && n > 0 && !u.dead) { if (u.chargedOnce) return; u.chargedOnce = true; }
+  if (!u.dead && !(st.team.accum?.units.includes(u) && !st.baseCharge)) { const c0 = u.charge; u.charge = Math.min(maxCd(u), u.charge + n); if (u.charge !== c0) ev(st, "charge", { tgt: uRef(st, u), amount: u.charge - c0, raw: n }); } }
 // EX-AS 的答題數類、連鎖數條件：答題前就達成才進 L，這一題的 +1 要到下一回合才算（玩家確認＋ARES 困難 4-2 實測，MECHANICS 2g）。受傷、HP 回滿等條件沒確認，照舊當題判定
 const exBeforeAnswer = (u) => { const c = u.card.lCondition; return !!c && (c.any || c.all || [c]).some((x) => ["answers", "fast", "colorsAnswered", "chain"].includes(x.type)); };
 // defer：只切換成 L（這一題就用 AS2），進 L 時的效果（神雷）先排隊，AS 結算完再 flushL
@@ -1301,7 +1303,7 @@ function useSS(st, u, want) {
   if (ss.parse && ss.parse.status !== "full") st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的 ${ss.name} 只有部分建模${ss.parse.rest ? "（沒算到：" + ss.parse.rest + "）" : ""}`);
   const wasLB = st.team.limitBreak > 0;
   const totalBefore = enemyTotal(st);
-  if (u.ssReuse?.uses > 0 && u.ssReuse.turns > 0) { u.ssReuse.uses--; log(st, `　　${u.name} 使用次數 +1 生效：充能不歸零`); } else { u.charge = 0; u.leaveL = u.inL; } // 放 SS 會離開 L，但這次 SS 的傷害還用 L 的攻擊力算（5-2 T2 天穹實測）
+  if (u.ssReuse?.uses > 0 && u.ssReuse.turns > 0) { u.ssReuse.uses--; log(st, `　　${u.name} 使用次數 +1 生效：充能不歸零`); } else { u.charge = 0; u.leaveL = u.inL; } u.chargedOnce = false; // 放 SS 會離開 L，但這次 SS 的傷害還用 L 的攻擊力算（5-2 T2 天穹實測）
   u.ssCount = (u.ssCount || 0) + 1; // 給「第二次之後縮短回合數」用
   st.ssUsedInBattle++;
   st.ssUsedTotal = (st.ssUsedTotal || 0) + 1;
@@ -1991,7 +1993,7 @@ function answer10(st, ans) {
   if (hits0 < (st.counters?.asHits || 0)) for (const b of st.team.buffs || []) if (b.perHit) b.value = Math.min(b.perHit.cap, b.value + b.perHit.value); // 解答給予傷害 → 強化再提升
   for (const b of st.team.hitCharges || []) { // 「答題攻擊每累計 N 次／N 傷害時技能充填」（可重複）
     const k = Math.floor(((st.counters?.[b.counter] || 0) - b.seen) / b.every);
-    if (k > 0) { b.seen += k * b.every; st.party.filter((x) => attrMatch(b.filter, x)).forEach((x) => addCharge(st, x, b.value * k)); }
+    if (k > 0) { b.seen += k * b.every; st.party.filter((x) => attrMatch(b.filter, x)).forEach((x) => addCharge(st, x, b.value * k, true)); }
   }
   bigCheck(st);
   if (!st.rules.selfDmgPanelBeforeAS) selfDmg();
@@ -2194,11 +2196,11 @@ function asEffect0(st, u, f, ctx, target, mult) {
       break;
     }
     case "asSelfCost": u.hp = Math.max(1, u.hp - ownLoss(st, u, maxHp(st, u) * f.pct / 100, "as")); break; // shortcut: 至少剩 1 HP（同 asTeamCost），要算 AS 自殺時再改
-    case "asSelfCharge": addCharge(st, u, pick(f.value, ctx)); break;
+    case "asSelfCharge": addCharge(st, u, pick(f.value, ctx), true); break; // 每題都加（實測：5-2 拉吉特），不受 chargeOnce 限制
     case "asGuts": st.party.forEach((x) => { x.asGuts = 0; }); u.asGuts = f.pct; // 隊伍只留最後施放的一個（玩家確認）
  log(st, `　　${u.name} 賦予自己起死回生 ${f.pct}%`); break;
     case "asPartyReduce": st.team.asReduce = asBoostOf(u, ctx, st).reduce + Math.min(f.cap, pick(f.value, ctx) * Math.min(ctx.attrCount, f.stages)) + extraSum(st, u, f.extra, "eff", ctx.colors) + perCountSum(st, f.perCount, u); break; // 隊長加成不受 cap 限制
-    case "asChargeRight": { const r = st.party[u.slot + 1]; if (r) addCharge(st, r, pick(f.value, ctx)); break; } // 右方相鄰隊友技能充填（沒有則無效）
+    case "asChargeRight": { const r = st.party[u.slot + 1]; if (r) addCharge(st, r, pick(f.value, ctx), true); break; } // 右方相鄰隊友技能充填（沒有則無效）
     case "asAllyBlock": st.team.allyBlock = (f.upgrade && condOK(st, u, f.upgrade.cond) ? f.upgrade.value : pick(f.value, ctx)) + perCountSum(st, f.perCount, u); st.team.allyBlockTurns = f.turns; st.team.allyBlockMode = "subtract"; st.team.allyBlockSS = false; st.team.allyBlockOnly = f.self && !(f.teamAt && condOK(st, u, f.teamAt)) ? u : null; break; // AS 給的阻隔：L 狀態也吃得到（5-2 純粹夢魔實測）
     case "asChain": break; // answer10 在所有 AS 之前先加（5-2 T3：排在前面的隊友也吃到）； // EX-AS「增加連鎖數（持續 1 回合）」：只加在當回合的 AS 傷害，不計入敵人看的連鎖數（5-1 實戰第 2 戰沒有被 C≥10 詛咒）
     case "asChainAdd": addChain(st, pick(f.value, ctx)); break; // AS 賦予增加連鎖數：答題後直接加到連鎖（shortcut: 立刻生效，不分到下一題）
@@ -2211,7 +2213,7 @@ function asEffect0(st, u, f, ctx, target, mult) {
       const tg = st.party.filter((x) => !x.dead && attrMatch(f.filter, x)); tg.forEach((x) => (st.team.covers ||= []).push({ unit: x, pct: f.pct, turns: 1 }));
       log(st, `　　${tg.map((x) => x.name).join("、") || "無人"} 來自隊友的傷害最多 MAXHP ${f.pct}%`); break;
     }
-    case "asChargeLeft": { const l = st.party[u.slot - 1]; if (l && !l.dead) addCharge(st, l, pick(f.value, ctx)); break; } // 左方相鄰隊友技能充填（沒有則無效；可重複＝每次都加）
+    case "asChargeLeft": { const l = st.party[u.slot - 1]; if (l && !l.dead) addCharge(st, l, pick(f.value, ctx), true); break; } // 左方相鄰隊友技能充填（沒有則無效；可重複＝每次都加）
     case "asTeamBuffMult": case "asRepeat": break; // 由 answer() 讀取（強化攻擊倍數／發動次數）
     case "asRightNeighborMult": break; // 由 answer() 對右邊隊友套用
     case "note": break;

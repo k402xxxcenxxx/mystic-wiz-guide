@@ -59,3 +59,9 @@ test("波賽頓Ⅱ 融合多重魔術(全體)：持有的每種屬性各 2 下�
   const r = play([unit({ attr: ["水", "光"], ss1: P })], { attr: "無" }, [{ ss: [{ pos: 1, which: 1 }], answer: null }]), h = r.events.filter((e) => e.kind === "damage" && e.src?.side === "ally");
   assert.deepEqual(h.map((e) => e.attr), ["水", "水", "光", "光"]); assert.equal(Math.round(h[0].amount), Math.round(h[0].mods.基礎攻擊 * 6 / 2));
 });
+
+test("技能充填不重複：吃過一次後只剩答題 +1，放 SS 後重新計（玩家實戰：4-3 畢雷斯）", () => {
+  const G = { name: "充填", cd: 0, fx: [{ type: "chargeTeam", value: 2 }] }, X = { name: "大招", cd: 9, fx: [] }, two = { ss: [{ pos: 1, which: 1 }, { pos: 1, which: 1 }], answer: { color: "雷" } };
+  const charge = (rules) => play([unit({ ss1: G }), unit({ ss1: X })], {}, [two], {}, rules).st.party[1].charge;
+  assert.equal(charge({}), 3); assert.equal(charge({ chargeOnce: false }), 5);
+});
