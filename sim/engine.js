@@ -18,6 +18,7 @@ export const DEFAULT_RULES = {
   enemyAffinity: true,          // 敵人打我方也算屬性相剋 ×1.5／×0.5（實測：偶像ω喵 封魔級 20 筆，雷打水 ×1.5、火打水 ×0.5）
   critMult: 3,                  // 爆擊傷害 3 倍；爆擊無視鐵壁，黃金鐵壁不行（玩家提供）
   critPanel2: 20, critPanel3: 40, // 天然 2 色題 20%、天然 3 色以上（含 ALL）40% 爆擊；轉換出來的題目不附帶（玩家實測，部分關卡如此）
+  barrierNeedsAll: false,       // 屬性結界：true＝所有顏色都破了才打得進本體（ReReChord3 5-1 王看起來是這樣）；false＝自己那色破了就行（5-2 王）。還沒確認，排手順兩種都要過
   chainMadPerHit: true,         // 關卡效果「連鎖狂化」的所受傷害：true＝敵人每打一下都加（保守）；false＝每位隊友每回合只加一次。沒查到是哪一種
   luckyProc: false,             // 機率類潛能（九死一生 N%、延遲 N%、頭目戰 N% 發動）：false＝只算 100%（保守）；true＝機率 ≥50% 視為必定發動
   subAttrMult: 0.5,             // 複屬性 AS 副屬性那一輪的傷害倍率（5-2 T3：伊萊恩闇／雷 ≈0.53、幫手光 ≈0.56、拉吉特 ≈0.47；推定 0.5）
@@ -363,7 +364,7 @@ function hitEnemy(st, e, raw, attr, kind, opts = {}) {
   }
   // 屬性結界（數值型）：打到的屬性扣自己那份。沒有對應結界的屬性，在結界全破之前傷害都是 0（實測：ReReChord3 5-1 王，火＋光結界擋下闇，光也打破後闇才進本體）；
   // 自己那份已經打破的屬性照舊打得進去（實測：5-2 王，雷結界破了、別的還在，神雷扣到血）。兩筆是否同一條規則還沒確認，見 QUESTIONS
-  if (!bypass && (b?.value > 0 || !e.barrierBroken?.[attr] && Object.values(e.barrier).some((x) => x.value > 0))) {
+  if (!bypass && (b?.value > 0 || (st.rules.barrierNeedsAll || !e.barrierBroken?.[attr]) && Object.values(e.barrier).some((x) => x.value > 0))) {
     const own = b?.value > 0, absorbed = own ? Math.min(b.value, d) : d;
     if (own) { b.value -= absorbed; if (b.value <= 0) { delete e.barrier[attr]; (e.barrierBroken ||= {})[attr] = true; } }
     blk.push({ by: "結界", amount: absorbed, note: own ? `剩 ${fmt(Math.max(0, b.value))}` : "別的屬性還沒打破" });
@@ -1376,7 +1377,7 @@ function rollRand(st, sp) {
 // 把 SS 效果的「效果值」乘上 k（雙重施放的第 2 次）。只動數值欄位：pct（數字／分段表／byCounter 上限）、value、eff、各種額外加成；回合數、連擊數、條件門檻不動
 // shortcut: 欄位名單是猜的（pct／value／eff／atk／hp／cap／max／extra／perCount／alt／special／byCounter／extraByAttrs／caps／perAlive／pctPerK），新的效果型別有別的欄位名要補
 function scaleFx(f, k) {
-  const VAL = new Set(["pct", "value", "eff", "atk", "hp", "flat", "max", "kill", "big", "byCrystals", "v", "extraByAttrs", "caps", "perAlive", "pctPerK"]), TIER = new Set(["bySsUsed", "byChain", "byColorsTotal"]);
+  const VAL = new Set(["pct", "value", "eff", "atk", "hp", "flat", "max", "kill", "big", "byCrystals", "v", "extraByAttrs", "caps", "perAlive", "pctPerK", "perAttr"]), TIER = new Set(["bySsUsed", "byChain", "byColorsTotal"]);
   const SKIP = new Set(["cond", "who", "filter", "turns", "hits", "attrs", "attr", "type", "target", "ignoreReflect", "count", "dir", "min", "counter", "cap"]);
   const go = (x, key, on) => (typeof x === "number" ? (on ? x * k : x) : Array.isArray(x) ? (TIER.has(key) ? x.map((t) => [t[0], t[1] * k]) : x.map((t) => go(t, key, on))) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([a, v]) => [a, SKIP.has(a) ? v : go(v, a, on || VAL.has(a))])) : x);
   return go(f, "", false);
@@ -1528,7 +1529,8 @@ function ssEffect0(st, u, f, ctx, meta) {
       if (f.escalate) { u.escalate = (u.escalate ?? -1) + 1; pct *= f.escalate.mult ** Math.min(u.escalate, f.escalate.max); } // 激化：每用一次 ×N
       const leaveOne = (f.leaveOneUnder && meta.totalBefore < f.leaveOneUnder) || (f.leaveOneExtra != null && (st.counters?.extraDmg || 0) < f.leaveOneExtra); // leaveOneExtra：答題攻擊累積追加傷害量未滿 N（任務累計）
       const uCaps = (f.extraByUnify?.alt || []).reduce((c, x) => (condOK(st, u, x.cond) ? (payChain(st, x.cond), x.caps) : c), f.extraByUnify?.caps); // 條件成立時換成另一組上限
-      const attrs = (f.attrs || [f.attr]).map((a) => (a === "self" ? u.attrs[0] : a === "sub" ? u.attrs[1] : a)).filter(Boolean);
+      if (f.perAttr) pct += f.perAttr * ctx.attrCount; // 融合多重魔術：各屬性傷害 N×屬性數
+      const attrs = (f.attrs === "party" ? ["火", "水", "雷", "光", "闇"].filter((a) => st.party.some((x) => x.attrs.includes(a))) : f.attrs || [f.attr]).map((a) => (a === "self" ? u.attrs[0] : a === "sub" ? u.attrs[1] : a)).filter(Boolean);
       let hits = pick(f.hits ?? 1, ctx) || 1;
       if (f.hitsByNeighbor) hits += f.hitsByNeighbor[sameNeighbors(st, u) - 1] ?? 0; // 鄰近同屬性隊友 1／2 名多幾連擊（總倍率不變）
       if (f.hitsByK) { hits = Math.max(1, Math.min(f.hitsByK, u.k ?? meta.ss.cd)); pct *= hits; } // 詠唱多重：連擊數＝答對數，效果值是每一擊

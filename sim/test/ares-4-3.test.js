@@ -46,3 +46,16 @@ test("4-3 關卡：三戰、帶連鎖狂化", () => {
   const q = questOf(loadStage("ares-blazing-hard-4-3"), "4-3");
   assert.equal(q.battles.length, 3); assert.deepEqual(q.chainMad, { dealt: 1, taken: 2 });
 });
+
+test("屬性結界：barrierNeedsAll＝五色全破才進本體；關掉＝自己那色破了就行", () => {
+  const foe = { preemptive: [{ type: "barrier", mode: "amount", value: 1, attrs: ["水", "雷"] }] }, shot = { ss: [{ pos: 1, which: 1 }, { pos: 2, which: 1 }], answer: null };
+  const second = (rules) => hits(play([unit({ ss1: NUKE }), unit({ ss1: NUKE })], foe, [shot], {}, rules))[1];
+  assert.equal(second({ barrierNeedsAll: true }), 0); assert.ok(second({}) > 0);
+});
+
+test("波賽頓Ⅱ 融合多重魔術(全體)：持有的每種屬性各 2 下，2 下合計 300×屬性數", () => {
+  const P = ss("無視技能反彈，依照隊伍中持有的屬性對敵方全體造成連續傷害（各屬性連擊數：2），再依照隊伍中持有的屬性數提升傷害（各屬性傷害：300×屬性數）", "融合多重魔術(全體)");
+  assert.equal(P.parse?.status ?? P.status, "full");
+  const r = play([unit({ attr: ["水", "光"], ss1: P })], { attr: "無" }, [{ ss: [{ pos: 1, which: 1 }], answer: null }]), h = r.events.filter((e) => e.kind === "damage" && e.src?.side === "ally");
+  assert.deepEqual(h.map((e) => e.attr), ["水", "水", "光", "光"]); assert.equal(Math.round(h[0].amount), Math.round(h[0].mods.基礎攻擊 * 6 / 2));
+});
