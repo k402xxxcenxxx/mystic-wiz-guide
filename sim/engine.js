@@ -350,7 +350,8 @@ function hitEnemy(st, e, raw, attr, kind, opts = {}) {
   if (kind !== "fixed") gaugeHit(st, attr); // 計量表的「擊中」：被屬性吸收的那擊不算；鐵壁壓成 1、阻隔／結界擋下的都照算（玩家確認）
   if (e.ironwall && !opts.pierceIronwall && !opts.ignoreDef) { if (d > 1) blk.push({ by: "鐵壁", amount: d - 1, note: "降為 1" }); d = Math.min(d, 1); } // 鐵壁：每次傷害降為 1（不是 0）
   const b = e.barrier[attr] || e.barrier["任"]; // 任＝多層防護（關卡資料寫 attrs:["任"]）：不分屬性，每一下扣 1 層（實測：塔 9、10）
-  const bypass = opts.ignoreDef || opts.pierceBarrier || (kind === "fixed" && !st.rules.fixedDmgHitsBarrier);
+  const isWall = e.barrier["任"]?.mode === "amount"; // 防護牆：不分屬性的數值型。AS 要寫明「貫穿防護牆」才打得進去，只貫穿多層防護的不行（實測：ARES 4-2 青龍偃月刀 0）
+  const bypass = opts.ignoreDef || (isWall && opts.pierceWall !== undefined ? opts.pierceWall : opts.pierceBarrier) || (kind === "fixed" && !st.rules.fixedDmgHitsBarrier);
   // 屬性多重結界：還剩任一屬性的層數就擋下所有傷害；打到的屬性消掉自己那層，全部消完才破（實測 5-2 第 1 戰，玩家說明）
   if (!bypass && Object.values(e.barrier).some((x) => x.mode === "layers" && x.value > 0)) {
     if (b?.mode === "layers" && b.value > 0) b.value -= 1;
@@ -508,6 +509,7 @@ function checkAnger(st, e) {
     (c.type === "ssUsed" && st.ssUsedInBattle >= c.value) ||
     (c.type === "chainAtLeast" && st.chain >= c.value) ||
     (c.type === "chainAtMost" && st.turn > 0 && st.chain <= c.value) ||
+    (c.type === "mainAttrAtMost" && st.party.filter((x) => !x.dead && x.attrs[0] === c.attr).length <= c.value) || // 主屬性 X 的精靈 ≤N（反轉、倒下都算）
     (c.type === "catsAtLeast" && c.cats.reduce((n, k) => n + (st.counters?.["cat:" + k] || 0), 0) >= c.value) || // 某幾類題目的總答題數（任務累計）
     (c.type === "turnEnd" && st.turnEnding && st.turn >= c.value) || // shortcut: 回合結束檢查點只在 turnEnd 階段，錯過就等下一個回合結束
     (c.type === "turnAtLeast" && st.turn >= c.value);
@@ -523,7 +525,7 @@ function checkAnger(st, e) {
   for (const a of e.anger.preemptive || []) enemyAction(st, e, a, "anger");
 }
 function describeCond(c) {
-  return { hpBelowPct: `HP 低於 ${c.value}%`, deadCount: `${c.value} 隻倒下`, oneDied: "有同伴倒下", ssUsed: `本戰第 ${c.value} 次 SS`, chainAtLeast: `連鎖 ≥${c.value}`, chainAtMost: `連鎖 ≤${c.value}`, catsAtLeast: `${c.cats?.join("、")}類答題 ≥${c.value}`, turnEnd: `第 ${c.value} 回合結束`, turnAtLeast: `回合數 ≥${c.value}` }[c.type] || c.type;
+  return { mainAttrAtMost: `主屬性${c.attr} ≤${c.value} 名`, hpBelowPct: `HP 低於 ${c.value}%`, deadCount: `${c.value} 隻倒下`, oneDied: "有同伴倒下", ssUsed: `本戰第 ${c.value} 次 SS`, chainAtLeast: `連鎖 ≥${c.value}`, chainAtMost: `連鎖 ≤${c.value}`, catsAtLeast: `${c.cats?.join("、")}類答題 ≥${c.value}`, turnEnd: `第 ${c.value} 回合結束`, turnAtLeast: `回合數 ≥${c.value}` }[c.type] || c.type;
 }
 
 // ---------- 條件（技能說明裡的「N連鎖以上時」「剩餘HP…」等）----------
@@ -534,6 +536,7 @@ export function condOK(st, u, cond, colors = 1) {
   const hpPct = (cond.atCast || st.chainPaid) && u.hpAtCast != null ? u.hpAtCast : (u.hp / maxHp(st, u)) * 100; // atCast＝「本技能發動時HP比例」：用 SS 開始前的 HP（useSS 記下），效果執行中 HP 變了也不影響分段
   if (cond.chainAtLeast != null && st.chain < cond.chainAtLeast) return false;
   if (cond.consumeChain != null && st.chain < cond.consumeChain && !st.chainPaid?.has(cond.consumeChain)) return false;
+  if (cond.duel && !duelOf(u)) return false; // 決鬥狀態
   if (cond.limitBreak && !(st.team.limitBreak > 0)) return false; // 突破極限狀態
   if (cond.hpBelow != null && hpPct > cond.hpBelow) return false;
   if (cond.hpAbove != null && hpPct < cond.hpAbove) return false;
@@ -1936,7 +1939,8 @@ function answer10(st, ans) {
     if (!as) continue;
     const hitsBefore = st.counters?.asHits || 0, cnt0 = { ...st.counters };
     let ex = u.exas && u.inL ? u.ex.mods : null; // EX-AS 模式 L 期間：全體化／連續化／貫穿／加重傷害（進 L 當題就生效）
-    if (ex?.when) { ex = { ...ex }; for (const w of ex.when) if (condOK(st, u, w.cond, colors)) { if (w.pierce) ex.pierce = Object.fromEntries(Object.keys({ ...ex.pierce, ...w.pierce }).map((k) => [k, !!(ex.pierce?.[k] || w.pierce[k])])); if (w.all) ex.all = true; if (w.eff) ex.eff = (ex.eff || 0) + w.eff; } } // EX-AS 條件式：達門檻才貫穿／全體化／加重
+    if (ex?.timesV) ex = { ...ex, times: pick(ex.timesV, ctxOf(st, u)) };
+    if (ex?.when) { ex = { ...ex }; for (const w of ex.when) if (condOK(st, u, w.cond, colors)) { if (w.pierce) ex.pierce = Object.fromEntries(Object.keys({ ...ex.pierce, ...w.pierce }).map((k) => [k, !!(ex.pierce?.[k] || w.pierce[k])])); if (w.all) ex.all = true; if (w.times) ex.times = w.times; if (w.chain) ex.chainTemp = (ex.chainTemp || 0) + w.chain; if (w.eff) ex.eff = (ex.eff || 0) + w.eff; } } // EX-AS 條件式：達門檻才貫穿／全體化／加重
     const ctx = { ...ctxOf(st, u), colors, cols, asType: as.type, ex };
     if (ex) {
       ctx.exEff = (ex.eff || 0) + (ex.effV ? pick(ex.effV, ctx) : 0) + (ex.effCounter || []).reduce((a, b) => a + b.max * Math.min(1, counterVal(st, b) / b.cap), 0) + (ex.effChainAt && st.chain >= ex.effChainAt.n ? ex.effChainAt.eff : 0) + (ex.effHp && (u.hp / maxHp(st, u) >= ex.effHp.pct / 100) !== !!ex.effHp.below ? ex.effHp.eff : 0) + (ex.effAbn && condOK(st, u, { abnormal: true }) ? ex.effAbn : 0); // shortcut: 「剩餘HP」＝自己的 HP 比例
@@ -1959,6 +1963,7 @@ function answer10(st, ans) {
     ctx.extraEff = extras.reduce((a, x) => a + x.eff, 0);
     // 「發動左方相鄰精靈的答題技能」：把左邊隊友的 AS 效果當成自己的來算（shortcut: 以自己的攻擊力／條件結算；左邊的強化攻擊 asTeamBuff 不重複發動；左邊也是 copy 或已倒下則無效）
     const fxs = as.fx.flatMap((f) => (f.type === "asCopyLeft" ? (left && !left.dead ? (asOf(left)?.fx || []).filter((g) => g.type !== "asCopyLeft") : []) : [f]));
+    mergeHits(st, u, fxs, st.asAutoTarget ? autoTargetFor(st, u.attrs[0]) : target, colors);
     if (st.rules.basicAttack && !fxs.some((f) => f.type === "asDamage" && condOK(st, u, f.cond, colors))) fxs.push({ type: "asDamage", target: "single", eff: 0 }); // 沒有攻擊類 AS（或條件沒成立）也會打一下：效果值 0，吃隊友強化（實測：塔 1～3、7，庫耶斯 2-1 賽羅）
     const asPrev = st.cur; st.cur = ev(st, "cast", { src: uRef(st, u), cause: u.exas ? "EX-AS" : "AS", causeType: u.exas ? "EX-AS" : "AS", note: as.text, fx: fxs.map((g) => g.type), parent: asPrev?.id ?? null, mods: { 倍率: mult, 連鎖: st.chain, 發動次數: times } }); // 事件：這位精靈的答題技能
     for (let k = 0; k < times; k++) for (const f of fxs) if (f.type !== "asTeamBuff" && !(early.has(u) && EARLY.includes(f.type) && as.fx.includes(f))) asEffect(st, u, f, ctx, duelOf(u) || target, mult);
@@ -2098,6 +2103,18 @@ function* hopTargets(st, first, attr, n) {
     yield !st.asAutoTarget && !first.dead ? first : pool[(Math.max(0, pool.indexOf(first)) + i) % pool.length];
   }
 }
+// 同一次 AS 的多段單體傷害（「提升傷害 A」＋「特效 N 連擊 B」）合成一擊：效果值相加、下數取連擊那段（實測：ARES 4-2 履歷，孔秋每次 AS 3 下、青龍 1 下）
+// shortcut: 只合併單純的單體段；帶吸收、低血加成、種族特效等的照舊分開打，有實測再放寬。沒集火時「只打某屬性」用主屬性的自動目標判斷
+const MERGE_KEYS = new Set(["type", "target", "eff", "cond", "extra", "hits", "onlyAttr", "byCounter", "perCount"]);
+function mergeHits(st, u, fxs, e, colors) {
+  const all = fxs.filter((f) => f.type === "asDamage");
+  if (all.length < 2 || !e || all.some((f) => (f.target && f.target !== "single") || Object.keys(f).some((k) => !MERGE_KEYS.has(k)) || f.onlyAttr?.party)) return;
+  const on = all.filter((f) => condOK(st, u, f.cond, colors) && (!f.onlyAttr || !!f.onlyAttr.except !== f.onlyAttr.attrs.includes(e.attr)));
+  if (on.length < 2) return;
+  const main = on.find((f) => f.hits) || on[0], at = fxs.indexOf(all[0]), rest = fxs.filter((f) => f.type !== "asDamage");
+  rest.splice(fxs.slice(0, at).filter((f) => f.type !== "asDamage").length, 0, { ...main, onlyAttr: undefined, cond: undefined, plus: on.filter((f) => f !== main) });
+  fxs.splice(0, fxs.length, ...rest);
+}
 function asEffect(st, u, f, ctx, target, mult) {
   const n0 = st.events.length;
   asEffect0(st, u, f, ctx, target, mult);
@@ -2120,7 +2137,9 @@ function asEffect0(st, u, f, ctx, target, mult) {
       if (f.raceBonus && f.raceBonus.races.includes(u.card.race)) eff += f.raceBonus.eff;
       if (f.perDead) eff += f.perDead * st.party.filter((x) => x.dead).length;            // 悲嘆的憤怒
       if (f.perRace) eff += (f.perRace.leaderEff && u.slot === 0 ? f.perRace.leaderEff : f.perRace.eff) * st.party.filter((x) => !x.dead && f.perRace.races.includes(x.card.race)).length; // 種族數攻擊
-      const alt = f.hitsIf && condOK(st, u, f.hitsIf.cond), hits0 = alt ? f.hitsIf.hits : pick(f.hits ?? 1, ctx), hits = alt ? hits0 : hits0 + perCountHits(st, f.perCount, u) + asBoostOf(u, ctx, st).hits; // hitsIf：條件成立時連擊數改成 N
+      const alt = f.hitsIf && condOK(st, u, f.hitsIf.cond), combo = ctx.ex?.combo && pick(ctx.ex.combo, ctx), hits0 = alt ? f.hitsIf.hits : pick(f.hits ?? 1, ctx) * (combo ? combo.hits : 1), hits = alt ? hits0 : hits0 + perCountHits(st, f.perCount, u) + asBoostOf(u, ctx, st).hits; // hitsIf：條件成立時連擊數改成 N
+      if (combo) eff += combo.eff;
+      for (const g of f.plus || []) eff += pick(g.eff, ctx) + extraSum(st, u, g.extra, "eff", ctx.colors) + perCountSum(st, g.perCount, u) + (g.byCounter || []).reduce((a, b) => a + b.max * Math.min(1, counterVal(st, b) / b.cap), 0); // mergeHits 併進來的段
       const selfMult = f.selfMult ? pick(f.selfMult, ctx) : 1;
       let tot = 0, targets;
       const nd = noDefOf(st, u, true); // 無防禦（含只管答題攻擊的貫穿）
@@ -2145,7 +2164,7 @@ function asEffect0(st, u, f, ctx, target, mult) {
         // 鐵壁：只有爆擊打得進去（期望值＝爆擊率×爆擊傷害）；黃金鐵壁連爆擊也擋
         const pierce = nd ? { ...ctx.ex?.pierce, ...Object.fromEntries(Object.keys(nd.pierce).map((k) => [k, true])) } : ctx.ex?.pierce; // 無防禦＋EX-AS 貫穿：只無視寫到的那一類（防禦／阻隔傷害；屬性吸收沒模擬），鐵壁、結界照擋
         const wall = e.ironwall && e.ironwall !== "gold" && cp > 0 && !pierce?.iron, hraw = wall ? raw / (1 + cp / 100 * (st.rules.critMult - 1)) * st.rules.critMult * cp / 100 : raw;
-        for (let i = 0; i < (hop ? 1 : hits); i++) { const d = hitEnemy(st, e, hraw * pass / hits0, atA, "as", { pierceBarrier: f.pierceBarrier || pierce?.barrier, pierceIronwall: wall || pierce?.iron, pierce, phase: "answer", by: u, mods: { 基礎攻擊: atkOf(st, u), 效果值: eff + sp, 連鎖: st.chain + (st.team.chainTemp || 0), 爆擊率: cp, 爆擊期望: 1 + cp / 100 * (st.rules.critMult - 1), 連擊: hits, ...(pass !== 1 ? { 副屬性: pass } : {}), ...(mult !== 1 ? { AS倍率: mult } : {}), ...(split > 1 ? { 平分: split } : {}), ...(wall ? { 鐵壁爆擊: true } : {}) } }); tot += d; if (d > 0) { count(st, "asHits", 1); count(st, "extraDmg", d * (eff + sp) / (100 + eff + sp)); } /* 追加傷害＝效果值（加重）那段：shortcut: 以效果值占 (100+效果值) 的比例拆，連鎖／爆擊倍率照比例分；要精準再拆基礎段 */ for (const t of [1e5, 1.3e5, 1.5e5, 2e5, 2.5e5]) if (d >= t) count(st, "big" + t, 1); }
+        for (let i = 0; i < (hop ? 1 : hits); i++) { const d = hitEnemy(st, e, hraw * pass / hits0, atA, "as", { pierceBarrier: f.pierceBarrier || pierce?.barrier, pierceWall: !!(f.pierceBarrier || pierce?.wall), pierceIronwall: wall || pierce?.iron, pierce, phase: "answer", by: u, mods: { 基礎攻擊: atkOf(st, u), 效果值: eff + sp, 連鎖: st.chain + (st.team.chainTemp || 0), 爆擊率: cp, 爆擊期望: 1 + cp / 100 * (st.rules.critMult - 1), 連擊: hits, ...(pass !== 1 ? { 副屬性: pass } : {}), ...(mult !== 1 ? { AS倍率: mult } : {}), ...(split > 1 ? { 平分: split } : {}), ...(wall ? { 鐵壁爆擊: true } : {}) } }); tot += d; if (d > 0) { count(st, "asHits", 1); count(st, "extraDmg", d * (eff + sp) / (100 + eff + sp)); } /* 追加傷害＝效果值（加重）那段：shortcut: 以效果值占 (100+效果值) 的比例拆，連鎖／爆擊倍率照比例分；要精準再拆基礎段 */ for (const t of [1e5, 1.3e5, 1.5e5, 2e5, 2.5e5]) if (d >= t) count(st, "big" + t, 1); }
         if (hop) met.add(e); else counterBack(st, e, u);
       }
       for (const e of met) counterBack(st, e, u);

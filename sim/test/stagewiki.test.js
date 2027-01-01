@@ -542,6 +542,17 @@ test("單挑：達成後只燈亮，手順「NP單挑」才進入決鬥，對象
   go("1P單挑→答題"); assert.equal(u.duelE.pos, "右");
 });
 
+test("ARES 困難 4-2：全火不怒；主屬性火 ≤4 名就怒；維基寫法轉得出來", async () => {
+  const { loadStage } = await import("../load-node.js"); const { questOf, simulate } = await import("../engine.js"); const { templates, enemyFromCard } = await import("../stagewiki.js");
+  const q = questOf(loadStage("ares-blazing-hard-4-2"), "4-2"), card = (id, attr) => ({ id, name: "卡" + id, short: "卡" + id, attr: [attr], race: "戰士", base: { hp: 1e6, atk: 1 }, potentials: [], as1: { fx: [] } });
+  const db = { cards: { 1: card(1, "火"), 2: card(2, "水") }, crystals: {} }, go = (ids) => simulate({ team: ids.map((card) => ({ card, pots: 0 })) }, db, q, [[{ ss: [], answer: { color: "火" } }]]).battles[0].turns[0].enemies[0].angry;
+  const { fmtTurn, parseTurn } = await import("../stagewiki.js"), w = q.battles[0].enemies[0];
+  for (const t of [[w.preemptive[2]], w.cycle[1], w.anger.preemptive]) assert.deepEqual(parseTurn(fmtTurn(t)), t); // 關卡編輯器文字格式來回不變
+  assert.equal(go([1, 1, 1, 1, 1]), false); assert.equal(go([1, 1, 1, 1, 2]), true);
+  const e = enemyFromCard(templates("{{關卡數據/卡片|hp=1|cd=1|note={{Monster/Skill|先制|{{Monster/Skill|防護牆|100}}}}{{Monster/Skill|憤怒|隊伍中主屬性為火的卡片≦4|buff_round=∞}}}}").list[0]);
+  assert.deepEqual(e.anger?.cond, { type: "mainAttrAtMost", attr: "火", value: 4 });
+});
+
 test("刻印「強敵出現」：有 boss:true 的敵人就在開戰時算", () => {
   const db = { cards: { 1: { id: 1, name: "甲", short: "甲", attr: ["火"], race: "戰士", base: { hp: 1000, atk: 1 }, potentials: [{ fx: [{ type: "onBossEnter", fx: [{ type: "chargeTeam", value: 999 }] }] }], ss1: { name: "s", cd: 5, fx: [] } } }, crystals: {} };
   const st = buildParty({ team: [{ card: 1, pots: 1 }] }, db);

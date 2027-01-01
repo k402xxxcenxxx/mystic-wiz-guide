@@ -401,7 +401,18 @@ export function parseExEffect(text) {
   if (exMain) { const left = triple(exMain.startsWith("賦予") ? exMain : "賦予" + exMain, out.exItems, out.items.map((x) => x.k)); if (left) out.rest.push(left); }
   // 條件式（mods.when）：達到門檻（累計承受傷害次數／任務累計顏色數）才「貫穿…／AS範圍轉為全體化／再加重傷害」，引擎 exWhen 每題判斷；分段傷害（上限值：N次M）＝線性累計（mods.effCounter，同 SS 的 byCounter）
   const PNAME = "防禦|阻隔傷害|屬性吸收|鐵壁防禦|多層防護|防護牆|屬性免疫";
-  const pierceOf = (l) => ({ def: /(?<!鐵壁)防禦/.test(l), block: /阻隔/.test(l), absorb: /吸收/.test(l), ...(/鐵壁/.test(l) ? { iron: true } : {}), ...(/多層防護/.test(l) ? { barrier: true } : {}) });
+  const pierceOf = (l) => ({ def: /(?<!鐵壁)防禦/.test(l), block: /阻隔/.test(l), absorb: /吸收/.test(l), ...(/鐵壁/.test(l) ? { iron: true } : {}), ...(/多層防護/.test(l) ? { barrier: true } : {}), ...(/防護牆/.test(l) ? { wall: true } : {}) });
+  // 連續攻擊（芙洛琳）：每次 AS 拆成 N 下，效果值平分（實測：ARES 4-2 第 5 回合 3 次 AS × 5 下）
+  take(/依照答題攻擊給予敵人傷害的次數連續攻擊敵方單體（效果值：(\d+)次、?(\d+)，(\d+)次以上：(\d+)次、?(\d+)，(\d+)次以上：(\d+)次、?(\d+)）/, (a) => { const n = a.map(Number); out.mods.combo = { byAsHits: [[0, { hits: n[1], eff: n[2] }], [n[3], { hits: n[4], eff: n[5] }], [n[6], { hits: n[7], eff: n[8] }]] }; });
+  let crysEff = null;
+  take(/依照裝備中的潛在結晶數發動多次AS，並加重傷害（0個：(\d+)、(\d+)次，1個：(\d+)、(\d+)次，2個以上：(\d+)、(\d+)次）/, (a) => { crysEff = [a[1], a[3], a[5]].map(Number); out.mods.timesV = { byCrystals: [a[2], a[4], a[6]].map(Number) }; });
+  // 題目類別條件（孔秋）
+  take(/，?如果答題類型是動漫和遊戲・生活常識，?則額外貫穿多層防護/, () => { (out.mods.when ||= []).push({ cond: { catIn: ["動", "生"] }, pierce: { barrier: true } }); });
+  take(/，?如果答題類型是動漫和遊戲・生活常識，?則發動(\d+)次AS/, (a) => { (out.mods.when ||= []).push({ cond: { catIn: ["動", "生"] }, times: Number(a[1]) }); });
+  // 青龍偃月刀：多屬性弱化、決鬥時較大、N 連鎖再貫穿＋加重
+  take(/賦予敵方單體([火水雷光闇](?:[、・][火水雷光闇])+)屬性弱化(\d+)回合（效果值：(\d+)(?:，處於決鬥狀態時：(\d+))?）/, (a) => { for (const at of a[1].split(/[、・]/)) out.fx.push({ type: "attrWeaken", attr: at, value: Number(a[3]), turns: Number(a[2]), keepTurns: true, one: true, ...(a[4] ? { extra: [{ cond: { duel: true }, value: a[4] - a[3] }] } : {}) }); });
+  take(/賦予增加連鎖數的效果（效果值：(\d+)，處於決鬥狀態時：(\d+)）/, (a) => { out.mods.chainTemp = Number(a[1]); (out.mods.when ||= []).push({ cond: { duel: true }, chain: a[2] - a[1] }); });
+  take(new RegExp(`，?(\\d+)連鎖時再貫穿((?:${PNAME})(?:[、・及](?:${PNAME}))*)，加重傷害（效果值：(\\d+)）`), (a) => { (out.mods.when ||= []).push({ cond: { chainAtLeast: Number(a[1]) }, pierce: pierceOf(a[2]), eff: Number(a[3]) }); });
   const whenParse = (tail, unit) => {
     const r = [];
     for (const seg of tail.split("，").filter(Boolean)) {
@@ -430,6 +441,7 @@ export function parseExEffect(text) {
   // 「任務中回答的問題類型的顏色數量為15種顏色以上時再貫穿防禦・阻隔傷害」（只有貫穿；後面帶「加重傷害（效果值）」的總值／增量不明，留 rest）＝條件式貫穿（mods.when，同上 whenParse）；要比下面無條件的「貫穿X」先取走
   take(new RegExp(`，?(?:任務中)?回答的問題類型(?:的)?顏色(?:總)?數量為(\\d+)種顏色以上時再?貫穿((?:${PNAME})(?:[、・及](?:${PNAME}))*)(?![、・及，]*[防阻屬鐵多])(?!，加重傷害)`), (a) => { (out.mods.when ||= []).push({ cond: { colorsTotalAtLeast: Number(a[1]) }, pierce: pierceOf(a[2]) }); });
   take(/依照裝備中的潛在結晶數(?:提升|加重)傷害（0個：(\d+)[、，]1個(以上)?：(\d+)(?:[、，]2個(以上)?：(\d+))?）/, (a) => { out.mods.effV = { byCrystals: a[5] != null ? [Number(a[1]), Number(a[3]), Number(a[5])] : [Number(a[1]), Number(a[3])] }; });
+  if (crysEff) { const v = out.mods.effV?.byCrystals || [0]; out.mods.effV = { byCrystals: crysEff.map((x, i) => x + v[Math.min(i, v.length - 1)]) }; }
   // 接在上面條件式貫穿後面的「，8種顏色以上時又再加重傷害（效果值：700）」＝增量；這題的顏色數「問題類型擁有N種顏色（以上）時（又）再加重傷害（效果值：X）」也是增量（引擎 condOK colorsAtLeast）
   take(/，?(?<!擁有)(\d+)種顏色以上時(?:又)?再加重傷害（效果值：(\d+)）/, (a) => { (out.mods.when ||= []).push({ cond: { colorsTotalAtLeast: Number(a[1]) }, eff: Number(a[2]) }); });
   take(/，?問題類型擁有(\d)種顏色(?:以上)?時(?:又)?再加重(?:傷害)?（效果值：(\d+)）/, (a) => { (out.mods.when ||= []).push({ cond: { colorsAtLeast: Number(a[1]) }, eff: Number(a[2]) }); });
@@ -492,7 +504,7 @@ export function parseExEffect(text) {
   take(/(?:連續)?(\d+)回合發動(\d+)次AS/, (a) => { turn(a[1]); out.mods.times = Number(a[2]); });
   take(/發動(\d+)次AS/, (a) => { out.mods.times = Number(a[1]); });
   take(/將?(?:AS)?(?:範圍)?轉為全體化(?:(\d+)回合)?/, (a) => { turn(a[1]); out.mods.all = true; });
-  take(/貫穿((?:防禦|阻隔傷害|屬性吸收|鐵壁防禦|多層防護|防護牆|屬性免疫)(?:[、・及](?:防禦|阻隔傷害|屬性吸收|鐵壁防禦|多層防護|防護牆|屬性免疫))*)(?:(\d+)回合)?/, (a) => { turn(a[2]); out.mods.pierce = { def: /(?<!鐵壁)防禦/.test(a[1]), block: /阻隔/.test(a[1]), absorb: /吸收/.test(a[1]), ...(/鐵壁/.test(a[1]) ? { iron: true } : {}), ...(/多層防護/.test(a[1]) ? { barrier: true } : {}) }; }); // 防護牆、屬性免疫模擬器沒有，貫穿它們＝沒有可算的效果 // 只無視寫到的那一類（玩家確認）：防禦＝敵方防禦（defs）、阻隔傷害＝阻隔（block）、屬性吸收＝目前沒模擬
+  take(/貫穿((?:防禦|阻隔傷害|屬性吸收|鐵壁防禦|多層防護|防護牆|屬性免疫)(?:[、・及](?:防禦|阻隔傷害|屬性吸收|鐵壁防禦|多層防護|防護牆|屬性免疫))*)(?:(\d+)回合)?/, (a) => { turn(a[2]); out.mods.pierce = { def: /(?<!鐵壁)防禦/.test(a[1]), block: /阻隔/.test(a[1]), absorb: /吸收/.test(a[1]), ...(/鐵壁/.test(a[1]) ? { iron: true } : {}), ...(/多層防護/.test(a[1]) ? { barrier: true } : {}), ...(/防護牆/.test(a[1]) ? { wall: true } : {}) }; }); // 防護牆、屬性免疫模擬器沒有，貫穿它們＝沒有可算的效果 // 只無視寫到的那一類（玩家確認）：防禦＝敵方防禦（defs）、阻隔傷害＝阻隔（block）、屬性吸收＝目前沒模擬
   // 條件式加成要排在一般「加重傷害（效果值）」前面，免得被當成基礎值（「再」＝加在基礎值上）
   take(/，?(?<!消耗)(\d+)連鎖時再(?:加重|提升)傷害（效果值：(\d+)）/, (a) => { out.mods.effChainAt = { n: Number(a[1]), eff: Number(a[2]) }; });
   take(/，?剩餘HP在(\d+)%(以上|以下)時再?(?:加重|提升)傷害（效果值：(\d+)）/, (a) => { out.mods.effHp = { pct: Number(a[1]), eff: Number(a[3]), below: a[2] === "以下" }; });

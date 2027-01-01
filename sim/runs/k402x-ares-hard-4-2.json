@@ -1,0 +1,35 @@
+{
+ "name": "主帳號 ARES 困難 4-2（全員 EX-AS）",
+ "team": [
+  {
+   "card": 803053,
+   "pots": 10,
+   "exas": true,
+   "crystals": []
+  },
+  {
+   "card": 13576,
+   "pots": 10,
+   "exas": true,
+   "crystals": []
+  },
+  {
+   "card": 803062,
+   "pots": 10,
+   "exas": true,
+   "crystals": []
+  },
+  {
+   "card": 803160,
+   "pots": 10,
+   "exas": true,
+   "crystals": []
+  },
+  {
+   "card": 803185,
+   "pots": 10,
+   "exas": true,
+   "crystals": []
+  }
+ ]
+}

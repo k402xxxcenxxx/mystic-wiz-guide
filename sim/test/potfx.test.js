@@ -524,7 +524,7 @@ test("k4 EX-AS 條件式（when）／線性累計／結晶數分段／N回合內
   assert.deepEqual(r.mods.chainPerCount, { races: ["戰士", "魔法生物"], eff: 1, max: 5 }); assert.deepEqual(r.rest, []);
   r = parseExEffect("【持續回合數：2回合】AS範圍轉為全體化，並加重傷害（效果值：500）。類型為演藝、動漫和遊戲、生活常識時，提升全體隊友的能力數值（攻擊力：2000、HP：2000）（上限值：12000）");
   assert.deepEqual(r.rest, []); assert.equal(r.fx.length, 0);
-  r = parseExEffect("達成條件時，發動2次AS，貫穿防禦、防護牆、阻隔傷害、屬性吸收，並加重傷害（效果值：1500）"); assert.deepEqual(r.mods.pierce, { def: true, block: true, absorb: true }); assert.deepEqual(r.rest, []);
+  r = parseExEffect("達成條件時，發動2次AS，貫穿防禦、防護牆、阻隔傷害、屬性吸收，並加重傷害（效果值：1500）"); assert.deepEqual(r.mods.pierce, { def: true, block: true, absorb: true, wall: true }); assert.deepEqual(r.rest, []);
   r = parseExEffect("達成條件時，貫穿鐵壁防禦、多層防護，並加重傷害（效果值：100）"); assert.deepEqual(r.mods.pierce, { def: false, block: false, absorb: false, iron: true, barrier: true });
 });
 test("k4 引擎：EX-AS 累計承受傷害次數線性加重、達門檻才貫穿防禦", () => {
@@ -673,7 +673,7 @@ test("k5 EX-AS：依某主／複屬性（純屬性）精靈名數分段、HP 低
   r = parseExEffect("達成條件時，使全體隊友1500以下的全屬性傷害失效，剩餘HP在25%以下時則使全體隊友2500以下的全屬性傷害失效");
   assert.deepEqual(r.rest, []); assert.deepEqual(r.items, [{ k: "block", v: 1500, low: { pct: 25, v: 2500 } }]);
   r = parseExEffect("達成條件時，貫穿防禦、阻隔傷害，並加重傷害（效果值：2500），剩餘HP在20%以下時再貫穿防護牆");
-  assert.deepEqual(r.rest, []); assert.deepEqual(r.mods.when, [{ cond: { hpBelow: 20 }, pierce: { def: false, block: false, absorb: false } }]);
+  assert.deepEqual(r.rest, []); assert.deepEqual(r.mods.when, [{ cond: { hpBelow: 20 }, pierce: { def: false, block: false, absorb: false, wall: true } }]);
   r = parseExEffect("【持續回合數：5回合】回復雷屬性全體隊友的HP（效果值：5），從隊友受到的傷害變化為固定100傷害（低於100傷害時無變化）。賦予EX-AS的全體隊友回復和減輕全屬性傷害的效果（效果值：15、10）");
   assert.deepEqual(r.rest, []); assert.deepEqual(r.items.find((x) => x.k === "cover"), { k: "cover", v: 100 });
   const c = k4Ex([k4Card("【持續回合數：5回合】從隊友受到的傷害變化為固定100傷害（低於100傷害時無變化）")]); runTurn(c, k4Ans);

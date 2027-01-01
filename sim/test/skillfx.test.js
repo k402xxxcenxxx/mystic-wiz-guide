@@ -2012,6 +2012,21 @@ test("追擊：L 中每題重新附加，中途被消除也會補回（玩家確
   runTurn(st, ans); runTurn(st, ans); assert.equal(e.weaken.火, 500);
   e.weaken = {}; e.weakenTurns = {}; runTurn(st, ans); assert.equal(e.weaken.火, 500);
 });
+test("4-2 三張卡的 EX-AS（芙洛琳、孔秋、青龍）都解析得完整", () => {
+  let r = parseExEffect("【持續回合數：5回合】依照答題攻擊給予敵人傷害的次數連續攻擊敵方單體（效果值：3次、800，20次以上：5次、1300，40次以上：5次2000）。依照裝備中的潛在結晶數發動多次AS，並加重傷害（0個：600、3次，1個：300、3次，2個以上：300、2次）。貫穿防禦、防護牆、阻隔傷害、多層防護、屬性吸收、屬性免疫，並依照裝備中的潛在結晶數提升傷害（0個：1400，1個以上：800）");
+  assert.deepEqual(r.rest, []); assert.deepEqual(r.mods.effV, { byCrystals: [2000, 1100, 1100] }); assert.deepEqual(r.mods.timesV, { byCrystals: [3, 3, 2] });
+  assert.deepEqual(r.mods.combo.byAsHits.map(([n, v]) => [n, v.hits, v.eff]), [[0, 3, 800], [20, 5, 1300], [40, 5, 2000]]); assert.equal(r.mods.pierce.wall, true); assert.equal(r.turns, 5);
+  r = parseExEffect("【持續回合數：5回合】貫穿防禦、阻隔傷害、防護牆、屬性吸收，如果答題類型是動漫和遊戲・生活常識，則額外貫穿多層防護。發動2次AS，並加重傷害（效果值：1500），如果答題類型是動漫和遊戲・生活常識則發動3次AS。增加連鎖數5次，5連鎖時提升為7次，10連鎖時提升為9次");
+  assert.deepEqual(r.rest, []); assert.equal(r.mods.times, 2); assert.equal(r.mods.eff, 1500); assert.equal(r.mods.when.find((w) => w.times).times, 3);
+  r = parseExEffect("【持續回合數：7回合】賦予敵方單體火、光、闇屬性弱化4回合（效果值：500，處於決鬥狀態時：550），並賦予中毒效果（效果值：50000，持續回合數：3）。貫穿防禦、阻隔傷害、屬性免疫、多層防護，加重傷害（效果值：1500），10連鎖時再貫穿屬性吸收，加重傷害（效果值：1000）。賦予增加連鎖數的效果（效果值：5，處於決鬥狀態時：9）");
+  assert.deepEqual(r.rest, []); assert.deepEqual(r.fx.map((f) => f.attr || f.type), ["火", "光", "闇", "enemyPoison"]); assert.equal(r.mods.eff, 1500); assert.equal(r.mods.chainTemp, 5); assert.equal(r.mods.pierce.wall, undefined);
+});
+test("防護牆：只有寫明「貫穿防護牆」的 AS 打得進去；同一次 AS 的兩段單體傷害合成一擊（ARES 4-2 履歷）", () => {
+  const go = (ex, as) => { const c = exCard({ type: "chain", n: 0 }, ex); if (as) c.as2.fx = parseAS(as).fx; const st = exTeam([c]); st.enemies[0].barrier = { 任: { mode: "amount", value: 1e9 } }; runTurn(st, ans); return [1e9 - st.enemies[0].hp, st.events.filter((e) => e.dmgKind === "as").length]; };
+  assert.equal(go("達成條件時，貫穿多層防護")[0], 0); assert.ok(go("達成條件時，貫穿防護牆")[0] > 0);
+  const two = "提升給予敵方單體的傷害（效果值：300）。對水屬性以外的敵方單體發動特效3連擊（效果值：1000）", [d, n] = go("達成條件時，貫穿防護牆", two);
+  assert.equal(n, 3); assert.ok(Math.abs(d / go("達成條件時，貫穿防護牆", "提升給予敵方單體的傷害（效果值：1300）")[0] - 1) < 1e-6);
+});
 test("天音：附帶效果的「持續回合數：2」不是 L 的持續回合", () => {
   assert.equal(parseExEffect("達成條件時，依照任務中回答的問題類型顏色數量加重傷害（上限值：30種顏色3000），所有問題類型化為火、水、雷屬性，並賦予回復及提升攻擊力的效果（效果值：20、500，持續回合數：2），任務中回答的問題類型的顏色數量為15種顏色以上時再貫穿防禦・阻隔傷害").turns, null);
 });

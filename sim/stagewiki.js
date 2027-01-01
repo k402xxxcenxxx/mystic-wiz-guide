@@ -86,7 +86,7 @@ function skillToAction0(t, ctx = {}) {
     case "法則反轉【連鎖】": case "法則反轉連鎖": return { type: "lawReverse", what: "chain", ...(turns ? { turns } : {}) };
     case "技能反擊": { const back = templates(a2 || "").list[0]; return { type: "reflect", ...(back ? { action: skillToAction(back, ctx) } : {}) }; }
     case "蘇生": return { type: "reviveAll", pct: num(a2) ?? 100 };
-    case "全體防護牆": case "防護牆": return { type: "barrier", mode: "amount", value: num(a2) ?? 0, ...(name === "防護牆" ? { target: "self" } : {}) };
+    case "全體防護牆": case "防護牆": return { type: "barrier", mode: "amount", value: num(a2) ?? 0, attrs: ["任"], ...(name === "防護牆" ? { target: "self" } : {}) };
     case "全體多層防護": case "多層防護": return { type: "barrier", mode: "layers", value: num(a2) ?? 1, ...(name === "多層防護" ? { target: "self" } : {}) };
     case "阻隔": case "全體阻隔": return { type: "damageBlock", value: num(n.const ?? a2) ?? 0, ...(name === "全體阻隔" ? { all: true } : {}), ...(turns ? { turns } : {}) };
     case "屬性特效": return { type: "attackAll", dmg: num(t.pos[2]) ?? 0, note: `${a2}屬性特效` }; // shortcut: 當成全體攻擊（對該屬性的加倍沒算），要精準再加屬性判斷
@@ -155,7 +155,8 @@ function arrowCycle(text, skills, basic) {
   return out.length ? { pre, cycle: out } : null;
 }
 function angerCond(t) {
-  const n = t.named;
+  const n = t.named, main = (t.pos[1] || "").match(/主屬性為([火水雷光闇])的卡片[≦≤](\d+)/);
+  if (main) return { type: "mainAttrAtMost", attr: main[1], value: num(main[2]) };
   if (n.hp) return { type: "hpBelowPct", value: num(n.hp) };
   if (n.down) return num(n.down) <= 1 ? { type: "oneDied" } : { type: "deadCount", value: num(n.down) };
   if (n.chain) return { type: "chainAtLeast", value: num(n.chain) };
@@ -340,7 +341,7 @@ function parseAction0(s) {
     case "fear": return { type, seal: /特殊|SS/i.test(arg) ? "ss" : "as", ...(arg.split(/\s/)[0] && [...arg.split(/\s/)[0]].some((c) => ATTRS.includes(c)) ? { attrs: [...arg.split(/\s/)[0]].filter((c) => ATTRS.includes(c)) } : {}), ...(kv("HP以下") != null ? { hpBelow: kv("HP以下") } : {}), ...(kv("HP以上") != null ? { hpAbove: kv("HP以上") } : {}) };
     case "swapAttr": case "panicShout": return { type, ...(kv("回合") ? { turns: kv("回合") } : {}) };
     case "lawReverse": return { type, what: /連鎖/.test(arg) ? "chain" : "stat", ...(kv("回合") ? { turns: kv("回合") } : {}) };
-    case "barrier": return { type, mode: /層/.test(arg) ? "layers" : "amount", value: N ?? 1, ...(/屬性[火水雷光闇無]/.test(arg) ? { attrs: [...arg.match(/屬性([火水雷光闇無]+)/)[1]] } : {}), ...(/自身/.test(arg) ? { target: "self" } : {}) };
+    case "barrier": return { type, mode: /層/.test(arg) ? "layers" : "amount", value: N ?? 1, ...(/屬性[火水雷光闇無任]/.test(arg) ? { attrs: [...arg.match(/屬性([火水雷光闇無任]+)/)[1]] } : {}), ...(/自身/.test(arg) ? { target: "self" } : {}) };
 
     case "panelChange": return { type, colors: /^ALL/i.test(arg) ? "ALL" : [...arg.split(/\s/)[0]].filter((c) => ATTRS.includes(c)), ...(kv("回合") ? { turns: kv("回合") } : {}), ...(kv("自傷") ? { selfDmgPct: kv("自傷") } : {}) };
     case "curse": return /解除/.test(arg) ? { type, mode: "dispel" } : { type, ...(/能力/.test(arg) ? { mode: "stat" } : {}), statDown: N ?? 0 };
