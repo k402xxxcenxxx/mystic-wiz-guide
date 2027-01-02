@@ -42,6 +42,6 @@ test("5-2 Boss：events 欄位與巢狀、先制／敵人→我方每筆有來�
 test("5-1：回合結束的狀態到期有 expire 事件", { skip: !ok && "沒有隊伍或維基快照" }, () => {
   const db = loadDb(), team = loadJson(run), quest = questOf(loadStage("rethread-hard5"), "HARD5-1");
   const secs = selectSections(parseHands(fs.readFileSync(path.join(SIM_ROOT, "runs/k402x-hard5-1.txt"), "utf8")), "HARD5-1", quest.battles.length);
-  const res = simulate(team, db, quest, secs.map((s) => (s ? s.turns : null)), {});
+  const res = simulate(team, db, quest, secs.map((s) => (s ? s.turns : null)), { rules: { chargeOnce: false } });
   assert.ok(res.events.some((e) => e.kind === "expire" && /結束/.test(e.note)));
 });

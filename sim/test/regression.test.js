@@ -72,7 +72,7 @@ test("第 1 戰：答 3 色題時用 AS 殺中間 → 偷竊 ≤33,750，全員�
 
 test("5-1 實戰手順第 1～2 戰：全員存活；兩發神雷一起收掉上二，右上詛咒不發動（實測）", () => {
   const hands = parseHands(fs.readFileSync(path.join(SIM_ROOT, "runs/k402x-hard5-1.txt"), "utf8")).map((s) => s.turns);
-  const r = simulate(run, db, questOf(stage, "HARD5-1"), hands.slice(0, 2));
+  const r = simulate(run, db, questOf(stage, "HARD5-1"), hands.slice(0, 2), { rules: { chargeOnce: false } }); // 這場依對話重建，T3～T4 的充能跟 chargeOnce 對不上，見 QUESTIONS 21
   assert.ok(r.battles[0].cleared && r.battles[1].cleared);
   assert.deepEqual(r.battles[1].dead, []);
   assert.ok(!r.log.some((l) => l.battle === 2 && l.msg.includes("詛咒")), "第 2 戰不該有詛咒");

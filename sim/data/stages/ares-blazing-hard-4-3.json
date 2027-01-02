@@ -1,0 +1,468 @@
+{
+ "id": "ares-blazing-hard-4-3",
+ "name": "ARES THE VANGUARD Blazing relic ignition 困難 4-3 IGNITION",
+ "sources": [
+  "https://nekowiz.fandom.com/zh/wiki/活動任務/ARES_THE_VANGUARD_Blazing_relic_ignition/關卡資訊Ⅱ",
+  "https://gamewith.jp/kuronekowiz/article/show/520963"
+ ],
+ "notes": "假設（沒查到）：①四隻敵人主屬性都當火（GameWith 推薦水隊）；②GameWith 的傷害是打在推薦屬性上的數字，原始值＝×2；③技能反擊的殘滅當 2000；④第 1 戰怒後每 3 回合攻擊 +20% 直接展開 4 輪；⑤右怒後 +100% 當成原始 4000×5；⑥王的全體 7000 當成已含蓄力。連鎖狂化預設每一下都加（rules.chainMadPerHit）。沒模擬：AD 上升率 ×0.3。",
+ "chainMad": {
+  "dealt": 1,
+  "taken": 2
+ },
+ "quests": {
+  "4-3": [
+   "R1",
+   "R2",
+   "B"
+  ]
+ },
+ "battles": {
+  "R1": {
+   "name": "第 1 戰",
+   "enemies": [
+    {
+     "pos": "中",
+     "attr": "火",
+     "hp": 15000000,
+     "name": "第 1 戰 神族",
+     "race": "神族",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "allyDot",
+        "dmg": 2000,
+        "turns": 99
+       }
+      },
+      {
+       "type": "adRate",
+       "pct": -70,
+       "turns": 99
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "pierceAttack",
+        "dmg": 2000,
+        "hits": 5,
+        "all": true
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "hpBelowPct",
+       "value": 95
+      },
+      "preemptive": [
+       {
+        "type": "barrier",
+        "mode": "amount",
+        "value": 1000000,
+        "attrs": [
+         "火",
+         "水",
+         "雷",
+         "光",
+         "闇"
+        ],
+        "target": "self"
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "pierceAttack",
+         "dmg": 2000,
+         "hits": 5,
+         "all": true
+        }
+       ],
+       [
+        {
+         "type": "ratioAttack",
+         "pct": 80
+        },
+        {
+         "type": "healSelf",
+         "pct": 33.34
+        }
+       ],
+       [
+        {
+         "type": "barrier",
+         "mode": "amount",
+         "value": 1000000,
+         "attrs": [
+          "火",
+          "水",
+          "雷",
+          "光",
+          "闇"
+         ],
+         "target": "self"
+        }
+       ],
+       [
+        {
+         "type": "pierceAttack",
+         "dmg": 2400,
+         "hits": 5,
+         "all": true
+        }
+       ],
+       [
+        {
+         "type": "ratioAttack",
+         "pct": 80
+        },
+        {
+         "type": "healSelf",
+         "pct": 33.34
+        }
+       ],
+       [
+        {
+         "type": "barrier",
+         "mode": "amount",
+         "value": 1000000,
+         "attrs": [
+          "火",
+          "水",
+          "雷",
+          "光",
+          "闇"
+         ],
+         "target": "self"
+        }
+       ],
+       [
+        {
+         "type": "pierceAttack",
+         "dmg": 2800,
+         "hits": 5,
+         "all": true
+        }
+       ],
+       [
+        {
+         "type": "ratioAttack",
+         "pct": 80
+        },
+        {
+         "type": "healSelf",
+         "pct": 33.34
+        }
+       ],
+       [
+        {
+         "type": "barrier",
+         "mode": "amount",
+         "value": 1000000,
+         "attrs": [
+          "火",
+          "水",
+          "雷",
+          "光",
+          "闇"
+         ],
+         "target": "self"
+        }
+       ],
+       [
+        {
+         "type": "pierceAttack",
+         "dmg": 3200,
+         "hits": 5,
+         "all": true
+        }
+       ],
+       [
+        {
+         "type": "ratioAttack",
+         "pct": 80
+        },
+        {
+         "type": "healSelf",
+         "pct": 33.34
+        }
+       ],
+       [
+        {
+         "type": "barrier",
+         "mode": "amount",
+         "value": 1000000,
+         "attrs": [
+          "火",
+          "水",
+          "雷",
+          "光",
+          "闇"
+         ],
+         "target": "self"
+        }
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  "R2": {
+   "name": "第 2 戰",
+   "enemies": [
+    {
+     "pos": "左",
+     "attr": "火",
+     "hp": 15000000,
+     "name": "克呂墨諾斯",
+     "race": "術士",
+     "preemptive": [
+      {
+       "type": "barrier",
+       "mode": "amount",
+       "value": 1000000,
+       "attrs": [
+        "火",
+        "水",
+        "雷",
+        "光",
+        "闇"
+       ]
+      },
+      {
+       "type": "asResist",
+       "rate": 80,
+       "weak": 5,
+       "turns": 99,
+       "all": true
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "reviveAll",
+        "pct": 100
+       }
+      ],
+      [
+       {
+        "type": "deathClock",
+        "turns": 5
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "hpBelowPct",
+       "value": 50
+      },
+      "preemptive": [
+       {
+        "type": "healAll",
+        "pct": 100
+       },
+       {
+        "type": "hpUp",
+        "value": 10000000,
+        "all": true
+       },
+       {
+        "type": "note",
+        "text": "全體攻擊力 +50%"
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "healAll",
+         "pct": 100
+        },
+        {
+         "type": "reviveAll",
+         "pct": 100
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "pos": "右",
+     "attr": "火",
+     "hp": 15000000,
+     "name": "涅普頓",
+     "race": "戰士",
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "allyDot",
+        "dmg": 2000,
+        "turns": 99
+       }
+      },
+      {
+       "type": "defense",
+       "rate": 100,
+       "attrs": [
+        "無"
+       ],
+       "turns": 99
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "pierceAttack",
+        "dmg": 2000,
+        "hits": 5,
+        "all": true
+       }
+      ],
+      [
+       {
+        "type": "pierceAttack",
+        "dmg": 2000,
+        "hits": 5,
+        "all": true
+       },
+       {
+        "type": "allyPoison",
+        "value": 2000,
+        "turns": 99
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "oneDied"
+      },
+      "preemptive": [
+       {
+        "type": "absorb",
+        "pct": 100,
+        "attrs": [
+         "火",
+         "雷",
+         "光",
+         "闇"
+        ],
+        "turns": 99
+       },
+       {
+        "type": "hpUp",
+        "value": 20000000
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "pierceAttack",
+         "dmg": 4000,
+         "hits": 5,
+         "all": true
+        },
+        {
+         "type": "allyPoison",
+         "value": 2000,
+         "turns": 99
+        }
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  "B": {
+   "name": "Boss",
+   "enemies": [
+    {
+     "pos": "中",
+     "attr": "火",
+     "hp": 25000000,
+     "name": "赫菲斯托斯",
+     "race": "神族",
+     "boss": true,
+     "preemptive": [
+      {
+       "type": "reflect",
+       "action": {
+        "type": "allyDot",
+        "dmg": 2000,
+        "turns": 99
+       }
+      },
+      {
+       "type": "barrier",
+       "mode": "amount",
+       "value": 1000000,
+       "attrs": [
+        "火",
+        "水",
+        "雷",
+        "光",
+        "闇"
+       ],
+       "target": "self"
+      }
+     ],
+     "cycle": [
+      [
+       {
+        "type": "pierceAttack",
+        "dmg": 2000,
+        "hits": 5,
+        "all": true
+       }
+      ],
+      [
+       {
+        "type": "allyDot",
+        "dmg": 2000,
+        "turns": 99
+       }
+      ],
+      [
+       {
+        "type": "attackAll",
+        "dmg": 14000
+       }
+      ]
+     ],
+     "anger": {
+      "cond": {
+       "type": "hpBelowPct",
+       "value": 70
+      },
+      "preemptive": [
+       {
+        "type": "statReset"
+       },
+       {
+        "type": "damageBlock",
+        "value": 10000000,
+        "turns": 99
+       },
+       {
+        "type": "hpUp",
+        "value": 10000000
+       }
+      ],
+      "cycle": [
+       [
+        {
+         "type": "pierceAttack",
+         "dmg": 4000,
+         "hits": 5,
+         "all": true
+        }
+       ]
+      ]
+     }
+    }
+   ]
+  }
+ }
+}

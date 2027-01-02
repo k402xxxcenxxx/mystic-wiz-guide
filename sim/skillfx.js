@@ -293,7 +293,16 @@ function parseSS0(info, { type = "" } = {}) {
   // 答題攻擊累積追加傷害量未滿 N 萬時敵人 HP 必定剩 1（任務累計：「並不會因使用特殊技能而重置累積值」；引擎 leaveOneExtra）
   if (type === "死中活擊斬") take(c, /給予敵方全體(.)屬性傷害（效果值：自己的MAXHP-自己的現在HP、下限值：1、上限值：(\d+)），答題攻擊所給予的累積追加傷害量未滿(\d+)萬時敵人HP必定剩1（並不會因(?:為)?使用特殊技能而重置累積值）/, (m) => { fx.push({ type: "damage", attr: m[1], pct: { missingHp: n(m[2]) }, leaveOneExtra: n(m[3]) * 1e4, ignoreReflect }); });
   if (type === "逆境強化") take(c, /^.*【1000萬以上】.*$/, () => { fx.push({ type: "adversity", turns: n((text.match(/(\d+)回合之內/) || [0, 20])[1]) }); });
-  if (/融合突破極限/.test(type)) take(c, /^.*能力數值上限值(\d+)回合.*技能充填的效果（效果值：(\d+)）$/, (m) => { fx.push({ type: "limitBreak", turns: n(m[1]), selfChargeIfNot: n(m[2]) }); });
+  // 流昂＆伊絲卡：隊長與非隊長是兩組盤面效果
+  take(c, /若為隊長時賦予問題類型提升攻擊力和減少連鎖數的效果（效果值：(\d+)、-(\d+)），若不為隊長時則賦予提升攻擊力、技能充填和減少連鎖數的效果（效果值：(\d+)、(\d+)、-(\d+)）/, (m) => {
+    const L = { atk: n(m[1]), chain: -n(m[2]) }, O = { atk: n(m[3]), charge: n(m[4]), chain: -n(m[5]) };
+    fx.push({ type: "panelSpecial", c1: L, c2: L, c3: L, cond: { leader: true } }, { type: "panelSpecial", c1: O, c2: O, c3: O, cond: { leader: false } });
+  });
+  // 雛子：減傷與充填依屬性數（上限值＝5 屬性）
+  if (type === "融合變換問題類型【減輕傷害＆技能充填】") take(c, /，?並?賦予減輕傷害與技能充填的效果，隊伍中精靈持有的屬性越多效果值提升越多（上限值：(\d+)、(\d+)）(?:（效果在使用特殊技能前不會重複）)?/, (m) => { const t = { reduce: n(m[1]), charge: n(m[2]) }; fx.push({ type: "panelSpecial", c1: t, c2: t, c3: t }); }); // shortcut: 當成 5 屬性的上限值，屬性不足時會高估
+  // 波賽頓Ⅱ：隊伍持有的每種屬性各打 2 下；「各屬性傷害」當成 2 下合計（推測，保守）
+  if (type === "融合多重魔術(全體)") take(c, /依照隊伍中持有的屬性對敵方全體造成連續傷害（各屬性連擊數：(\d+)），再依照隊伍中持有的屬性數提升傷害（各屬性傷害：(\d+)×屬性數）/, (m) => { fx.push({ type: "damage", target: "all", attrs: "party", hits: n(m[1]), pct: 0, perAttr: n(m[2]), ignoreReflect }); });
+  if (/融合突破極限/.test(type)) take(c, /^.*?提升(.)屬性全體隊友的能力數值上限值(\d+)回合.*技能充填的效果（效果值：(\d+)）$/, (m) => { fx.push({ type: "limitBreak", turns: n(m[2]), selfChargeIfNot: n(m[3]), ...(m[1] === "雷" ? {} : { teamAttr: m[1] }) }); });
   if (/融合強化/.test(type)) take(c, /^依照隊伍中持有的屬性數，提升(.)屬性全體隊友的能力數值（上限值：5屬性時(\d+)、\d+）(?:，若本技能發動時未處於突破極限狀態，會再賦予自己技能充填的效果（效果值：(\d+)）)?$/, (m) => { fx.push({ type: "statUp", value: n(m[2]), cap: n(m[2]), filter: { attr: m[1] }, ...(m[3] ? { selfChargeIfNotLB: n(m[3]) } : {}) }); });
   if (type === "結晶彈") take(c, /^.*給予敵方全體(.)屬性傷害（效果值：(\d+)，解放1個以上時：\d+），敵人的合計HP在(\d+)萬以上時.*解放1個以上時：(\d+)）.*$/, (m) => { fx.push({ type: "crystalBomb", attr: m[1], base: n(m[2]), teamThreshold: n(m[3]) * 1e4, teamPct: n(m[4]) }); });
   take(c, /將上面(\d)格問題類型化為全屬性(\d+)回合(?:，若隊伍中持有5種屬性，則又再賦予技能充填的效果（效果值：(\d+)）)?/, (m) => { fx.push({ type: "reservePanels", turns: n(m[2]), partial: n(m[1]), ...(m[3] ? { selfCharge: n(m[3]), needAttrs: 5 } : {}) }); });

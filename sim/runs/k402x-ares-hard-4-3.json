@@ -1,0 +1,11 @@
+{
+ "name": "主帳號 ARES 困難 4-3（里維連放）",
+ "rules": { "barrierNeedsAll": true },
+ "team": [
+  { "card": 15412, "pots": 10, "crystals": [] },
+  { "card": 802179, "pots": 10, "crystals": [] },
+  { "card": 802989, "pots": 10, "crystals": ["亞德維利塔斯"] },
+  { "card": 15436, "pots": 10, "crystals": [] },
+  { "card": 803215, "pots": 10, "crystals": [] }
+ ]
+}
