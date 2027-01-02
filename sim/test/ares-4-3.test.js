@@ -65,3 +65,10 @@ test("技能充填不重複：吃過一次後只剩答題 +1，放 SS 後重新�
   const charge = (rules) => play([unit({ ss1: G }), unit({ ss1: X })], {}, [two], {}, rules).st.party[1].charge;
   assert.equal(charge({}), 3); assert.equal(charge({ chargeOnce: false }), 5);
 });
+
+test("流昂＆伊絲卡：非隊長才有充填 3、連鎖 −10；雛子 SS1：減傷 25、充填 3", () => {
+  const Y = ss("若為隊長時賦予問題類型提升攻擊力和減少連鎖數的效果（效果值：1000、-5），若不為隊長時則賦予提升攻擊力、技能充填和減少連鎖數的效果（效果值：800、3、-10）", "特殊變換問題類型【強化傷害＆技能充填＆減少連鎖數】");
+  const H = ss("將問題類型化為火、水、雷屬性，並賦予減輕傷害與技能充填的效果，隊伍中精靈持有的屬性越多效果值提升越多（上限值：25、3）（效果在使用特殊技能前不會重複）", "融合變換問題類型【減輕傷害＆技能充填】");
+  assert.deepEqual(H.fx.find((f) => f.type === "panelSpecial").c3, { reduce: 25, charge: 3 });
+  assert.deepEqual(Y.fx.map((f) => [f.cond.leader, f.c1.charge ?? 0, f.c1.chain]), [[true, 0, -5], [false, 3, -10]]);
+});

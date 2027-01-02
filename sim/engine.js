@@ -563,6 +563,7 @@ export function condOK(st, u, cond, colors = 1) {
   if (cond.poisoned && !(u.poison > 0)) return false;
   if (cond.weakened && !u.weakened) return false; // shortcut: 我方沒有屬性弱化狀態（敵方技能沒建模），恆為否；有再補
   if (cond.leader && u.slot !== 0) return false;
+  if (cond.leader === false && u.slot === 0) return false; // 「若不為隊長」
   if (cond.poisoned && !(u.poison > 0)) return false; // 「自身處於中毒狀態時」
   if (cond.abnormal && !(u.curse > 0 || u.poison || u.sealed > 0 || u.sealSS > 0 || u.sealAS > 0)) return false; // 異常狀態：詛咒／中毒／封印
   if (cond.colorsAtLeast != null && colors < cond.colorsAtLeast) return false;
