@@ -1304,7 +1304,7 @@ function useSS(st, u, want) {
   if (ss.parse && ss.parse.status !== "full") st.warnings.push(`第${st.battle}戰 T${st.turn}：${u.name} 的 ${ss.name} 只有部分建模${ss.parse.rest ? "（沒算到：" + ss.parse.rest + "）" : ""}`);
   const wasLB = st.team.limitBreak > 0;
   const totalBefore = enemyTotal(st);
-  if (u.ssReuse?.uses > 0 && u.ssReuse.turns > 0) { u.ssReuse.uses--; log(st, `　　${u.name} 使用次數 +1 生效：充能不歸零`); } else { u.charge = 0; u.leaveL = u.inL; } u.chargedOnce = false; // 放 SS 會離開 L，但這次 SS 的傷害還用 L 的攻擊力算（5-2 T2 天穹實測）
+  if (u.ssReuse?.uses > 0 && u.ssReuse.turns > 0) { u.ssReuse.uses--; log(st, `　　${u.name} 使用次數 +1 生效：充能不歸零`); } else { u.charge = 0; u.leaveL = u.inL; u.chargedOnce = false; } // 放 SS 會離開 L，但這次 SS 的傷害還用 L 的攻擊力算（5-2 T2 天穹實測）
   u.ssCount = (u.ssCount || 0) + 1; // 給「第二次之後縮短回合數」用
   st.ssUsedInBattle++;
   st.ssUsedTotal = (st.ssUsedTotal || 0) + 1;

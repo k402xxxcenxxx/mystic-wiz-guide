@@ -72,3 +72,9 @@ test("流昂＆伊絲卡：非隊長才有充填 3、連鎖 −10；雛子 SS1�
   assert.deepEqual(H.fx.find((f) => f.type === "panelSpecial").c3, { reduce: 25, charge: 3 });
   assert.deepEqual(Y.fx.map((f) => [f.cond.leader, f.c1.charge ?? 0, f.c1.chain]), [[true, 0, -5], [false, 3, -10]]);
 });
+
+test("SS 可用次數 +1 放的那次：充能不歸零，也不重新吃充能效果（4-3 實戰：波索雅王關 4／5）", () => {
+  const R = { name: "多放一次", cd: 0, fx: [{ type: "ssReuse", uses: 1, turns: 5 }] }, G = { name: "充填", cd: 0, fx: [{ type: "chargeTeam", value: 2 }] }, X = { name: "大招", cd: 2, fx: [] };
+  const r = play([unit({ ss1: R }), unit({ ss1: G }), unit({ ss1: X, ss2: { name: "大招2", cd: 9, fx: [] } })], {}, [{ ss: [{ pos: 2, which: 1 }, { pos: 1, which: 1 }, { pos: 3, which: 1 }, { pos: 2, which: 1 }], answer: null }]);
+  assert.equal(r.st.party[2].charge, 2);
+});
